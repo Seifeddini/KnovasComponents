@@ -2091,6 +2091,23 @@ class KnovasAPIClient:
             logger.warning(f"Health check failed: {e}")
             return False
 
+    def llm_generate(
+        self,
+        messages: List[Dict[str, str]],
+        timeout: Optional[float] = None,
+    ) -> Dict[str, Any]:
+        """POST /secured/llm/generate: one answer from the Knovas-hosted model.
+
+        No retry: Knovas bills the call per token, and a retried timeout
+        would bill the same answer twice. The model searches nothing; it
+        sees only ``messages``. Raises ``requests.HTTPError`` on a refusal.
+        """
+        response = self._request_no_retry(
+            'POST', '/secured/llm/generate',
+            data={'messages': messages}, timeout=timeout,
+        )
+        return response.json()
+
     # ------------------------------------------------------------------
     # Knowledge Graph (Cortex)
     # Spezifikation: KnowledgeBase docs/Knovas_Developer_Kit/api/

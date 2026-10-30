@@ -105,6 +105,7 @@ All go in `knovas.env`, then `./scripts/setup.sh && ./scripts/start.sh`.
 | Setting | What it does |
 |---------|--------------|
 | `CORTEX_ENABLED=false` | Takes Cortex out of the navigation and refuses its routes. For a firm that only wants the search. |
+| `CHAT_ENABLED=true` | Switches on **Chat**: a conversation with the language model Knovas hosts (`/secured/llm/generate`). Off by default; the tenant needs the LLM service enabled at Knovas. The model does not search the documents yet, and conversations are not stored: a reload or "Neuer Chat" starts over. |
 | `IDENTITY_ENABLED=false` plus `COMPANY_LOGIN_NAME=` / `COMPANY_LOGIN_PASSWORD=` | One shared login for the whole firm instead of per-person accounts. Simpler to run; the audit record then says "the company" rather than who, and everyone who signs in can open every document. |
 | `EXPERIMENTS_ENABLED=true` | Switches on **Experimente** (hypotheses, measurements, evaluations, decisions). Off by default and needs per-user accounts. Only people with the role `experimenter`, `experiments_manager` or `admin` (Verwaltung → Personen) see it; administrators have full manager rights in it. For everyone else it does not exist. |
 | `EXPERIMENTS_ACCESS_GROUPS=` | The Knovas access group(s), comma-separated, that every experiment written to Knovas carries. Every experimenter needs them too, under Verwaltung → Personen. Empty (the default): nothing is written to Knovas and the module searches its own database only. |

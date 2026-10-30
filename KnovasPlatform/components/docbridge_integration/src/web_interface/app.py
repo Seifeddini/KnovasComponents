@@ -813,6 +813,41 @@ def _open_autodoc_fileobj(full_path: str):
     return os.fdopen(fd, 'rb')
 
 
+# Knovas accepts at most 32 turns per generation (LLM_MAX_MESSAGES); a longer
+# chat sends its most recent turns only.
+_CHAT_MAX_TURNS = 32
+# A full answer takes longer than the 30 s the search waits.
+_CHAT_TIMEOUT_SECONDS = 120
+_CHAT_ROLES = {'user': 'user', 'ai': 'assistant'}
+_CHAT_FAILED = 'Die Antwort konnte nicht erzeugt werden. Bitte erneut versuchen.'
+_CHAT_REFUSALS = {
+    400: 'Die Unterhaltung ist zu lang für das Modell. Bitte einen neuen Chat beginnen.',
+    429: 'Gerade laufen zu viele Anfragen. Bitte in einem Moment erneut versuchen.',
+    503: 'Das Sprachmodell ist gerade nicht erreichbar. Bitte später erneut versuchen.',
+}
+
+
+def _chat_messages(body: Any) -> Optional[List[Dict[str, str]]]:
+    """Deep Chat's message list in the shape Knovas takes, or None.
+
+    Roles map ``ai`` -> ``assistant``; anything else (and file-only turns)
+    is dropped. The conversation has to end on the person's question.
+    """
+    if not isinstance(body, dict) or not isinstance(body.get('messages'), list):
+        return None
+    turns = []
+    for message in body['messages']:
+        if not isinstance(message, dict):
+            continue
+        role = _CHAT_ROLES.get(message.get('role'))
+        text = message.get('text')
+        if role and isinstance(text, str) and text.strip():
+            turns.append({'role': role, 'content': text})
+    if not turns or turns[-1]['role'] != 'user':
+        return None
+    return turns[-_CHAT_MAX_TURNS:]
+
+
 def _static_asset_version() -> str:
     """Cache-bust static JS/CSS after deploy (neueste Aenderung aller Assets).
 
@@ -909,6 +944,7 @@ def create_app(config_path: Optional[str] = None):
     web_brand = (str(config.get('web.brand', '') or '').strip()
                  or (web_app_title.split() or ['Knovas'])[0])
     cortex_enabled = config.get_bool('web.cortex_enabled', True)
+    chat_enabled = config.get_bool('web.chat_enabled', False)
     login_company_name = config.get('web.login.company_name', 'Knovas')
     login_username = str(config.get('web.login.username', '') or '')
     login_password = str(config.get('web.login.password', '') or '')
@@ -1741,6 +1777,7 @@ def create_app(config_path: Optional[str] = None):
             'feedback_url': feedback_url,
             'console_url': _console_url(),
             'cortex_enabled': cortex_enabled,
+            'chat_enabled': chat_enabled,
             'experiments_nav': _experiments_nav(),
         }
 
@@ -1797,6 +1834,60 @@ def create_app(config_path: Optional[str] = None):
             csrf_token=_ensure_csrf_token(),
             asset_version=_static_asset_version(),
         )
+
+    @app.before_request
+    def refuse_chat_when_switched_off():
+        """Chat is off by default: page and API answer only when it is on."""
+        if chat_enabled:
+            return None
+        path = request.path or ''
+        if path == '/api/chat':
+            return jsonify({'success': False, 'error': 'Der Chat ist nicht eingeschaltet.'}), 404
+        if path == '/chat':
+            return redirect(url_for('index'))
+        return None
+
+    @app.route('/chat')
+    def chat_page():
+        """Chat mit dem bei Knovas gehosteten Sprachmodell."""
+        return render_template(
+            'chat.html',
+            active_nav='chat',
+            **_sidebar_context(),
+            app_title=web_app_title,
+            brand=web_brand,
+            csrf_token=_ensure_csrf_token(),
+            asset_version=_static_asset_version(),
+        )
+
+    @app.route('/api/chat', methods=['POST'])
+    def api_chat():
+        """One chat turn. Takes Deep Chat's body, answers in its format.
+
+        Deep Chat sends the whole visible conversation as
+        ``{"messages": [{"role": "user"|"ai", "text": ...}]}`` and expects
+        ``{"text": ...}`` or ``{"error": ...}``. Message text is never
+        logged.
+        """
+        messages = _chat_messages(request.get_json(silent=True))
+        if messages is None:
+            return jsonify({'error': 'Die Nachricht konnte nicht gelesen werden.'}), 400
+        try:
+            result = api_client.llm_generate(messages, timeout=_CHAT_TIMEOUT_SECONDS)
+        except PermissionError:
+            return jsonify({'error': 'Login erforderlich'}), 401
+        except requests.HTTPError as exc:
+            status = exc.response.status_code if exc.response is not None else None
+            logger.warning("Chat: Knovas refused the generation (HTTP %s)", status)
+            return jsonify({'error': _CHAT_REFUSALS.get(status, _CHAT_FAILED)}), 502
+        except requests.RequestException as exc:
+            logger.warning("Chat: Knovas not reachable (%s)", type(exc).__name__)
+            return jsonify({'error': _CHAT_FAILED}), 502
+        text = result.get('content') if isinstance(result, dict) else None
+        if not isinstance(text, str) or not text.strip():
+            logger.warning("Chat: Knovas answered without content")
+            return jsonify({'error': _CHAT_FAILED}), 502
+        return jsonify({'text': text})
 
     @app.route('/settings')
     def settings_page():

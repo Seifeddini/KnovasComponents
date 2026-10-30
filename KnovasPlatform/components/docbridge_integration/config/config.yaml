@@ -159,6 +159,11 @@ web:
   # tenant without the Knowledge Graph enabled has nothing to show there at all.
   cortex_enabled: "${CORTEX_ENABLED:-true}"
 
+  # Chat with the Knovas-hosted language model (/secured/llm/generate). Off by
+  # default: the tenant needs the LLM service at Knovas. Off removes it from
+  # the navigation and refuses its routes.
+  chat_enabled: "${CHAT_ENABLED:-false}"
+
   # Company login gate
   login:
     enabled: "${COMPANY_LOGIN_ENABLED:-true}"

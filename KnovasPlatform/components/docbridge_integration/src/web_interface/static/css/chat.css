@@ -1,0 +1,31 @@
+/* src/web_interface/static/css/chat.css — Chat-Layout.
+   Nur Design-Tokens aus style.css. Das Innere von <deep-chat> liegt im
+   Shadow DOM und wird in chat.js gestaltet, mit denselben Tokens. */
+
+.chat-stage {
+    flex: 1;
+    min-height: 420px;
+    display: flex;
+    flex-direction: column;
+    background: var(--card-bg);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-lg);
+    overflow: clip;
+}
+
+.chat-stage-body {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+}
+
+.chat-stage-body deep-chat {
+    position: absolute;
+    inset: 0;
+}
+
+.chat-note {
+    margin-top: 10px;
+    font-size: 0.8rem;
+    color: var(--text-secondary);
+}

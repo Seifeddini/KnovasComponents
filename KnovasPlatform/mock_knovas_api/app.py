@@ -1745,6 +1745,34 @@ def create_app(doc_fields: Optional[str] = None, calibrated: bool = True,
             }
         ), 202
 
+    @app.post("/secured/llm/generate")
+    def secured_llm_generate() -> Any:
+        """A fixed answer in the server's shape, for the Platform chat.
+
+        Validates what the server validates first (secure_api.llm_generate:
+        1-32 turns, roles user/assistant, string content) and answers 400 the
+        same way; the model itself is not imitated.
+        """
+        payload = _body()
+        _caller(payload)
+        messages = payload.get("messages")
+        if (not isinstance(messages, list) or not 1 <= len(messages) <= 32
+                or any(not isinstance(m, dict) or m.get("role") not in ("user", "assistant")
+                       or not isinstance(m.get("content"), str) for m in messages)):
+            return jsonify({"status": "error", "error": "invalid messages",
+                            "type": "validation_error", "field": "messages"}), 400
+        question = messages[-1]["content"].strip()
+        content = (
+            "**Mock-Antwort.** Im Betrieb antwortet hier das Knovas-Modell.\n\n"
+            f"- Ihre letzte Nachricht hatte {len(question)} Zeichen.\n"
+            f"- Die Unterhaltung umfasst {len(messages)} Beitr\u00e4ge."
+        )
+        return _success("Generation complete", {
+            "content": content, "model": "mock",
+            "prompt_tokens": sum(len(m["content"]) for m in messages) // 4,
+            "completion_tokens": len(content) // 4,
+        })
+
     @app.post("/secured/sign_certificate")
     def secured_sign_certificate() -> Any:
         payload = request.get_json(silent=True) or {}

@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="csrf-token" content="{{ csrf_token }}">
+    <title>{{ brand }} Chat</title>
+    <link rel="icon" href="{{ url_for('static', filename='img/favicon.svg') }}" type="image/svg+xml">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v={{ asset_version }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/ontology.css') }}?v={{ asset_version }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/chat.css') }}?v={{ asset_version }}">
+</head>
+<body>
+    <div class="app-shell">
+        {% include '_sidebar.html' %}
+
+        <div class="app-content">
+        <div class="container container-wide">
+        <header class="site-header">
+            <h1 class="site-greeting">Chat<br>
+                <span class="site-greeting-question">Fragen an das Knovas-Modell.</span>
+            </h1>
+        </header>
+
+        <main class="chat-stage" aria-label="Chat">
+            <div class="ontology-pane-header">
+                <h2>Unterhaltung</h2>
+                <button type="button" id="chatReset" class="btn btn-outline">Neuer Chat</button>
+            </div>
+            <div class="chat-stage-body" id="chatMount" data-url="{{ url_for('api_chat') }}"></div>
+        </main>
+        <p class="chat-note">
+            Antworten erzeugt ein Sprachmodell, das bei Knovas läuft, nicht bei einem Drittanbieter.
+            Es durchsucht Ihre Dokumente noch nicht und kann sich irren.
+        </p>
+        </div>
+        </div>
+    </div>
+
+    <script type="module" src="{{ url_for('static', filename='js/vendor/deep-chat-2.5.1.bundle.js') }}"></script>
+    <script type="module" src="{{ url_for('static', filename='js/chat.js') }}?v={{ asset_version }}"></script>
+</body>
+</html>
