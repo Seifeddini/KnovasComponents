@@ -8,6 +8,7 @@ Knovas' /secured/llm/generate body and the answer back into Deep Chat's.
 from __future__ import annotations
 
 import importlib.util
+import json
 from pathlib import Path
 
 import pytest
@@ -62,17 +63,20 @@ class Generate:
         self.answer = answer if answer is not None else {"content": "Antwort", "model": "m"}
         self.error = error
         self.calls = []
+        self.models = []
 
-    def __call__(self, messages, timeout=None):
+    def __call__(self, messages, model=None, timeout=None):
         self.calls.append(messages)
+        self.models.append(model)
         if self.error is not None:
             raise self.error
         return self.answer
 
 
-def _http_error(status):
+def _http_error(status, body=None):
     response = requests.Response()
     response.status_code = status
+    response._content = json.dumps(body or {}).encode("utf-8")
     return requests.HTTPError(f"{status}", response=response)
 
 
@@ -89,6 +93,10 @@ class TestChatOff:
                                json={"messages": [{"role": "user", "text": "Hallo"}]})
         assert response.status_code == 404
         assert generate.calls == []
+
+    def test_its_model_list_is_refused(self, tmp_path, monkeypatch):
+        client, _ = _app(tmp_path, monkeypatch, chat="false")
+        assert client.get("/api/chat/models").status_code == 404
 
 
 class TestChatOn:
@@ -168,6 +176,64 @@ class TestChatOn:
         assert "boom" not in response.get_json()["error"]
 
 
+class TestModelChoice:
+    def test_the_chosen_model_is_passed_on(self, tmp_path, monkeypatch):
+        client, knovas = _app(tmp_path, monkeypatch, chat="true")
+        knovas.llm_generate = generate = Generate()
+        client.post("/api/chat", headers={"X-CSRF-Token": _csrf(client)},
+                    json={"messages": [{"role": "user", "text": "Hallo"}], "model": "gemma"})
+        assert generate.models == ["gemma"]
+
+    def test_without_a_model_knovas_picks_its_default(self, tmp_path, monkeypatch):
+        client, knovas = _app(tmp_path, monkeypatch, chat="true")
+        knovas.llm_generate = generate = Generate()
+        client.post("/api/chat", headers={"X-CSRF-Token": _csrf(client)},
+                    json={"messages": [{"role": "user", "text": "Hallo"}]})
+        assert generate.models == [None]
+
+    @pytest.mark.parametrize("model", ["", "a b", 7, "x" * 129, "<script>"])
+    def test_a_malformed_model_is_refused_before_knovas(self, tmp_path, monkeypatch, model):
+        client, knovas = _app(tmp_path, monkeypatch, chat="true")
+        knovas.llm_generate = generate = Generate()
+        response = client.post("/api/chat", headers={"X-CSRF-Token": _csrf(client)},
+                               json={"messages": [{"role": "user", "text": "Hallo"}], "model": model})
+        assert response.status_code == 400
+        assert generate.calls == []
+
+    def test_a_model_knovas_does_not_host_reads_as_such(self, tmp_path, monkeypatch):
+        client, knovas = _app(tmp_path, monkeypatch, chat="true")
+        knovas.llm_generate = Generate(error=_http_error(400, {"field": "model"}))
+        response = client.post("/api/chat", headers={"X-CSRF-Token": _csrf(client)},
+                               json={"messages": [{"role": "user", "text": "Hallo"}], "model": "gone"})
+        assert "Modell ist nicht verfügbar" in response.get_json()["error"]
+
+    def test_the_list_shows_what_knovas_hosts(self, tmp_path, monkeypatch):
+        client, knovas = _app(tmp_path, monkeypatch, chat="true")
+        knovas.llm_models = lambda: [
+            {"id": "knovas_llm_v1", "name": "Knovas LLM v1", "default": True},
+            {"id": "gemma"},
+            {"id": "bad id"},
+            "nonsense",
+        ]
+        assert client.get("/api/chat/models").get_json() == {"models": [
+            {"id": "knovas_llm_v1", "name": "Knovas LLM v1", "description": "", "default": True},
+            {"id": "gemma", "name": "gemma", "description": "", "default": False},
+        ]}
+
+    @pytest.mark.parametrize("answer", [
+        lambda: None,
+        lambda: (_ for _ in ()).throw(requests.ConnectionError("down")),
+    ])
+    def test_no_list_means_no_selector(self, tmp_path, monkeypatch, answer):
+        """A Knovas without the list, or one that is down: the chat still
+        works with the default model, so the list is empty, not an error."""
+        client, knovas = _app(tmp_path, monkeypatch, chat="true")
+        knovas.llm_models = answer
+        response = client.get("/api/chat/models")
+        assert response.status_code == 200
+        assert response.get_json() == {"models": []}
+
+
 class TestClientLlmGenerate:
     def test_against_the_mock(self):
         if not TESTING_PATH.is_file():
@@ -185,6 +251,19 @@ class TestClientLlmGenerate:
         with pytest.raises(requests.HTTPError) as refused:
             client.llm_generate([{"role": "system", "content": "x"}])
         assert refused.value.response.status_code == 400
+
+        assert [m["id"] for m in client.llm_models()] == ["knovas_llm_v1", "gemma", "kimi"]
+        assert "Gemma" in client.llm_generate([{"role": "user", "content": "Hallo"}], model="gemma")["content"]
+        with pytest.raises(requests.HTTPError) as unknown:
+            client.llm_generate([{"role": "user", "content": "Hallo"}], model="gone")
+        assert unknown.value.response.json()["field"] == "model"
+
+    def test_a_knovas_without_a_model_list(self):
+        from test_knovas_client_hardening import FakeResponse
+
+        client = make_secured_client(base_url="https://knovas.test")
+        client._session = FakeSession(lambda method, url, **kw: FakeResponse(404, {}))
+        assert client.llm_models() is None
 
     def test_a_timeout_is_not_retried(self):
         """Billed per token: a retry would bill the same answer twice."""

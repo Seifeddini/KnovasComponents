@@ -24,6 +24,35 @@
     inset: 0;
 }
 
+.chat-tools {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.chat-model {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.875rem;
+    color: var(--text-secondary);
+}
+
+.chat-model select {
+    padding: 8px 10px;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+    background: var(--surface-sunken);
+    color: var(--text-primary);
+    font-size: 0.875rem;
+    max-width: 220px;
+}
+
+.chat-model select:focus {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+}
+
 .chat-note {
     margin-top: 10px;
     font-size: 0.8rem;

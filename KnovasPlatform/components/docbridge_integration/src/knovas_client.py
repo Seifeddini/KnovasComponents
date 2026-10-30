@@ -2091,20 +2091,38 @@ class KnovasAPIClient:
             logger.warning(f"Health check failed: {e}")
             return False
 
+    def llm_models(self) -> Optional[List[Dict[str, Any]]]:
+        """GET /secured/llm/models: the models Knovas hosts for this tenant.
+
+        None when Knovas does not offer the route (404/405): a server that
+        hosts a single model has no list, and the chat then sends no
+        ``model``. Raises ``requests.HTTPError`` on any other refusal.
+        """
+        response = self._request_quiet('GET', '/secured/llm/models')
+        if response.status_code in (404, 405):
+            return None
+        response.raise_for_status()
+        models = response.json().get('models')
+        return models if isinstance(models, list) else None
+
     def llm_generate(
         self,
         messages: List[Dict[str, str]],
+        model: Optional[str] = None,
         timeout: Optional[float] = None,
     ) -> Dict[str, Any]:
-        """POST /secured/llm/generate: one answer from the Knovas-hosted model.
+        """POST /secured/llm/generate: one answer from a Knovas-hosted model.
 
         No retry: Knovas bills the call per token, and a retried timeout
         would bill the same answer twice. The model searches nothing; it
-        sees only ``messages``. Raises ``requests.HTTPError`` on a refusal.
+        sees only ``messages``. Without ``model`` Knovas picks its default.
+        Raises ``requests.HTTPError`` on a refusal.
         """
+        body: Dict[str, Any] = {'messages': messages}
+        if model is not None:
+            body['model'] = model
         response = self._request_no_retry(
-            'POST', '/secured/llm/generate',
-            data={'messages': messages}, timeout=timeout,
+            'POST', '/secured/llm/generate', data=body, timeout=timeout,
         )
         return response.json()
 

@@ -1745,13 +1745,29 @@ def create_app(doc_fields: Optional[str] = None, calibrated: bool = True,
             }
         ), 202
 
+    # Placeholder models for the Platform's model selector. The server has no
+    # list route yet; this is the proposed contract (GET /secured/llm/models,
+    # optional "model" on generate).
+    llm_models = [
+        {"id": "knovas_llm_v1", "name": "Knovas LLM v1",
+         "description": "Allzweckmodell, schnell", "default": True},
+        {"id": "gemma", "name": "Gemma", "description": "Beispielmodell der Mock-API"},
+        {"id": "kimi", "name": "Kimi", "description": "Beispielmodell der Mock-API"},
+    ]
+
+    @app.get("/secured/llm/models")
+    def secured_llm_models() -> Any:
+        _caller(_body())
+        return _success("Models", {"models": llm_models})
+
     @app.post("/secured/llm/generate")
     def secured_llm_generate() -> Any:
         """A fixed answer in the server's shape, for the Platform chat.
 
         Validates what the server validates first (secure_api.llm_generate:
         1-32 turns, roles user/assistant, string content) and answers 400 the
-        same way; the model itself is not imitated.
+        same way; the model itself is not imitated. An unknown "model" is a
+        400 naming the field.
         """
         payload = _body()
         _caller(payload)
@@ -1761,14 +1777,19 @@ def create_app(doc_fields: Optional[str] = None, calibrated: bool = True,
                        or not isinstance(m.get("content"), str) for m in messages)):
             return jsonify({"status": "error", "error": "invalid messages",
                             "type": "validation_error", "field": "messages"}), 400
+        by_id = {m["id"]: m for m in llm_models}
+        model = by_id.get(payload.get("model", "knovas_llm_v1"))
+        if model is None:
+            return jsonify({"status": "error", "error": "unknown model",
+                            "type": "validation_error", "field": "model"}), 400
         question = messages[-1]["content"].strip()
         content = (
-            "**Mock-Antwort.** Im Betrieb antwortet hier das Knovas-Modell.\n\n"
+            f"**Mock-Antwort von {model['name']}.** Im Betrieb antwortet hier das gew\u00e4hlte Modell.\n\n"
             f"- Ihre letzte Nachricht hatte {len(question)} Zeichen.\n"
             f"- Die Unterhaltung umfasst {len(messages)} Beitr\u00e4ge."
         )
         return _success("Generation complete", {
-            "content": content, "model": "mock",
+            "content": content, "model": model["id"],
             "prompt_tokens": sum(len(m["content"]) for m in messages) // 4,
             "completion_tokens": len(content) // 4,
         })

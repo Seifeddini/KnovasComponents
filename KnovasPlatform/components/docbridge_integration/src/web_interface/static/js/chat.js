@@ -139,6 +139,36 @@ new MutationObserver(() => disarmLinks(chat.shadowRoot)).observe(chat.shadowRoot
     attributeFilter: ['href'],
 });
 
+// Modellwahl: die Liste kommt von Knovas ueber /api/chat/models. Mit
+// weniger als zwei Modellen bleibt das Feld verborgen, und /api/chat bekommt
+// kein "model" -- Knovas nimmt dann sein Standardmodell.
+const modelField = document.getElementById('chatModelField');
+const modelSelect = document.getElementById('chatModel');
+
+async function loadModels() {
+    let models = [];
+    try {
+        const response = await fetch(modelSelect.dataset.url, { credentials: 'same-origin' });
+        if (response.ok) models = (await response.json()).models || [];
+    } catch (err) {
+        models = [];
+    }
+    if (models.length < 2) return;
+    for (const model of models) {
+        const option = new Option(model.name, model.id, model.default, model.default);
+        if (model.description) option.title = model.description;
+        modelSelect.add(option);
+    }
+    modelField.hidden = false;
+}
+
+chat.requestInterceptor = (details) => {
+    if (!modelField.hidden && modelSelect.value) details.body.model = modelSelect.value;
+    return details;
+};
+
+loadModels();
+
 document.getElementById('chatReset').addEventListener('click', () => {
     chat.clearMessages(true);
     chat.focusInput();

@@ -825,6 +825,43 @@ _CHAT_REFUSALS = {
     429: 'Gerade laufen zu viele Anfragen. Bitte in einem Moment erneut versuchen.',
     503: 'Das Sprachmodell ist gerade nicht erreichbar. Bitte später erneut versuchen.',
 }
+_CHAT_MODEL_REFUSED = 'Dieses Modell ist nicht verfügbar. Bitte ein anderes wählen.'
+_CHAT_MODEL_ID = re.compile(r'[A-Za-z0-9._:/-]{1,128}')
+
+
+def _chat_models(listed: Any) -> List[Dict[str, Any]]:
+    """Knovas' model list, reduced to what the selector shows.
+
+    Entries without a usable id are dropped; a missing name falls back to
+    the id. Knovas stays the authority: the Platform only shows the list,
+    and Knovas refuses a model it does not host.
+    """
+    models = []
+    for entry in listed if isinstance(listed, list) else []:
+        if not isinstance(entry, dict):
+            continue
+        model_id = entry.get('id')
+        if not isinstance(model_id, str) or not _CHAT_MODEL_ID.fullmatch(model_id):
+            continue
+        name = entry.get('name')
+        description = entry.get('description')
+        models.append({
+            'id': model_id,
+            'name': name if isinstance(name, str) and name.strip() else model_id,
+            'description': description if isinstance(description, str) else '',
+            'default': entry.get('default') is True,
+        })
+    return models
+
+
+def _refused_field(exc: 'requests.HTTPError') -> Optional[str]:
+    """The ``field`` of a Knovas validation error, if it names one."""
+    try:
+        body = exc.response.json() if exc.response is not None else None
+    except ValueError:
+        return None
+    field = body.get('field') if isinstance(body, dict) else None
+    return field if isinstance(field, str) else None
 
 
 def _chat_messages(body: Any) -> Optional[List[Dict[str, str]]]:
@@ -1841,7 +1878,7 @@ def create_app(config_path: Optional[str] = None):
         if chat_enabled:
             return None
         path = request.path or ''
-        if path == '/api/chat':
+        if path == '/api/chat' or path.startswith('/api/chat/'):
             return jsonify({'success': False, 'error': 'Der Chat ist nicht eingeschaltet.'}), 404
         if path == '/chat':
             return redirect(url_for('index'))
@@ -1869,16 +1906,22 @@ def create_app(config_path: Optional[str] = None):
         ``{"text": ...}`` or ``{"error": ...}``. Message text is never
         logged.
         """
-        messages = _chat_messages(request.get_json(silent=True))
+        body = request.get_json(silent=True)
+        messages = _chat_messages(body)
         if messages is None:
             return jsonify({'error': 'Die Nachricht konnte nicht gelesen werden.'}), 400
+        model = body.get('model')
+        if model is not None and not (isinstance(model, str) and _CHAT_MODEL_ID.fullmatch(model)):
+            return jsonify({'error': _CHAT_MODEL_REFUSED}), 400
         try:
-            result = api_client.llm_generate(messages, timeout=_CHAT_TIMEOUT_SECONDS)
+            result = api_client.llm_generate(messages, model=model, timeout=_CHAT_TIMEOUT_SECONDS)
         except PermissionError:
             return jsonify({'error': 'Login erforderlich'}), 401
         except requests.HTTPError as exc:
             status = exc.response.status_code if exc.response is not None else None
             logger.warning("Chat: Knovas refused the generation (HTTP %s)", status)
+            if status == 400 and _refused_field(exc) == 'model':
+                return jsonify({'error': _CHAT_MODEL_REFUSED}), 502
             return jsonify({'error': _CHAT_REFUSALS.get(status, _CHAT_FAILED)}), 502
         except requests.RequestException as exc:
             logger.warning("Chat: Knovas not reachable (%s)", type(exc).__name__)
@@ -1888,6 +1931,22 @@ def create_app(config_path: Optional[str] = None):
             logger.warning("Chat: Knovas answered without content")
             return jsonify({'error': _CHAT_FAILED}), 502
         return jsonify({'text': text})
+
+    @app.route('/api/chat/models', methods=['GET'])
+    def api_chat_models():
+        """The models to choose from. An empty list hides the selector.
+
+        Empty also when Knovas cannot be asked: the chat still works with
+        Knovas' default model, so a failed list is not an error page.
+        """
+        try:
+            listed = api_client.llm_models()
+        except PermissionError:
+            return jsonify({'error': 'Login erforderlich'}), 401
+        except requests.RequestException as exc:
+            logger.warning("Chat: model list unavailable (%s)", type(exc).__name__)
+            listed = None
+        return jsonify({'models': _chat_models(listed)})
 
     @app.route('/settings')
     def settings_page():

@@ -18,14 +18,20 @@
         <div class="container container-wide">
         <header class="site-header">
             <h1 class="site-greeting">Chat<br>
-                <span class="site-greeting-question">Fragen an das Knovas-Modell.</span>
+                <span class="site-greeting-question">Fragen an Sprachmodelle, die Knovas betreibt.</span>
             </h1>
         </header>
 
         <main class="chat-stage" aria-label="Chat">
             <div class="ontology-pane-header">
                 <h2>Unterhaltung</h2>
-                <button type="button" id="chatReset" class="btn btn-outline">Neuer Chat</button>
+                <div class="chat-tools">
+                    <label class="chat-model" id="chatModelField" hidden>
+                        <span>Modell</span>
+                        <select id="chatModel" data-url="{{ url_for('api_chat_models') }}"></select>
+                    </label>
+                    <button type="button" id="chatReset" class="btn btn-outline">Neuer Chat</button>
+                </div>
             </div>
             <div class="chat-stage-body" id="chatMount" data-url="{{ url_for('api_chat') }}"></div>
         </main>
