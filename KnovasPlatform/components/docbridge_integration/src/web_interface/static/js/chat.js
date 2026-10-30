@@ -12,6 +12,18 @@ const bubble = {
     lineHeight: '1.55',
 };
 
+const SEND_ICON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2" '
+    + 'stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 21.7a.5.5 0 0 0 .9 0l6.5-19'
+    + 'a.5.5 0 0 0-.6-.6l-19 6.5a.5.5 0 0 0 0 .9l7.9 3.2a2 2 0 0 1 1.1 1.1z"/><path d="m21.9 2.1-11 11"/></svg>';
+
+function sendButton(look, hover) {
+    return {
+        container: { default: look, ...(hover ? { hover } : {}) },
+        svg: { content: SEND_ICON },
+        text: { content: 'Senden' },
+    };
+}
+
 const chat = document.createElement('deep-chat');
 Object.assign(chat, {
     connect: {
@@ -56,48 +68,38 @@ Object.assign(chat, {
         placeholder: { text: 'Nachricht eingeben …', style: { color: 'var(--text-muted)' } },
         styles: {
             container: {
-                width: 'calc(100% - 2 * var(--gutter))',
                 backgroundColor: 'var(--surface-sunken)',
                 border: '1px solid var(--border-color)',
-                borderRadius: 'var(--radius-lg)',
+                borderRadius: 'var(--radius)',
                 boxShadow: 'none',
             },
-            text: { padding: '10px 96px 10px 12px', color: 'var(--text-primary)' },
-            focus: { borderColor: 'var(--accent)' },
+            text: { padding: '13px 16px', fontSize: '1rem', color: 'var(--text-primary)' },
+            focus: { borderColor: 'var(--accent)', backgroundColor: 'var(--card-bg)' },
         },
     },
+    // Wie der Suchen-Knopf (.btn.btn-primary): Pille, Icon und Text, gesperrt
+    // mit 65 % Deckkraft statt grau.
     submitButtonStyles: {
         position: 'inside-end',
-        submit: {
-            container: {
-                default: {
-                    backgroundColor: 'var(--primary-color)',
-                    borderRadius: '999px',
-                    padding: '6px 14px',
-                    marginRight: '6px',
-                },
-                hover: { backgroundColor: 'var(--primary-hover)' },
-            },
-            text: { content: 'Senden', styles: { default: { color: '#FFFFFF', fontWeight: '600' } } },
-        },
-        loading: {
-            container: { default: { backgroundColor: 'var(--border-color)', borderRadius: '999px', padding: '6px 14px' } },
-            text: { content: 'Senden', styles: { default: { color: 'var(--text-secondary)' } } },
-        },
-        stop: {
-            container: { default: { backgroundColor: 'var(--border-color)', borderRadius: '999px', padding: '6px 14px' } },
-            text: { content: 'Stopp', styles: { default: { color: 'var(--text-primary)', fontWeight: '600' } } },
-        },
-        disabled: {
-            container: { default: { backgroundColor: 'var(--border-color)', borderRadius: '999px', padding: '6px 14px' } },
-            text: { content: 'Senden', styles: { default: { color: 'var(--text-secondary)' } } },
-        },
+        submit: sendButton({ backgroundColor: 'var(--primary-color)', opacity: '1', cursor: 'pointer' },
+            { backgroundColor: 'var(--primary-hover)' }),
+        loading: sendButton({ backgroundColor: 'var(--primary-color)', opacity: '0.65', cursor: 'progress' }),
+        disabled: sendButton({ backgroundColor: 'var(--primary-color)', opacity: '0.65', cursor: 'not-allowed' }),
     },
-    // Deep Chat setzt den Senden-Knopf fuer ein 80 % breites Eingabefeld;
-    // hier ist es bis auf den Seitenrand breit. Das Pfeil-Icon weicht dem Text.
+    // Deep Chat legt den Knopf absolut ins Eingabefeld. Hier steht er wie in
+    // der Suche daneben: im Fluss der Eingabezeile, Feld und Knopf zentriert.
     auxiliaryStyle: `
-        #input .inside-end { inset-inline-end: calc(var(--gutter) + 6px); }
-        #input .inside-end svg { display: none; }
+        #input { box-sizing: border-box; justify-content: flex-start; align-items: center;
+                 gap: 10px; padding: 12px var(--gutter); }
+        #input .input-button-container:empty { display: none; }
+        #text-input-container { flex: 1; width: auto !important; margin: 0 !important; }
+        #input .inside-end { position: static; display: inline-flex; align-items: center; gap: 6px;
+                             height: auto; margin: 0; padding: 13px 22px; border-radius: 999px;
+                             transition: background 0.2s; }
+        #input .inside-end svg { width: 16px; height: 16px; padding: 0; filter: none !important; }
+        #input .inside-end svg path { stroke: #FFFFFF !important; stroke-width: 2 !important; fill: none !important; }
+        #input .inside-end .text-button { height: auto; margin: 0; font-size: 0.95rem; font-weight: 600;
+                                          color: #FFFFFF !important; }
         a { color: var(--primary-color); }
         a:not([href]) { color: inherit; text-decoration: none; cursor: text; }
         code, pre { font-family: var(--font-heading); font-size: 0.85em; }
