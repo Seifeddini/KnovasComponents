@@ -47,7 +47,13 @@ from doc_fields_view import (
 )
 from identity import audit
 from identity.approvals import ApprovalService
-from knovas_client import DocFieldsError, DocFieldsUnavailable
+from knovas_client import (
+    DocFieldsError,
+    DocFieldsUnavailable,
+    TenantPurgeBusy,
+    TenantPurgeIncomplete,
+    TenantPurgeUnanswered,
+)
 from web_interface.admin_doc_fields import (
     OFF_TEXT,
     FormError,
@@ -59,9 +65,46 @@ from web_interface.admin_doc_fields import (
     values_view,
     where_from_pairs,
 )
-from web_interface.guarded import run_guarded
+from web_interface.guarded import ExecutionFailed, run_guarded
 
 logger = logging.getLogger(__name__)
+
+# What the console says for each answer of the purge (SS-1099, SS-1166). The
+# Dokumente route and the Freigaben tab show the same sentences.
+PURGE_FAILED_TEXT = (
+    "Der Bestand wurde NICHT geloescht — die Knovas-API hat den "
+    "Aufruf abgelehnt. Das Log von docbridge-web nennt den Grund."
+)
+# How many open steps the sentence names; the audit entry keeps them all.
+_PURGE_STEPS_SHOWN = 5
+
+
+def purge_incomplete_text(failed_steps) -> str:
+    steps = [str(s) for s in failed_steps]
+    shown = ", ".join(steps[:_PURGE_STEPS_SHOWN])
+    if len(steps) > _PURGE_STEPS_SHOWN:
+        shown += f" und {len(steps) - _PURGE_STEPS_SHOWN} weitere"
+    return (
+        "Die Dokumente sind aus der Suche entfernt, die Loeschung ist aber nicht "
+        f"vollstaendig{f' (offen: {shown})' if shown else ''}. Bitte die Loeschung "
+        "erneut ausfuehren: das ist sicher und schliesst sie ab."
+    )
+
+
+def purge_busy_text(retry_after: int) -> str:
+    return (
+        "Nichts geloescht: Knovas kann die Loeschung gerade nicht beginnen. "
+        f"Bitte in {int(retry_after)} Sekunden erneut versuchen."
+    )
+
+
+def purge_unanswered_text(timeout_seconds) -> str:
+    within = f" innerhalb von {int(timeout_seconds)} Sekunden" if timeout_seconds else ""
+    return (
+        f"Knovas hat{within} nicht auf die Loeschung geantwortet. Ob der Bestand "
+        "geloescht wurde, ist offen: die Dokumentliste zeigt den Stand. Die "
+        "Loeschung erneut auszufuehren ist sicher."
+    )
 
 PAGE_SIZE = 100
 
@@ -125,10 +168,72 @@ def execute_corpus_purge(client, payload, *, actor, conn) -> dict:
 
     The audit entry is written *after* the call returns. A record of a deletion
     that did not happen is worse than a missing one: this is the only trace that
-    the corpus is gone, and it has to mean what it says.
+    the corpus is gone, and it has to mean what it says. So each of Knovas's
+    answers (SS-1099, SS-1166) gets the entry, and the sentence, it stands for:
+
+    - complete: ``documents.purged_all``; returns ``purged``.
+    - incomplete -- the documents are gone from search, steps are still open:
+      ``documents.purge_incomplete`` with the open steps (outcome ``error``),
+      and returns them as ``failed``, which keeps an approved request approved
+      and retryable: running the purge again is safe and finishes it.
+    - busy -- nothing deleted: no entry; raises ExecutionFailed (503).
+    - unanswered -- sent, no answer, the outcome is open:
+      ``documents.purge_unanswered``; raises ExecutionFailed (504).
+    - anything else -- nothing reliable deleted: no entry; raises
+      ExecutionFailed (502) with today's message.
+
+    No entry names a document: steps, flags and counts only.
     """
     confirm = str(payload.get("confirm_client_id") or "")
-    result = client.delete_all_documents(confirm)
+    try:
+        result = client.delete_all_documents(confirm)
+    except TenantPurgeIncomplete as exc:
+        steps = list(exc.failed_steps)
+        audit.record(
+            conn,
+            action="documents.purge_incomplete",
+            actor=actor,
+            target_type="tenant",
+            target_id=confirm,
+            outcome="error",
+            detail={"failed_steps": steps, "documents_removed": True},
+        )
+        logger.error(
+            "Dokumentbestand des Mandanten %s durch %s aus der Suche entfernt, aber "
+            "nicht vollstaendig geloescht; offen: %s",
+            confirm, getattr(actor, "email", "?"), ", ".join(steps) or "-",
+        )
+        return {
+            "purged": False,
+            "incomplete": True,
+            "documents_removed": True,
+            "failed_steps": steps,
+            "failed": steps,
+            "failed_message": purge_incomplete_text(steps),
+        }
+    except TenantPurgeBusy as exc:
+        logger.warning("Bestand nicht geloescht: Knovas beschaeftigt, erneut in %s s.",
+                       exc.retry_after)
+        raise ExecutionFailed(purge_busy_text(exc.retry_after), status=503) from exc
+    except TenantPurgeUnanswered as exc:
+        audit.record(
+            conn,
+            action="documents.purge_unanswered",
+            actor=actor,
+            target_type="tenant",
+            target_id=confirm,
+            outcome="error",
+            detail={"documents_removed": None, "http_status": exc.status,
+                    "timeout_seconds": exc.timeout_seconds},
+        )
+        logger.error(
+            "Loeschung des Bestands des Mandanten %s durch %s ohne Antwort; ob "
+            "geloescht wurde, ist offen.", confirm, getattr(actor, "email", "?"),
+        )
+        raise ExecutionFailed(purge_unanswered_text(exc.timeout_seconds), status=504) from exc
+    except Exception as exc:  # noqa: BLE001 - TenantPurgeFailed, or nothing was sent
+        logger.error("Bestand nicht geloescht: %s", exc, exc_info=True)
+        raise ExecutionFailed(PURGE_FAILED_TEXT, status=502) from exc
     audit.record(
         conn,
         action="documents.purged_all",
@@ -381,7 +486,10 @@ def attach_document_routes(
           returns, because this is the only trace left afterwards.
 
         There is no undo. Knovas cannot restore the documents and neither can
-        the firm without ingesting them again.
+        the firm without ingesting them again. The page says which of Knovas's
+        answers came back (``execute_corpus_purge``): an incomplete purge is
+        not reported as one that deleted nothing, and the administrator is
+        told to run it again.
         """
         if not _csrf_ok():
             return _documents_page(
@@ -409,17 +517,21 @@ def attach_document_routes(
                     client_factory(), payload, actor=me, conn=gate.connection()
                 ),
             )
+        except ExecutionFailed as exc:
+            # execute_corpus_purge has logged it and written what it stands for.
+            return _documents_page(error=exc.text, status=exc.status)
         except Exception as exc:  # noqa: BLE001
             logger.error("Bestand nicht geloescht: %s", exc, exc_info=True)
-            return _documents_page(
-                error=(
-                    "Der Bestand wurde NICHT geloescht — die Knovas-API hat den "
-                    "Aufruf abgelehnt. Das Log von docbridge-web nennt den Grund."
-                ),
-                status=502,
-            )
+            return _documents_page(error=PURGE_FAILED_TEXT, status=502)
         if outcome.queued:
             return _documents_page(notice=_queued_notice(outcome.request))
+        result = outcome.result or {}
+        if result.get("incomplete"):
+            return _documents_page(
+                error=str(result.get("failed_message")
+                          or purge_incomplete_text(result.get("failed_steps") or [])),
+                status=502,
+            )
         return _documents_page(
             notice="Der gesamte Dokumentbestand dieses Mandanten wurde geloescht."
         )

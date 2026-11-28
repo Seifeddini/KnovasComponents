@@ -1,5 +1,29 @@
 # Unreleased
 
+## «Gesamten Bestand löschen» sagt, was geschehen ist (SS-1099, SS-1166)
+
+- **Eine unvollständige Löschung heisst nicht mehr «NICHT gelöscht».** Antwortet Knovas
+  `500 TENANT_PURGE_INCOMPLETE`, sind die Dokumente aus der Suche entfernt, aber einzelne Tabellen oder
+  Redis-Schritte offen. Die Konsole meldete bisher «Der Bestand wurde NICHT geloescht» und schrieb keinen
+  Protokolleintrag, obwohl der Bestand weg war. Jetzt sagt sie beides – die Dokumente sind entfernt, die
+  Löschung ist nicht vollständig, bitte erneut ausführen (das ist sicher und schliesst sie ab) – und schreibt
+  `documents.purge_incomplete` mit den offenen Schritten, nie mit Dokumentnamen. Eine Anfrage im Tab
+  «Freigaben» bleibt freigegeben; «Ausführen» schliesst die Löschung ab.
+- **Knovas beschäftigt** (`503 TENANT_PURGE_BUSY`): nichts gelöscht, «bitte in N Sekunden erneut versuchen»
+  (N aus `Retry-After`).
+- **Keine Antwort** (Zeitüberschreitung, nach dem Senden abgebrochene Verbindung, 502/504 eines Gateways): die
+  Konsole sagt, dass offen ist, ob gelöscht wurde, und schreibt `documents.purge_unanswered`. Alle anderen
+  Fehler melden wie bisher «NICHT geloescht».
+- **Eigene Wartezeit für diesen Aufruf:** Knovas wartet bis zu 20 s auf laufende Uploads, bevor es löscht.
+  `SEMANTIX_PURGE_READ_TIMEOUT` (`api.purge_read_timeout`), Standard 150 s, mindestens 30 s; unter
+  `DOCBRIDGE_WEB_TIMEOUT` und dem `proxy_read_timeout` von nginx (je 180 s) halten, sonst kommt nginx' 504
+  statt der Antwort der Konsole.
+- Der Aufruf geht weiterhin genau einmal hinaus und wird nie von selbst wiederholt. Ein Knovas vor SS-1099,
+  das trotz einer fehlgeschlagenen Tabelle 200 mit `-1` meldet, gilt ebenfalls als unvollständig.
+- **Beim Update:** nichts zu tun. Die neuen Meldungen setzen ein Knovas mit den Antworten von SS-1099/SS-1166
+  voraus; mit dem heutigen Knovas ändern sich nur die Wartezeit und die Erkennung von `-1`.
+  Beschreibung: `KnovasPlatform/docs/features/document-administration.md`, «Gesamten Bestand löschen».
+
 ## Zurückschreiben in die Quelle (Protokoll 2, Entwurf): Jira-Connector am Standort, GitHub auf Protokoll 2
 
 Alles hinter Schaltern, die aus sind, bis jemand sie setzt (FEAT-2026-11-10-write-back; BET-2026-11-write-back WB-07,

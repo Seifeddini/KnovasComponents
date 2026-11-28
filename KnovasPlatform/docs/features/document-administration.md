@@ -35,6 +35,51 @@ zuordnen*, and submit. Semantics:
 - Every change is audited (`document.acl_changed`) with the acting
   administrator, the pointers and the resulting groups.
 
+### Gesamten Bestand löschen
+
+At the foot of the Dokumente tab: erases every document of the tenant at
+Knovas (`DELETE /secured/delete_all_documents`). There is no undo. The
+administrator types the tenant id shown on the page; a mistyped id never
+leaves the Platform. The purge is a guarded action (`purge_all_documents`,
+see Freigaben): an administrator acting alone runs it at once, in strict mode
+it is queued and runs when a second person confirms it on the Freigaben tab.
+Both paths go through `execute_corpus_purge`
+(`src/web_interface/admin_documents.py`), so they say the same thing and leave
+the same record.
+
+Knovas answers in one of five ways, and the console says which (SS-1099,
+SS-1166; the answers are Knovas's `Secure_API.md`, "Delete all documents"):
+
+| Knovas answers | The documents | The console says | Audit entry | A Freigaben request |
+|---|---|---|---|---|
+| 200 | all deleted | *Der gesamte Dokumentbestand dieses Mandanten wurde geloescht.* | `documents.purged_all` | executed |
+| 500 `TENANT_PURGE_INCOMPLETE` | gone from search; some database rows or Redis keys are left (`failed_steps`) | *Die Dokumente sind aus der Suche entfernt, die Loeschung ist aber nicht vollstaendig (offen: …). Bitte die Loeschung erneut ausfuehren …* | `documents.purge_incomplete`, outcome `error`, with `failed_steps` | stays approved; *Ausführen* finishes it |
+| 503 `TENANT_PURGE_BUSY` | nothing deleted | *Nichts geloescht: … Bitte in N Sekunden erneut versuchen.* (N from `Retry-After`; 60 without one) | none | stays approved |
+| no answer: the read timed out, the connection broke after sending, or a gateway answered 502/504 | not known | *Knovas hat … nicht auf die Loeschung geantwortet. Ob der Bestand geloescht wurde, ist offen …* | `documents.purge_unanswered`, outcome `error` | stays approved |
+| anything else (`INTERNAL_ERROR`, a refusal, no connection) | nothing reliable deleted | *Der Bestand wurde NICHT geloescht — …* | none | stays approved |
+
+- **Running it again is safe.** Knovas finishes an incomplete purge, and
+  answers 200 on a tenant that is already empty. The console never repeats the
+  call on its own: it is sent exactly once, whatever comes back.
+- **The incomplete entry is the record that the corpus is gone.** Every audit
+  entry of the purge holds step names, flags and counts only, never a
+  document's name.
+- **An older Knovas** (before SS-1099) answered 200 with `-1` for a table it
+  could not purge; the console reads that as incomplete too.
+- **Known gap.** One `INTERNAL_ERROR` is not what it says on the page: when
+  Knovas reset the search index but could not recreate the tenant, the
+  documents are gone although the console says *NICHT geloescht*. Knovas's
+  answer does not mark that case yet; its message is in the docbridge-web log.
+
+**Waiting.** Knovas waits up to about 20 s for uploads that are being stored
+before it deletes anything, then deletes. So the purge alone waits
+`api.purge_read_timeout` (`SEMANTIX_PURGE_READ_TIMEOUT`, default 150 s, at
+least 30 s; connecting at most 10 s) instead of the ordinary
+`SEMANTIX_HTTP_READ_TIMEOUT`. The default stays below `DOCBRIDGE_WEB_TIMEOUT`
+and nginx's `proxy_read_timeout` (both 180 s), so the console's own answer
+reaches the browser rather than nginx's 504 page; raise those with it
+(`tests/test_web_timeouts.py` pins the relation).
+
 ## Zugriffsgruppen
 
 The group tree, and the **Ordnerregeln** (folder rules).
@@ -69,8 +114,9 @@ silently hidden. The *nur Konflikte* filter on the Dokumente tab finds those.
 
 ## Freigaben (four-eyes)
 
-Access changes made in the console — per-document groups, folder rules — are
-guarded actions. Whether they run immediately depends on who acts:
+Access changes made in the console — per-document groups, folder rules — and
+the purge of the whole corpus are guarded actions. Whether they run
+immediately depends on who acts:
 
 - **An administrator acts alone**, by decision (2026-08-14). The change runs and
   an `approval.bypassed` row records who did what. The Freigaben tab lists these

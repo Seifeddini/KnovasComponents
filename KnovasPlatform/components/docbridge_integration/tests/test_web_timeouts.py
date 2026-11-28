@@ -53,6 +53,18 @@ def test_gunicorn_outlasts_the_extraction_ceiling():
     assert _compose_timeout() > DEFAULT_EXTRACT_TIMEOUT_SECONDS
 
 
+def test_the_purge_answers_before_gunicorn_gives_up():
+    """'Alle Dokumente loeschen' waits for Knovas longer than any other call
+    (SS-1166: up to 20 s for uploads in flight, then the deletion). Its connect
+    and read timeouts together end before gunicorn's, and so before every
+    nginx's (the test below), with time left to render the answer: otherwise
+    the administrator reads nginx's 504 instead of what Knovas said."""
+    from knovas_client import DEFAULT_PURGE_READ_TIMEOUT_SECONDS, PURGE_CONNECT_TIMEOUT_SECONDS
+
+    budget = PURGE_CONNECT_TIMEOUT_SECONDS + DEFAULT_PURGE_READ_TIMEOUT_SECONDS
+    assert budget + 15 <= _compose_timeout(), (budget, _compose_timeout())
+
+
 @pytest.mark.parametrize("conf", NGINX_CONFS, ids=lambda p: p.name)
 def test_every_nginx_waits_at_least_as_long_as_gunicorn(conf):
     if not conf.is_file():

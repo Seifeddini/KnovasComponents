@@ -31,6 +31,24 @@ class GuardOutcome:
     result: Mapping[str, Any] | None = None
 
 
+class ExecutionFailed(Exception):
+    """An executor's failure, in the words the person reads.
+
+    Raised by an executor (``execute`` here, or an Approvals-tab executor)
+    when its action did not run, or when whether it ran is not known, and the
+    executor can say which: ``text`` is the whole sentence, including what to
+    do next. The console route shows it with ``status``; the Approvals tab
+    shows it and leaves the request approved, so it can be carried out again.
+    Like any exception from ``execute`` it records no bypass; an executor whose
+    action may have run writes its own audit entry before raising this.
+    """
+
+    def __init__(self, text: str, *, status: int = 502):
+        super().__init__(text)
+        self.text = text
+        self.status = status
+
+
 def run_guarded(
     service,
     actor,
@@ -46,7 +64,8 @@ def run_guarded(
         ValueError: ``kind`` is not a guarded kind. Ordinary work does not go
             through here; a guarded-action list that grows by accident is how
             a queue becomes something people route around.
-        Whatever ``execute`` raises: nothing ran, so nothing is recorded.
+        Whatever ``execute`` raises: nothing ran, so nothing is recorded
+            (ExecutionFailed among it; see there for an action that may have run).
     """
     if kind not in GUARDED_KINDS:
         raise ValueError(

@@ -27,8 +27,12 @@ from identity.approvals import (
     UnknownRequestError,
 )
 from identity.ingestion_compiler import ProfileError, field_config_counts
+from web_interface.guarded import ExecutionFailed
 
 logger = logging.getLogger(__name__)
+
+# After an executor's own sentence: where the request is now.
+_STILL_APPROVED = "Die Anfrage bleibt unter 'Freigegeben, noch nicht ausgefuehrt'."
 
 KIND_LABELS = {
     "acl_change": "Zugriffsaenderung",
@@ -111,6 +115,13 @@ def attach_approval_routes(
     mark it, which is the right shape for a state that must not be retried
     blindly; do not signal that with a truthy ``failed``, because the page
     would then invite exactly the retry you meant to prevent.
+
+    Two ways for an executor to say it in its own words, so the page does not
+    fall back to the per-document sentence: ``failed_message`` beside a
+    non-empty ``failed`` (``execute_corpus_purge`` on an incomplete purge,
+    whose repetition is safe), and raising ``ExecutionFailed`` with the
+    sentence (``execute_corpus_purge`` when nothing was deleted or the outcome
+    is open). Either way the request stays ``approved``.
     """
 
     def _csrf_ok() -> bool:
@@ -197,6 +208,12 @@ def attach_approval_routes(
             logger.warning("Freigegebene Anfrage %s nicht ausgefuehrt: %s", req.id,
                            type(exc).__name__)
             return None, f"Freigegeben, aber nicht ausgefuehrt: {exc}"
+        except ExecutionFailed as exc:
+            # The executor knows what happened (or that it is not known) and
+            # has said so; the request stays approved for another attempt.
+            logger.warning("Freigegebene Anfrage %s nicht ausgefuehrt (%s).", req.id,
+                           exc.status)
+            return None, f"Freigegeben. {exc.text} {_STILL_APPROVED}"
         except Exception as exc:  # noqa: BLE001 - surfaced, the request stays approved
             logger.warning("Freigegebene Anfrage %s nicht ausgefuehrt: %s", req.id, exc)
             return None, (
@@ -205,6 +222,8 @@ def attach_approval_routes(
                 "angestossen werden."
             )
         failed = result.get("failed") or []
+        if failed and result.get("failed_message"):
+            return None, f"Freigegeben. {result['failed_message']} {_STILL_APPROVED}"
         if failed:
             # The executor did not raise, but not everything it touched
             # succeeded (e.g. execute_acl_change collects per-pointer
