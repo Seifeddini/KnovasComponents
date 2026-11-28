@@ -466,6 +466,9 @@ class _PurgeProbe:
         self.sent.append((method, endpoint, data))
 
         class _Response:
+            # Only a 200 is a complete purge (SS-1099); the client reads the
+            # status before the body.
+            status_code = 200
             content = b'{"status": "success"}'
 
             def json(self):

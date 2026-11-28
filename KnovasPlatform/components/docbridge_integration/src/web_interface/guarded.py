@@ -37,16 +37,19 @@ class ExecutionFailed(Exception):
     Raised by an executor (``execute`` here, or an Approvals-tab executor)
     when its action did not run, or when whether it ran is not known, and the
     executor can say which: ``text`` is the whole sentence, including what to
-    do next. The console route shows it with ``status``; the Approvals tab
-    shows it and leaves the request approved, so it can be carried out again.
-    Like any exception from ``execute`` it records no bypass; an executor whose
-    action may have run writes its own audit entry before raising this.
+    do next. The console route shows it; the Approvals tab shows it, records
+    ``outcome`` (a short code: ``busy``, ``open``, ``failed``) as the
+    request's last attempt, and leaves the request approved, so it can be
+    carried out again. Like any exception from ``execute`` it records no
+    bypass; an executor whose action may have run writes its own audit entry,
+    saying how it was reached, before raising this.
     """
 
-    def __init__(self, text: str, *, status: int = 502):
+    def __init__(self, text: str, *, status: int = 502, outcome: str = "failed"):
         super().__init__(text)
         self.text = text
         self.status = status
+        self.outcome = outcome
 
 
 def run_guarded(

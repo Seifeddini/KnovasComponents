@@ -76,9 +76,10 @@ api:
   http_read_timeout: "${SEMANTIX_HTTP_READ_TIMEOUT:-120}"
   # Seconds to wait for the answer to "Alle Dokumente loeschen" (DELETE
   # /secured/delete_all_documents) alone. Knovas may wait about 20 s for uploads
-  # in flight before it deletes anything, then deletes. Keep it below
-  # DOCBRIDGE_WEB_TIMEOUT and nginx's proxy_read_timeout (both 180 s), or the
-  # administrator gets nginx's 504 page instead of the console's answer. At least 30.
+  # in flight before it deletes anything, then deletes. 30 to 160: with the
+  # 10 s connect it ends before nginx's proxy_read_timeout (180 s), the limit that
+  # applies (gunicorn's gthread worker does not end a long request); otherwise the
+  # administrator gets nginx's 504 page instead of the console's answer.
   purge_read_timeout: "${SEMANTIX_PURGE_READ_TIMEOUT:-150}"
 
   # Rate limiting
