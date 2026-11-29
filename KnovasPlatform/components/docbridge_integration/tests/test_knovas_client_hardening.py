@@ -445,6 +445,10 @@ class TestGuardsDoNotWeaken:
 class _PurgeProbe:
     """Records whether a destructive request actually left the process."""
 
+    # The purge's own read timeout (SS-1166); tests/test_tenant_purge_client.py
+    # covers its value and every answer of the purge.
+    purge_read_timeout = 150
+
     def __init__(self, tenant):
         self.customer_id = tenant
         self.sent = []
@@ -453,6 +457,9 @@ class _PurgeProbe:
         self.sent.append((method, endpoint, data))
 
         class _Response:
+            # Only a 200 is a complete purge (SS-1099); the client reads the
+            # status before the body.
+            status_code = 200
             content = b'{"status": "success"}'
 
             def json(self):

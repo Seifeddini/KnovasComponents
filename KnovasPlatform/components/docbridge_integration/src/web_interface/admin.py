@@ -453,7 +453,7 @@ def create_admin_blueprint(
         # for this action would leave the firm believing a wipe had been
         # authorised and not knowing whether it ran.
         "purge_all_documents": lambda payload, actor: execute_corpus_purge(
-            client_factory(), payload, actor=actor, conn=gate.connection()
+            client_factory(), payload, actor=actor, conn=gate.connection(), via="approval"
         ),
     }
 
