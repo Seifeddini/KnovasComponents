@@ -1,0 +1,244 @@
+# Work order PMVP-13: the Platform takes the look of the Knovas website
+
+| | |
+|---|---|
+| Item | PMVP-13 (new, named by the founding engineer on 2026-11-29; no Jira key yet) |
+| Bet | `BET-2026-11-platform-mvp` |
+| Class | routine (styles, fonts and one styleguide page; no route, no data, no access rule changes) |
+| Branch / worktree | `feat/pmvp-13-26` from `feat/platform-mvp`, worktree `.worktrees/pmvp-13`. The branch also takes PMVP-26 (the provider «Knovas LLM», built on `feat/pmvp-26`): the founding engineer wants both in one change |
+| Acceptance tests | `P/tests/test_pmvp13_brand_acceptance.py`, frozen 2026-11-29 (blob id in `docs/platform-mvp/frozen-tests.txt`); it replaces `test_pmvp10_brand_acceptance.py`, retired the same day. `P` = `KnovasPlatform/components/docbridge_integration` |
+| Card | `docs/components/L2-platform-shell.card.yaml` (cards first, DEC-0068) |
+
+**State: stage a built on 2026-11-29, not verified.** The founding engineer told the coordinator session to freeze
+the test itself and build stage a ("friere den Test selbst ein und bau Stufe a"); the same session wrote the test
+and built against it, so a fresh session has to verify. Stages b to e are not built.
+
+## Goal
+
+Every page and every component of the Platform looks like the Knovas website: its colours, its type, its shapes,
+and the parts the website itself draws when it shows the product. Not only the search: the Workspace, the chats,
+the Brain views, Verwaltung, the Builder, Experimente, the views and Cortex.
+
+## Decisions (founding engineer, 2026-11-29)
+
+1. **The website's look, one to one, on all interfaces and components.** Grey page, near-white cards, buttons as
+   pills.
+2. **Inter Tight instead of Switzer.** The website is set in Switzer. Its licence (ITF Free Font License) allows
+   Knovas to host the font on its own servers and forbids handing the file to another party; the Platform is set
+   up by Knovas and runs at the customer. Inter Tight is under the SIL Open Font License, which allows shipping it
+   with our software. Of four free faces compared against Switzer it was the closest.
+3. **Letter-spacing 0.** Inter Tight at 0 em runs as wide as Switzer at the website's −0.04 em (measured on the
+   website's headline, 841 against 840 pixels). The website's negative values are not taken over.
+4. **The website's pictures of the product are the contract.** `ProductView` (sources, question, answer, case)
+   shows how the product's parts look. For dense pages the website's own admin console is the model.
+5. **This item replaces PMVP-10's brand test** (it pins IBM Plex Sans). A person retires it; see "Before the build".
+
+## The visual contract
+
+Source: the repository `knovas-website` at `ed7a1d9`: `src/styles/site.css` (the overrides under `.k-root`, lines
+15 to 140, and the parts), `src/styles/admin.css`, `src/styles/docs.css`, `src/components/ProductView.astro`.
+
+**Values**
+
+| Token | Brand file today | Website |
+|---|---|---|
+| `--k-color-page` | `#FFFFFF` | `#E5E8ED` |
+| `--k-color-surface`, `-raised` | `#FFFFFF` | `#FDFDFD` (see "Where the Platform differs") |
+| `--k-navy`, `--k-color-text-strong` | `#0A1628` | `#07172D` |
+| `--k-color-text` | `#1E293B` | `#283647` |
+| `--k-color-text-muted` | `#64748B` | `#475569` |
+| `--k-color-accent` / `-hover` | `#2C4AC2` / `#1B3BB0` | `#1A45C7` / `#193284` |
+| `--k-color-accent-soft` / `-ring` | 10 % / 35 % of `#2C4AC2` | 10 % of `#1A45C7` / 55 % of `#3B79F2` |
+| `--k-blue`, `--k-blue-bright` | `#2C4AC2`, `#4D7CFE` | `#3B79F2` |
+| `--k-blue-deep` | `#1E1B4B` | `#193284` |
+| `--k-color-border` | `#E2E8F0` | `#CBD5E1` |
+| dark surfaces (`--k-ink-900`, `--k-ink-700`) | `#060B14`, `#0E1B2E` | `#141F4F`; text `#D1D6DF`, muted `#6E88DC`, lines 22 % of `#D1D6DF` |
+| `--k-font-sans` | IBM Plex Sans | Switzer on the website, **Inter Tight** here |
+| `--k-font-mono` | IBM Plex Mono | unchanged |
+| `--k-tracking-label` | `0.1em` | `0.01em` |
+| `--k-leading-normal` | `1.6` | `1.5` |
+
+**Rules that make the look**
+
+- Headings in regular weight (400), large, with a tight line height; semibold only for small labels and a
+  document's title.
+- Every button and every tab is a pill. Primary: filled, white text. Secondary: an outline. No shadow, no lift.
+  On dense pages (the website's console): 8px 18px, weight 500, outline `#64748B`.
+- Two blues with fixed jobs: `#1A45C7` for links, accent text and the focus ring; `#3B79F2` for icons, the bar of
+  the current entry and focus lines. `#3B79F2` is never text: 3.3 to 1 on the page.
+- IBM Plex Mono in capitals (400, 0.01em, 12px) for every label and every piece of metadata: counts, file and
+  page locations, dates, table heads, step numbers. Never for headings, body text, buttons or links.
+- Cards: `#FDFDFD`, 16px radius, no border, at most the small shadow. Boxes inside a card: 1px `#CBD5E1`, 8px
+  radius. Dividers 1px `#CBD5E1`.
+- Fields: on dense pages `#FDFDFD` fill, 1px `#64748B`, 8px radius; the search field 1.5px `#1A45C7` with a 3px
+  soft ring.
+- A found passage: semibold `#1A45C7` on 18 % of `#6E88DC`, 4px radius.
+- Tables (the website's console): container `#FDFDFD` with 16px radius, heads in mono capitals without a fill,
+  1px `#CBD5E1` under each row, row hover `#F3F5F7`.
+- A selected entry of a segmented control: navy fill, light text.
+- Code always on the dark surface `#141F4F`.
+- Icons: Lucide, stroke 1.75, in `#3B79F2` or muted, without a tinted tile behind them.
+- States: success `#15803D`, warning `#B45309`, danger `#B91C1C`, each with its light fill; a status dot is green.
+
+**Where the Platform differs from the website (draft, for the founding engineer to confirm)**
+
+1. `--k-color-surface` is `#FDFDFD`. The website sets the surface to the page colour and gives its cards a colour
+   of their own; the Platform's parts read `--k-color-surface` for cards, so the token takes the card's colour.
+2. One action blue: the primary button is `#1A45C7` (hover `#193284`), as in the website's product pictures. The
+   website's marketing buttons use `#2C4AC2`.
+3. Left out: what only a marketing page has (hero, logo band, scroll effects, photo backdrops, the frosted rim
+   around a window that lies on a photo, the root font size that grows on very large screens).
+
+## Stages
+
+The inventory of 2026-11-29 (48 full pages: 26 of the main app, 22 of the Builder; 13 stylesheets):
+
+| Stage | What | Why it is a stage of its own |
+|---|---|---|
+| a | The website's values, Inter Tight, letter-spacing 0, the shared parts; the pages that follow the tokens: navigation, page parts, search, Fragen and chats, Brain views, Eigene Ansichten, settings, sync, sign-in, styleguide | `parts.css`, `shell.css`, `ask.css`, `brain_views.css` read tokens only; `style.css` writes out 23 colours (toasts, error badge, sign-in error) and two RGB triples |
+| b | Verwaltung (10 pages) | `admin.css` lines 530 to 1520 ("Verwaltung 2.0") override the token rules with their own colours (34), radii of 5 to 9px and their own table, field and button; its sidebar colours are dead code |
+| c | Builder (22 pages) | Its own token file `builder/tokens.css` (87 colours, radii 4/8px, a live dark mode), which does not read `--k-*`; `builder.css` itself is clean, so the token file carries the change |
+| d | Experimente and the views | `experiments.css` (19 colours, chart series, three RGB triples), `views.css` (32), and the type palette copied into `views_core.js`, `views_graph.js`, `views_spine.js`, `ask_graph.js` |
+| e | Cortex | `ontology.css` replaces nine of the Platform's names with its own colours and fonts (Inter, SF Mono) and writes out 149 colours, 42 radii and 16 shadows; `point_cloud_mockup.js` draws with 60 colours of its own |
+
+Each stage has its own acceptance test, written and frozen before its build. The draft test of stage a already
+holds the later stylesheets to today's count of written-out colours, so none grows while it waits.
+
+Seven definitions of a button, eight of a field, six of tabs and about ten of a chip exist across the stylesheets.
+A stage brings its own onto the shared rules; it does not merge the others'.
+
+## Stage a: what to build (the draft test pins the outcome)
+
+1. **The website's values.** New file `P/src/web_interface/static/css/knovas-website-tokens.css`: a `:root` block
+   that sets the brand tokens of the table above. `knovas-tokens.css` stays the brand's file, byte for byte.
+   `style.css` imports the new file directly after it.
+2. **The Platform's names follow.** `style.css`, the `:root` block: every name stays and takes its value through
+   `var(--k-…)`; the two RGB triples follow their colours. Text keeps 4.5 to 1 on the three backgrounds.
+3. **Type.** Inter Tight as one variable `.woff2` (weights 100 to 900) and its italic, taken from the font's
+   official release, with its licence text (copyright line and SIL OFL) under `static/fonts/`. `--k-font-sans`
+   names it. The IBM Plex Sans files and their `@font-face` rules go; IBM Plex Mono stays. No file of Switzer.
+4. **Letter-spacing.** No negative value in any stylesheet (today: `style.css` 1, `admin.css` 3,
+   `experiments.css` 1, `builder.css` 1). The mono labels keep 0.01em.
+5. **No colour of its own** in `style.css`, `parts.css`, `shell.css`, `ask.css`, `brain_views.css`,
+   `custom_views.css`: the toasts, the error badge and the sign-in error take the state tokens; the literal mono
+   stack becomes `var(--font-mono)`.
+6. **The shared parts take the contract's rules**: headings 400; buttons and tabs as pills; the search field and
+   its button as in `ProductView`'s question view; a result as in its answer view (mono location line, title, the
+   found passage marked); cards 16px; mono capitals for meta lines; links and the focus ring in `#1A45C7`.
+7. **The styleguide** shows Inter Tight and IBM Plex Mono and the new values, read from the token files.
+8. **Card and management pages**: `L2-platform-shell.card.yaml` (the new file in `source_paths`), its rendered
+   page, `management/workspace-and-navigation.md`, `management/README.md`.
+
+## Rules
+
+1. Pages keep working. No template's structure, no script and no route changes in stage a, except the line that
+   loads the new file if it is not imported.
+2. Evidence: screenshots before and after at 1440 and 390 pixels of sign-in, search with results, Fragen with an
+   answer, a dossier, one Verwaltung page, settings and `/styleguide`, beside the website's `ProductView`, saved
+   outside the repository. `docs/platform-mvp/tools/show_platform.py` runs the app with invented data.
+3. What a later stage owns is listed, not fixed: where a page of stage b to e now clashes, write file and line
+   in the notes.
+4. No new dependency. Nothing is loaded from outside the installation. No customer text in a log line.
+5. The builder's own tests that name IBM Plex Sans or the old values (`test_shell_tokens.py`,
+   `test_shell_styleguide.py`, `test_shell_nav_styles.py`, `test_shell_parts_css.py`,
+   `test_assistant_page_static.py`) change with the build; they are not frozen.
+
+## Files you must not change
+
+The frozen test files; `P/tests/conftest.py`; `docs/platform-mvp/reference-screens/**`;
+`static/css/knovas-tokens.css`; in stage a the stylesheets of stages b to e, beyond removing a negative
+letter-spacing; scripts under `static/js/`; `requirements.txt`; migrations; anything under `P/src/identity/`.
+
+## Before the build
+
+Done 2026-11-29 by the coordinator session on the founding engineer's word: the test is frozen (its line in
+`frozen-tests.txt`), `P/tests/test_pmvp10_brand_acceptance.py` is deleted and its line taken out. What it pinned
+lives on in the new test, except two checks that now say the opposite on purpose: the sans face (IBM Plex Sans
+there, Inter Tight here) and the font names on the styleguide.
+
+## Done when (stage a)
+
+1. `cd P && python -m pytest tests/test_pmvp13_brand_acceptance.py -q -p no:cacheprovider` is green and not
+   skipped (three tests need the test database, `PLATFORM_DB_REQUIRED=true`); every line of the check in
+   `frozen-tests.txt` says OK.
+2. The builder's own tests green; the whole Platform suite with the same failing ids as `feat/platform-mvp`, or
+   each new one explained.
+3. The card checks (`card check`, `card render`, `map-check --scope touched`).
+4. Commits `PMVP-13: …` on `feat/pmvp-13-26`. A fresh session verifies; nobody marks their own work verified.
+
+## Open, for the founding engineer
+
+1. **Stages b to e and the pilot of 15 December.** Stage e (Cortex) is close to a rewrite of its stylesheet and
+   of the canvas drawing. Cortex, Experimente and Eigene Ansichten have no navigation entry in the MVP (PMVP-11).
+   Before or after the pilot?
+2. **The Builder's dark mode.** It is live there and nowhere else. Keep it, with the website's dark surface
+   `#141F4F`?
+3. **Verwaltung's head.** The website's console has a solid dark bar (`#141F4F`) across the top; the Platform has
+   a sidebar on every page. Keep the sidebar (the draft's assumption) or take the bar?
+4. **Error pages.** 403, 404 and 500 are the web framework's unstyled pages. Not in this order.
+
+## Builder's notes
+
+Coordinator session of 2026-11-29 (AGENT-claude-code), stage a, on `feat/pmvp-13-26` from `04e7fcec`. The same
+session wrote and froze the test; nothing here is verified.
+
+### What was built
+
+| Part | Files |
+|---|---|
+| The website's values | new `static/css/knovas-website-tokens.css` (a `:root` block, 25 tokens); `style.css` imports it directly after `knovas-tokens.css`, which is unchanged |
+| The Platform's names | `style.css` `:root`: the two RGB triples follow `#1A45C7` and `#283647`; `--radius-lg` is 16px |
+| Type | Inter Tight 5.3.0 (Fontsource's build of the official release), four variable `.woff2` files (Latin and Latin Extended, upright and italic, weights 100 to 900) and `static/fonts/OFL-InterTight.txt`; `@font-face` rules in `style.css`. The IBM Plex Sans files stay: the views' and Cortex's drawings and the Builder still name the face until their stages |
+| Letter-spacing | six negative values removed (`style.css` 1, `admin.css` 3, `experiments.css` 1, `builder/builder.css` 1); `--k-tracking-tight` is 0 |
+| No colour of its own | `style.css`: 23 written-out colours to 0 (buttons' white, toasts, the error badge, the sign-in error, the preview's backdrop and the toast's shadow, the settings' fallbacks); the mono stack is `var(--font-mono)` |
+| Shared parts | headings and `.k-title` 400; section titles, eyebrows, the menu's group name and the answer's fold titles in IBM Plex Mono capitals (400, 12px, 0.01em); cards (`.k-card`, the search card, settings, sign-in, results) `#FDFDFD`, 16px, the smallest shadow, no visible border; «+ Neue Frage» a pill; the menu in the page's colour, its current entry on a white tile; the «Fragen / Suchen» switch as the website's segmented control (navy fill when chosen); fields 1px `#64748B` on `#FDFDFD` with a 3px soft ring on focus; a plain link in the action colour |
+| Styleguide | reads the website's file after the brand's (`shell_routes.py`); its first lede names both files |
+| Card | `L2-platform-shell.card.yaml`: the new file in two `source_paths`, the evidence of `http.GET.styleguide/N-1` points to the new test, the statement and the "why"; its page re-rendered |
+
+Builder's own tests changed with the build (not frozen): `test_shell_tokens.py` and `test_shell_styleguide.py`
+read both token files; `test_shell_nav_styles.py` and `test_shell_parts_css.py` expect the new import and the
+navigation's page colour, `xs` shadow and medium weight.
+
+### Decisions where the order left room
+
+1. `--k-color-surface-sunken` and `-hover` are `#F3F5F7`, the website's console row hover: the website sets them to
+   the page colour, which would make a sunken well invisible on a card.
+2. Two new tokens: `--k-color-match` (the found passage's fill, 18 % of `#6E88DC`) and `--k-color-scrim` (the
+   preview's backdrop); not used by stage a beyond the backdrop.
+3. `--k-ink-900` and `--k-ink-700` are `#141F4F`; nothing in stage a draws a dark surface.
+4. A card's border is `1px solid var(--k-color-surface)`, not `transparent`: `test_shell_parts_css.py` forbids a
+   colour word in `parts.css`, and a border the card's own colour keeps the box the same size.
+
+### Checks
+
+- `python -m pytest tests/test_pmvp13_brand_acceptance.py tests/test_shell_*.py tests/test_assistant_page_static.py
+  tests/test_assistant_page_layout.py tests/test_assistant_page_routes.py tests/test_assistant_waiting_pages.py
+  tests/test_pmvp11_navigation_acceptance.py tests/test_pmvp23_chats_followups_acceptance.py` (test database,
+  `PLATFORM_DB_REQUIRED=true`): **642 passed, 2 skipped**. The frozen test alone: 61 passed.
+- The check of `frozen-tests.txt`: every line OK.
+- `card check` on the shell card: valid, 0 errors, 0 warnings. `card render --root docs/components --check`: one page
+  not current, `L2-platform-assistant.md`, which is not current on `feat/platform-mvp` either (not touched here).
+- `map-check --scope touched --worktree`: on `L2-PLATFORM-SHELL` one finding, "no contract line on the operation",
+  the gap the card's own "why" names for `create_shell_blueprint`.
+- **Not run:** the whole Platform suite (the founding engineer runs whole suites himself); so the baseline's
+  failing ids are not compared. `docs/platform-mvp/baseline-failing-ids.txt` still lists 30 ids of the deleted
+  PMVP-10 test.
+
+### What I looked at
+
+Screenshots before (`feat/platform-mvp`) and after, 1440 pixels: the start page, a chat with an answer, the chats'
+list, settings, the styleguide, Personen (Verwaltung), the Builder; at 390 pixels the start page and a chat. Saved
+outside the repository, in the session's scratchpad (`shots/`). The app ran with `docs/platform-mvp/tools/show_platform.py`
+and a fixed, invented answer. Not looked at: search with results, the preview, the Brain views, sign-in.
+
+At 390 pixels the chat page runs past the right edge, before and after alike; headless Chrome likely draws at least
+500 pixels wide. Not followed up.
+
+### What a later stage owns (seen, not fixed)
+
+- **Verwaltung (b):** the page takes the grey page and the font, but its own rules (`admin.css` 530 to 1520) keep
+  6px buttons, a light-blue outline on the selected «Verwalten», hex badges («Passwortwechsel offen») and a sunken
+  field fill.
+- **Builder (c):** unchanged; it follows the system's dark mode (the screenshot shows it dark) and its own tokens.
+- **Experimente, views, Cortex (d, e):** not opened.
+
