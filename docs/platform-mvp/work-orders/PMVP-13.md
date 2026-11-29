@@ -9,7 +9,7 @@
 | Acceptance tests | `P/tests/test_pmvp13_brand_acceptance.py`, frozen 2026-11-29 (blob id in `docs/platform-mvp/frozen-tests.txt`); it replaces `test_pmvp10_brand_acceptance.py`, retired the same day. `P` = `KnovasPlatform/components/docbridge_integration` |
 | Card | `docs/components/L2-platform-shell.card.yaml` (cards first, DEC-0068) |
 
-**State: stage a built on 2026-11-29, not verified.** The founding engineer told the coordinator session to freeze
+**State: stage a built on 2026-11-29 against the website's look and then redirected the same evening to the Builder's parts ("Changes to this order" below); to be rebuilt. Not verified.** The founding engineer told the coordinator session to freeze
 the test itself and build stage a ("friere den Test selbst ein und bau Stufe a"); the same session wrote the test
 and built against it, so a fresh session has to verify. Stages b to e are not built.
 
@@ -176,6 +176,41 @@ there, Inter Tight here) and the font names on the styleguide.
 3. **Verwaltung's head.** The website's console has a solid dark bar (`#141F4F`) across the top; the Platform has
    a sidebar on every page. Keep the sidebar (the draft's assumption) or take the bar?
 4. **Error pages.** 403, 404 and 500 are the web framework's unstyled pages. Not in this order.
+
+## Changes to this order (founding engineer, 2026-11-29 evening, after seeing stage a)
+
+**Stage a as built takes the wrong model.** The founding engineer: "das Styling der Elemente genau wie beim Knovas
+Builder, nur halt die angepasste Font", and on the question which reading he means: «Builder-Elemente überall».
+
+1. **The model is the Builder's light theme, not the website.** Every page and component of the Platform takes the
+   Builder's parts (`static/css/builder/tokens.css` and `builder.css`): page `#F5F7FB`; cards and panels white, 1px
+   `#D6DCE8`, radius 8px (`.b-card`); buttons and fields 32px high, radius 4px (`.b-button--primary` `#1A45C7`,
+   hover `#193284`; `--secondary` white with 1px `#A6B0C4`; `--quiet`; `--danger` `#B42318`); fields 1px
+   `#A6B0C4` (`.b-input`); tags as pills, 20px, sunken fill (`.b-tag`); tabs underlined, the chosen one in the
+   accent (`.b-tab`); the segmented control with a white raised chip (`.b-segmented`); tables with a sunken head
+   (`.b-table`); callouts with a 2px accent bar on `#E4EAFA` (`.b-callout`); headings semibold (`.b-h1` 24px,
+   `.b-h2` 20px, `.b-h3` 16px); text 14px; text `#1F2A3A`, muted `#536175`; states good `#1A6B4A`, warning
+   `#8A5A00`, critical `#B42318`, each with its soft fill; focus `#3B79F2`.
+2. **The font stays Inter Tight at 0 letter-spacing**, in the Builder too (its `tokens.css` names IBM Plex Sans
+   today). IBM Plex Mono stays for codes.
+3. **The website's look of stage a goes**: the grey `#E5E8ED`, pills for buttons, borderless 16px cards, mono
+   capitals for labels, headings at 400, the navy segmented chip. Kept: Inter Tight and its files, letter-spacing 0,
+   `style.css` without colours of its own, the token layer as a mechanism (its values become the Builder's).
+4. **The sign-in page** gets a gradient as on the website, laid out after the founding engineer's reference (a
+   sign-up page of another product, shown in the session): a split screen; on the left a large panel with rounded
+   corners filled by a soft vertical gradient (light at the top, deep below, a fine grain), the logo and a short
+   title with one line under it, centred in its lower half; on the right, on the page's colour, the title, one
+   line, the fields with labels above them and the full-width button. The website's gradient is its hero's
+   fallback (`site.css` `.photo--fallback`: mist `#CDD5DC`, slate `#7C8FA2`, sage `#869A88`, two radial glows
+   over a 172deg linear) and its tones over photos (`--tone-navy`, `--tone-steel`, `--tone-petrol`); which of them
+   is for the founding engineer to pick from a contact sheet, never chosen by an agent alone. On a phone the panel
+   becomes a band above the form.
+5. **The frozen test pins the website's values** (`#E5E8ED`, `#FDFDFD`, `#283647`, …) and has to be rewritten for the
+   Builder's and frozen again; the founding engineer allowed the coordinator session to freeze it itself.
+6. The stages stay; stage c (Builder) shrinks to the font and the dark mode question.
+
+**Next session:** rewrite and freeze the test for points 1 to 3, rebuild stage a on the Builder's parts, then the
+sign-in page (point 4) with a contact sheet of gradients first.
 
 ## Builder's notes
 
