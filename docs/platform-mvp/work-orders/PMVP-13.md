@@ -209,7 +209,15 @@ Builder, nur halt die angepasste Font", and on the question which reading he mea
    Builder's and frozen again; the founding engineer allowed the coordinator session to freeze it itself.
 6. The stages stay; stage c (Builder) shrinks to the font and the dark mode question.
 
-**Next session:** rewrite and freeze the test for points 1 to 3, rebuild stage a on the Builder's parts, then the
+7. **Later the same evening, narrowing point 1:** "beim Builder gefällt mir einfach die Menüpunkte, aber Farben /
+   Styling können wir dann immer noch überarbeiten". What he likes in the Builder is its menu: the rail's entries
+   (an icon before each label, the numbered steps with their state under the name, the group at the foot:
+   Zugriff, Verbindung, Freigaben, Stilvorlage, the way back), `builder/_base.html` and `builder.css` (`.b-rail*`).
+   Colours and the styling of the other parts stay open and are reworked later. So the Platform's navigation
+   (`_sidebar.html`, `shell.css`) takes the Builder's menu items; buttons, fields, cards and colours take the
+   Builder's values only as a starting point, not as a decision.
+
+**Next session:** first confirm with the founding engineer how far point 1 goes beside the menu; then rewrite and freeze the test for points 1 to 3, rebuild stage a on the Builder's parts, then the
 sign-in page (point 4) with a contact sheet of gradients first.
 
 ## Builder's notes
