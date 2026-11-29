@@ -188,6 +188,20 @@ def _capped(timeout: Any, left: float) -> Any:
 
 def _transport_error(exc: requests.exceptions.RequestException, method: str,
                      endpoint: str) -> requests.exceptions.RequestException:
+    """``_clean_transport_error``, marked ``knovas_never_sent`` when the original proves nothing left (SS-1099).
+
+    The clean error drops the original's cause (urllib3's MaxRetryError and its reason), and the console's purge
+    reads exactly that cause to tell "nothing deleted" from "outcome open" (``_never_sent``). The mark is a bare
+    True: it carries no URL, no body and nothing of the original.
+    """
+    clean = _clean_transport_error(exc, method, endpoint)
+    if _never_sent(exc):
+        clean.knovas_never_sent = True
+    return clean
+
+
+def _clean_transport_error(exc: requests.exceptions.RequestException, method: str,
+                           endpoint: str) -> requests.exceptions.RequestException:
     """The same kind of error ``requests`` raised for no answer, saying only the route and the kind (RB-FIX-2).
 
     The original's text quotes the whole URL -- the path's ids and the query string (``?q=<a name>``) -- and its
@@ -1555,7 +1569,12 @@ def _never_sent(exc: BaseException) -> bool:
     is signed in. Anything else -- a dropped or reset connection, a read
     timeout, any other TLS error (an alert or EOF read after the request was
     written), an unknown exception -- may have reached Knovas.
+
+    An error ``_transport_error`` cleaned carries no cause to read; its
+    ``knovas_never_sent`` mark says what the original proved.
     """
+    if getattr(exc, "knovas_never_sent", False) is True:
+        return True
     if isinstance(exc, PermissionError):
         return True
     if isinstance(exc, (requests.exceptions.ConnectTimeout, requests.exceptions.MissingSchema,
