@@ -219,7 +219,7 @@ class FakeLink:
         def brain(rest):
             name = who()
             raw = request.environ.get("RAW_URI", request.full_path).split("?", 1)[0]
-            path = LINK_RELAY.relayed_path(raw[len("/local/v1/brain/"):])
+            path = LINK_RELAY.relayed_path(request.method, raw[len("/local/v1/brain/"):])
             link.brain_calls.append({"component": name, "method": request.method, "path": path,
                                      "authorization": request.headers.get("Authorization"),
                                      "client_certificate": request.environ.get("SSL_CLIENT_CERT")})

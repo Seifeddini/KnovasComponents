@@ -16,13 +16,36 @@ PLATFORM_SRC = LINK_ROOT.parent / "KnovasPlatform" / "components" / "docbridge_i
 
 # ------------------------------------------------------------------ the allow-list
 
-@pytest.mark.parametrize("path", [
-    "secured/graph/nodes", "secured/graph/nodes/0b7c2f9e-1d2a-4c3b-8e4f-5a6b7c8d9e0f/facts", "secured/graph/node-types",
-    "secured/graph/edges", "secured/init_document_transmission", "secured/transmit_document_part",
-    "secured/delete_information_object", "secured/documents", "secured/documents/source_ref", "secured/folder_rules",
-])
-def test_allowed_paths(path):
-    assert relay.relayed_path(path) == path
+NODE = "0b7c2f9e-1d2a-4c3b-8e4f-5a6b7c8d9e0f"
+GRANT = "0123456789abcdef0123456789abcdef"
+
+#: Every call brain-runner makes (KnowledgeBase scripts/brain_runner), as it makes it.
+RUNNER_CALLS = [
+    ("GET", "secured/graph/node-types"), ("POST", "secured/graph/node-types"),
+    ("PATCH", f"secured/graph/node-types/{NODE}"), ("GET", f"secured/graph/node-types/{NODE}/schema"),
+    ("POST", f"secured/graph/node-types/{NODE}/schema"), ("PATCH", f"secured/graph/node-types/{NODE}/schema/{NODE}"),
+    ("GET", "secured/graph/nodes"), ("POST", "secured/graph/nodes"), ("GET", f"secured/graph/nodes/{NODE}"),
+    ("PATCH", f"secured/graph/nodes/{NODE}"), ("GET", f"secured/graph/nodes/{NODE}/facts"),
+    ("POST", f"secured/graph/nodes/{NODE}/facts"), ("GET", f"secured/graph/nodes/{NODE}/facts/trust"),
+    ("POST", f"secured/graph/nodes/{NODE}/knowledge"), ("POST", "secured/graph/facts/batch"),
+    ("PATCH", f"secured/graph/facts/{NODE}"), ("GET", "secured/graph/edges"), ("POST", "secured/graph/edges"),
+    ("DELETE", f"secured/graph/edges/{NODE}"), ("GET", "secured/folder_rules"), ("GET", "secured/documents"),
+    ("PUT", "secured/documents/source_ref"), ("POST", "secured/init_document_transmission"),
+    ("POST", "secured/transmit_document_part"), ("DELETE", "secured/delete_information_object"),
+    ("POST", "secured/delete-grants"), ("POST", f"secured/delete-grants/{GRANT}/close"),
+]
+
+
+@pytest.mark.parametrize("method,path", RUNNER_CALLS)
+def test_the_runners_calls_are_relayed(method, path):
+    assert relay.relayed_path(method, path) == path
+
+
+def test_the_list_is_the_runners_calls_and_nothing_more():
+    assert len(relay.ROUTES) == len(set(relay.ROUTES)) == len(RUNNER_CALLS)
+    assert {m for m, _ in relay.ROUTES} == {"GET", "POST", "PATCH", "PUT", "DELETE"}
+    assert [r for r in relay.ROUTES if r[0] == "DELETE"] == [("DELETE", "secured/graph/edges/{id}"),
+                                                            ("DELETE", "secured/delete_information_object")]
 
 
 @pytest.mark.parametrize("path", [
@@ -31,9 +54,25 @@ def test_allowed_paths(path):
     "secured/graph/../connector/jobs", "secured/graph/./nodes", "secured/graph/%2e%2e/connector/jobs",
     "secured/graph%2Fnodes", "secured/graph/nodes%2F..", "secured/graph/a%5Cb", "secured/graph//nodes",
     "/secured/graph/nodes", "secured/graph/nodes x", "secured/graph/nodes\\..", "secured/sign_certificate",
+    "secured/graph/doc-values", "secured/graph/health", "secured/delete_all_documents", "secured/delete-grants/x/y",
 ])
 def test_everything_else_is_not_relayed(path):
-    assert relay.relayed_path(path) is None
+    for method in ("GET", "POST", "PATCH", "PUT", "DELETE"):
+        assert relay.relayed_path(method, path) is None, (method, path)
+
+
+@pytest.mark.parametrize("method,path", [
+    ("DELETE", f"secured/graph/nodes/{NODE}"), ("DELETE", f"secured/graph/facts/{NODE}"),
+    ("DELETE", f"secured/graph/node-types/{NODE}"), ("DELETE", f"secured/graph/node-types/{NODE}/schema/{NODE}"),
+    ("DELETE", f"secured/graph/evidence/{NODE}"), ("DELETE", f"secured/graph/nodes/{NODE}/knowledge/p"),
+    ("DELETE", f"secured/graph/nodes/{NODE}/sections/{NODE}"), ("DELETE", "secured/graph/knowledge/tags"),
+    ("DELETE", "secured/graph/edges"), ("DELETE", "secured/documents"), ("PUT", f"secured/graph/facts/{NODE}"),
+    ("GET", f"secured/graph/facts/{NODE}"), ("GET", "secured/delete_information_object"),
+    ("POST", f"secured/graph/nodes/{NODE}"), ("PATCH", "secured/graph/nodes"), ("GET", "secured/delete-grants"),
+    ("HEAD", "secured/graph/nodes"), ("OPTIONS", "secured/graph/nodes"), ("get", "secured/graph/nodes"),
+])
+def test_another_method_on_a_listed_route_is_not_relayed(method, path):
+    assert relay.relayed_path(method, path) is None
 
 
 # ------------------------------------------------------------------ the Brain relay
@@ -52,17 +91,39 @@ def test_a_relayed_call_reaches_secure_api_unchanged_and_its_answer_comes_back_u
     assert "authorization" not in seen["headers"] and "x-component" not in seen["headers"], "the local token stays local"
 
 
-@pytest.mark.parametrize("method", ["GET", "PATCH", "DELETE", "PUT"])
-def test_every_method_is_relayed(world, method):
+def test_only_the_runners_methods_are_relayed(world):
+    """SS-953 D2 (limit F6 closed): every method below secured/graph/ used to pass, deletes included."""
     with world.running(loops=()) as (client, _):
-        answer = client.request(method, "/local/v1/brain/secured/graph/facts/f-1", headers=world.headers(),
-                                content=b"{}" if method != "GET" else None)
-    assert answer.status_code == 200 and answer.json()["echo"]["method"] == method
+        answers = {method: client.request(method, "/local/v1/brain/secured/graph/facts/f-1", headers=world.headers(),
+                                          content=b"{}" if method != "GET" else None)
+                   for method in ("GET", "PATCH", "DELETE", "PUT")}
+    assert answers["PATCH"].status_code == 200 and answers["PATCH"].json()["echo"]["method"] == "PATCH"
+    for method in ("GET", "DELETE", "PUT"):
+        assert answers[method].status_code == 403 and answers[method].json()["error"] == "not_relayed", method
+    assert [seen["method"] for seen in world.secure.relayed] == ["PATCH"], "a refused call never reaches secure-api"
+
+
+def test_a_delete_carries_the_apply_s_delete_grant_and_nothing_of_the_component(world):
+    with world.running(loops=()) as (client, _):
+        answer = client.delete("/local/v1/brain/secured/graph/edges/e-1",
+                               headers={**world.headers(), "X-Delete-Grant": GRANT})
+    assert answer.status_code == 200
+    (seen,) = world.secure.relayed
+    assert seen["headers"]["x-delete-grant"] == GRANT
+    assert "authorization" not in seen["headers"] and "x-component" not in seen["headers"]
+
+
+def test_a_node_delete_never_reaches_secure_api_even_with_a_grant(world):
+    with world.running(loops=()) as (client, _):
+        answer = client.delete("/local/v1/brain/secured/graph/nodes/n-1",
+                               headers={**world.headers(), "X-Delete-Grant": GRANT})
+    assert answer.status_code == 403 and answer.json()["error"] == "not_relayed"
+    assert world.secure.relayed == []
 
 
 def test_secure_apis_error_comes_back_unchanged(world):
     with world.running(loops=()) as (client, _):
-        answer = client.get("/local/v1/brain/secured/graph/missing", headers=world.headers())
+        answer = client.get("/local/v1/brain/secured/graph/nodes/missing", headers=world.headers())
     assert answer.status_code == 404 and answer.json()["error_code"] == "not_found"
 
 
@@ -71,7 +132,7 @@ def test_a_relayed_path_or_query_never_reaches_a_log_line(world, caplog):
     with world.running(loops=()) as (client, _):
         client.get("/local/v1/brain/secured/documents?pointer=Vertr%C3%A4ge%2FMuster%20Treuhand%20AG.pdf",
                    headers=world.headers())
-        client.delete("/local/v1/brain/secured/graph/nodes/Muster-Treuhand", headers=world.headers())
+        client.delete("/local/v1/brain/secured/graph/edges/Muster-Treuhand", headers=world.headers())
     assert len(world.secure.relayed) == 2
     for name in ("Muster", "Vertr", "pointer", "secured/documents", "secured/graph"):
         assert name not in caplog.text, name
@@ -79,7 +140,7 @@ def test_a_relayed_path_or_query_never_reaches_a_log_line(world, caplog):
 
 def test_a_relayed_call_is_never_retried(world):
     with world.running(loops=()) as (client, _):
-        answer = client.post("/local/v1/brain/secured/graph/flaky", headers=world.headers(), json={})
+        answer = client.patch("/local/v1/brain/secured/graph/facts/flaky", headers=world.headers(), json={})
     assert answer.status_code == 503 and answer.headers["retry-after"] == "2"
     assert answer.json()["error_code"] == "admission_rejected", "secure-api's own answer"
     assert len(world.secure.relayed) == 1
@@ -121,7 +182,7 @@ def test_while_waiting_for_the_certificate_nothing_is_relayed(world):
 def test_secure_api_away_is_unreachable_and_not_retried(world):
     with world.running(loops=()) as (client, _):
         world.secure.transport.down = True
-        answer = client.post("/local/v1/brain/secured/documents", headers=world.headers(), json={})
+        answer = client.post("/local/v1/brain/secured/init_document_transmission", headers=world.headers(), json={})
     assert answer.status_code == 503 and answer.json()["error"] == "unreachable"
     assert world.secure.relayed == []
 

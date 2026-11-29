@@ -214,17 +214,27 @@ validate) or `part_not_accepted` (Knovas did not take a part).
 ### `ANY /local/v1/brain/<path>`
 
 Relayed to secure-api at `/<path>`, with the same method, query and body, and the site's certificate. The answer is
-secure-api's, unchanged. Only an allow-list is relayed: exact paths, except `secured/graph/`, which covers everything
-below it.
+secure-api's, unchanged. Only an allow-list of methods and routes is relayed: exactly the calls brain-runner makes, the
+one component that calls the Brain through Link (`{id}` is one path segment; the list is `relay.py`'s `ROUTES`, and a
+test of the Platform's suite holds it to the routes the installed brain-runner calls):
 
-- `secured/graph/**`
-- the document upload and delete routes: `secured/init_document_transmission`, `secured/transmit_document_part`,
-  `secured/delete_information_object`
-- `secured/documents`, `secured/documents/source_ref`, `secured/folder_rules`
+- the graph: `GET`/`POST secured/graph/node-types`, `PATCH secured/graph/node-types/{id}`,
+  `GET`/`POST secured/graph/node-types/{id}/schema`, `PATCH secured/graph/node-types/{id}/schema/{id}`,
+  `GET`/`POST secured/graph/nodes`, `GET`/`PATCH secured/graph/nodes/{id}`, `GET`/`POST secured/graph/nodes/{id}/facts`,
+  `GET secured/graph/nodes/{id}/facts/trust`, `POST secured/graph/nodes/{id}/knowledge`,
+  `POST secured/graph/facts/batch`, `PATCH secured/graph/facts/{id}`, `GET`/`POST secured/graph/edges`,
+  `DELETE secured/graph/edges/{id}`
+- documents: `GET secured/documents`, `PUT secured/documents/source_ref`, `GET secured/folder_rules`,
+  `POST secured/init_document_transmission`, `POST secured/transmit_document_part`,
+  `DELETE secured/delete_information_object`
+- the delete grant of an apply: `POST secured/delete-grants`, `POST secured/delete-grants/{id}/close`
 
-Anything else, for example `secured/documents/original` or `secured/connector/jobs`, is 403 `not_relayed`. Without a
-certificate Link relays nothing: 503 `waiting_for_certificate`. 503 `unreachable`: secure-api did not answer. Link
-never retries a relayed call.
+Anything else is 403 `not_relayed`: another route, for example `secured/documents/original` or
+`secured/connector/jobs`, and another method on a listed route, for example `DELETE secured/graph/nodes/{id}` or
+`DELETE secured/graph/facts/{id}` (until protocol 1.2 every method below `secured/graph/` was relayed, limit F6). The
+only deletes relayed are the runner's own, and secure-api takes them only with the apply's delete grant in
+`X-Delete-Grant`, which Link passes on. Without a certificate Link relays nothing: 503 `waiting_for_certificate`.
+503 `unreachable`: secure-api did not answer. Link never retries a relayed call.
 
 ### `POST /local/v1/report/{runs,events,checks}`
 

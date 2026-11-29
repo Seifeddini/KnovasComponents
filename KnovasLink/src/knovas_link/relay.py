@@ -16,35 +16,72 @@ from knovas_link.errors import LocalError
 
 # ------------------------------------------------------------------ the Brain
 
-#: Exact paths (local-api.md, "ANY /local/v1/brain/<path>").
-ALLOWED = frozenset({
-    "secured/init_document_transmission", "secured/transmit_document_part", "secured/delete_information_object",
-    "secured/documents", "secured/documents/source_ref", "secured/folder_rules",
-})
-#: Everything below it, not the path itself.
-ALLOWED_BELOW = "secured/graph/"
+#: The routes relayed (local-api.md, "ANY /local/v1/brain/<path>"), each a method and a path, ``{id}`` standing for one
+#: path segment: exactly the calls brain-runner makes (its ``api.py``'s callers in
+#: ``apply.py``, ``derived.py``, ``documents.py``, ``graph.py``, ``node_facts.py``, ``ontology.py``, ``relink.py``,
+#: ``retire.py``, ``snapshot.py``, ``grant.py``), the one component that calls the Brain through Link, and nothing
+#: else (SS-953 D2, N2; protocol v1 limit F6). The only deletes are the two the runner makes, an edge and a document,
+#: and secure-api takes them only with the apply's delete grant. A test of the Platform's suite
+#: (``docbridge_integration/tests/test_link_relay_routes.py``) holds this list to the routes the installed brain-runner
+#: calls, so a runner that calls a new route fails CI until it is added here.
+ROUTES = (
+    ("GET", "secured/graph/node-types"),
+    ("POST", "secured/graph/node-types"),
+    ("PATCH", "secured/graph/node-types/{id}"),
+    ("GET", "secured/graph/node-types/{id}/schema"),
+    ("POST", "secured/graph/node-types/{id}/schema"),
+    ("PATCH", "secured/graph/node-types/{id}/schema/{id}"),
+    ("GET", "secured/graph/nodes"),
+    ("POST", "secured/graph/nodes"),
+    ("GET", "secured/graph/nodes/{id}"),
+    ("PATCH", "secured/graph/nodes/{id}"),
+    ("GET", "secured/graph/nodes/{id}/facts"),
+    ("POST", "secured/graph/nodes/{id}/facts"),
+    ("GET", "secured/graph/nodes/{id}/facts/trust"),
+    ("POST", "secured/graph/nodes/{id}/knowledge"),
+    ("POST", "secured/graph/facts/batch"),
+    ("PATCH", "secured/graph/facts/{id}"),
+    ("GET", "secured/graph/edges"),
+    ("POST", "secured/graph/edges"),
+    ("DELETE", "secured/graph/edges/{id}"),
+    ("GET", "secured/folder_rules"),
+    ("GET", "secured/documents"),
+    ("PUT", "secured/documents/source_ref"),
+    ("POST", "secured/init_document_transmission"),
+    ("POST", "secured/transmit_document_part"),
+    ("DELETE", "secured/delete_information_object"),
+    ("POST", "secured/delete-grants"),
+    ("POST", "secured/delete-grants/{id}/close"),
+)
+_TEMPLATES = tuple((method, tuple(path.split("/"))) for method, path in ROUTES)
 _PATH_CHARS = re.compile(r"^[A-Za-z0-9/._~!$&'()*+,;=:@%-]+$")
 _ENCODED_SEPARATORS = ("%2f", "%5c", "%2e", "%00")
 
-#: Request headers passed on to secure-api; never the component's own token.
-REQUEST_HEADERS = ("accept", "content-type", "content-length", "idempotency-key", "if-match", "if-none-match")
+#: Request headers passed on to secure-api; never the component's own token. ``x-delete-grant`` is the apply's
+#: delete grant, the proof secure-api asks of a delete (SS-953 D2).
+REQUEST_HEADERS = ("accept", "content-type", "content-length", "idempotency-key", "if-match", "if-none-match",
+                   "x-delete-grant")
 #: Response headers not passed back (hop by hop, or set again by Link's server).
 _DROPPED = frozenset({"connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "te", "trailer",
                       "transfer-encoding", "upgrade", "server", "date"})
 
 
-def relayed_path(raw: str) -> Optional[str]:
-    """The path to call on secure-api for ``raw`` (what follows /local/v1/brain/, still percent-encoded), or None
-    when it is not on the allow-list. Encoded separators and dot segments are refused, not normalised."""
+def relayed_path(method: str, raw: str) -> Optional[str]:
+    """The path to call on secure-api for ``method`` and ``raw`` (what follows /local/v1/brain/, still
+    percent-encoded), or None when the pair is not one of ROUTES. Encoded separators and dot segments are refused, not
+    normalised."""
     if not raw or not _PATH_CHARS.match(raw):
         return None
     lowered = raw.lower()
     if any(sep in lowered for sep in _ENCODED_SEPARATORS):
         return None
-    if any(segment in ("", ".", "..") for segment in raw.split("/")):
+    segments = raw.split("/")
+    if any(segment in ("", ".", "..") for segment in segments):
         return None
-    if raw in ALLOWED or (raw.startswith(ALLOWED_BELOW) and len(raw) > len(ALLOWED_BELOW)):
-        return raw
+    for allowed, template in _TEMPLATES:
+        if allowed == method and len(template) == len(segments) and all(
+                t == "{id}" or t == s for t, s in zip(template, segments)):
+            return raw
     return None
 
 
