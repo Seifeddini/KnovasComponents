@@ -9,8 +9,13 @@ Everything specific to GitHub lives here, none of it in the protocol (SPEC-write
 - **One action, ``set_front_matter``**: change top-level front-matter values of one Markdown file, as brain-runner's
   inverse mapping allows them (``compile-write``: only facts a mapping's ``writes`` names, never a computed one).
   Parameters: ``mapping`` (required) and one optional parameter per fact a published mapping of this component's
-  sources writes. ``preview: exact``, ``staging: [direct, native_review]``, ``grouping: none`` (one file per step),
-  ``inverse: null`` (no undo in V1, the founder's decision of 2026-11-10).
+  sources writes. ``preview: exact``, ``staging: [direct]``, ``grouping: none`` (one file per step), ``inverse: null``
+  (no undo in V1, the founder's decision of 2026-11-10).
+- **Only ``direct`` is offered** (SS-953 D5, the founder's decision of 2026-11-28): ``native_review`` is built below but
+  not declared, because the Brain does not yet ask for a staged change's outcome (``review_outcome`` polling, WB-33),
+  so a change set staged as a pull request could never complete. With it undeclared the kit and Link refuse a
+  ``native_review`` preview or act (``staging_unsupported``) and the Builder does not offer it. ``NATIVE_REVIEW`` turns
+  it back on once the Brain asks for outcomes; the conformance suite's ``review_outcome`` then applies again.
 - **preview** reads the file at the head of the source's branch (or at ``at_version``), compiles the change and
   edits the front matter in memory: before and after per key and a diff, at the blob sha it read. A computed fact
   makes the preview inexact (``computed_field``); nothing is written.
@@ -19,9 +24,10 @@ Everything specific to GitHub lives here, none of it in the protocol (SPEC-write
   written. The commit message carries ``Knovas-Permit: <permit id>``; a repeat finds that commit, however many
   commits on the file came after it, and answers its receipt without writing again, read at that commit (a later
   edit by someone else is not a difference of the Knovas write). The receipt comes from reading the file again.
-- **act, ``native_review``**: today's pull request (``github_jobs.GitHub.propose``) on branch
-  ``knovas/write-<permit id>``; ``stage_ref`` is the pull request's address. ``review_outcome`` answers pending,
-  accepted (merged; receipts from the branch's file) or declined (closed without merge). No ``unstage`` in V1.
+- **act, ``native_review``** (built, not declared while ``NATIVE_REVIEW`` is off): today's pull request
+  (``github_jobs.GitHub.propose``) on branch ``knovas/write-<permit id>``; ``stage_ref`` is the pull request's address.
+  ``review_outcome`` answers pending, accepted (merged; receipts from the branch's file) or declined (closed without
+  merge), also for a change staged while it was declared. No ``unstage`` in V1.
 - **reread** reads files again and finds earlier writes by their permit ids (each receipt read at its commit).
 - **Steps** (v2.0 as amended 2026-11-10, D-14): every change, difference and conflict names its step, the index into
   the job's ``args.steps``. A preview may hold several steps, also two on one file; an ``act`` holds one (grouping
@@ -64,8 +70,20 @@ MAX_COMMIT_PAGES = 100
 #: The conformance properties this connector's suite run passed (tests/test_sync_component_github_v2.py runs it).
 #: Reading stays protocol 1.x's for now (brain-runner reads the repository, GI-CONN-01/02 hold there), so the
 #: connector declares no stream and the read properties are not applicable.
-CONFORMANCE_PASSED = ["preview_equals_receipt", "exactly_once", "permit_refusals", "no_credential_leaves_site",
-                      "review_outcome"]
+CONFORMANCE_PASSED = ["preview_equals_receipt", "exactly_once", "permit_refusals", "no_credential_leaves_site"]
+#: ``native_review`` is declared only when this is on (SS-953 D5): off until the Brain asks for a staged change's
+#: outcome (WB-33). On, the declaration offers it and the suite's ``review_outcome`` property applies and must pass.
+NATIVE_REVIEW = False
+
+
+def stagings() -> list[str]:
+    """The stagings the declaration offers: ``direct``, and ``native_review`` only while NATIVE_REVIEW is on."""
+    return ["direct", "native_review"] if NATIVE_REVIEW else ["direct"]
+
+
+def conformance_passed() -> list[str]:
+    """The properties the declaration names as passed: ``review_outcome`` applies only with ``native_review``."""
+    return CONFORMANCE_PASSED + (["review_outcome"] if NATIVE_REVIEW else [])
 
 
 def writable_facts(package: Mapping[str, Any]) -> list[str]:
@@ -116,8 +134,8 @@ class GitHubConnector(Connector):
             "streams": [],
             "fetch": True,
             "actions": [{"name": ACTION, "target_kind": "file", "params": params, "preview": "exact",
-                         "staging": ["direct", "native_review"], "grouping": "none", "inverse": None}],
-            "conformance": {"suite": SUITE_VERSION, "passed": list(CONFORMANCE_PASSED),
+                         "staging": stagings(), "grouping": "none", "inverse": None}],
+            "conformance": {"suite": SUITE_VERSION, "passed": conformance_passed(),
                             "report_sha256": self.report_sha256},
         }
 
@@ -259,6 +277,8 @@ class GitHubConnector(Connector):
             if src.get("access") != "read_write":
                 return outcome("refused", "write_disabled")
             if staging == "native_review":
+                if not NATIVE_REVIEW:                           # not declared (SS-953 D5): the kit refuses it first
+                    return outcome("refused", "staging_unsupported")
                 return self._stage(gh, src, branch, step, permit)
             done = self._commit_of(gh, branch, path, pid)
             if done is not None:                                 # written before: answer its receipt, write nothing
