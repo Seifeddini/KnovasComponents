@@ -168,8 +168,9 @@ contract:
   graph-routes:
     promises:
     - id: EXT-BRAIN-API/graph-routes/P-1
-      statement: The graph routes brain-runner and the Builder call, as brain-runner's pinned release expects them;
-        every method below /secured/graph/ is reachable for a certificate of the tenant.
+      statement: The graph routes brain-runner and the Builder call, as brain-runner's pinned release expects them,
+        reachable for a certificate of the tenant; a node, edge, fact or document delete is taken only with the apply's
+        delete grant (X-Delete-Grant; report mode first, SS-953 D2).
       risk_class: critical
   access-routes:
     promises:

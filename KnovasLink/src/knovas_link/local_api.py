@@ -197,7 +197,7 @@ def create_app(link: Link) -> Any:
         raw_path = request.scope.get("raw_path") or request.url.path.encode("latin-1")
         raw_path = raw_path.split(b"?", 1)[0].decode("latin-1")
         rest = raw_path[len(PREFIX + "/brain/"):] if raw_path.startswith(PREFIX + "/brain/") else ""
-        path = relay.relayed_path(rest)
+        path = relay.relayed_path(request.method, rest)
         if path is None:
             log.info("relay.not_relayed")
             raise LocalError(403, "not_relayed", "this Brain route is not relayed")

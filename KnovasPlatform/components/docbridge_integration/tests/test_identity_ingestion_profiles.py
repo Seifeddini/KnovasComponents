@@ -185,3 +185,16 @@ def test_a_profile_with_fields_survives_the_database(platform_db, by):
     repo = IngestionProfileRepository(platform_db)
     repo.save_new_version(_profile_with_fields(), by=by)
     assert repo.current().profile == _profile_with_fields()
+
+
+def test_the_connectors_prune_is_off_and_a_stored_old_default_reads_as_off():
+    """SS-953 D2: Knovas Connector's prune deletes outside the deletion guard. It is off by default, and a stored
+    ``delete_on_remove: true`` (the old default; the form never set it) reads as off, so the next push turns it off."""
+    from identity.ingestion_compiler import compile_profile
+
+    assert IngestionProfile(identifier_prefix="kanzlei", sources=[SourceFolder(path="/mnt/a")]).delete_on_remove is False
+    stored = profile_to_json(_profile())
+    stored["delete_on_remove"] = True
+    loaded = profile_from_json(stored)
+    assert loaded.delete_on_remove is False
+    assert compile_profile(loaded).sync_request["ingestion"]["delete_on_remove"] is False

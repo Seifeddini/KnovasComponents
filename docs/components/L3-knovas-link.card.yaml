@@ -515,16 +515,18 @@ contract:
   local.brain-relay:
     needs:
     - id: L3-KNOVAS-LINK/local.brain-relay/N-1
-      statement: The path is on the allow-list - everything below secured/graph/, and exactly secured/
-        init_document_transmission, transmit_document_part, delete_information_object, documents,
-        documents/source_ref and folder_rules - with no encoded separator or dot segment; otherwise 403 not_relayed and
-        nothing reaches the Brain.
+      statement: The method and path are on the allow-list - exactly the calls brain-runner makes (relay.py ROUTES;
+        the only deletes an edge and a document, SS-953 D2) - with no encoded separator or dot segment; otherwise 403
+        not_relayed and nothing reaches the Brain, another method on a listed route included.
       risk_class: critical
       evidence:
       - kind: test
         ref: KnovasLink/tests/test_relay.py
         checks:
-        - test_allowed_paths
+        - test_the_runners_calls_are_relayed
+        - test_the_list_is_the_runners_calls_and_nothing_more
+        - test_another_method_on_a_listed_route_is_not_relayed
+        - test_a_node_delete_never_reaches_secure_api_even_with_a_grant
         - test_everything_else_is_not_relayed
         - test_a_route_off_the_list_is_403_and_never_reaches_secure_api
         - test_a_doubled_slash_after_the_prefix_is_not_relayed
@@ -539,14 +541,16 @@ contract:
     promises:
     - id: L3-KNOVAS-LINK/local.brain-relay/P-1
       statement: Method, path (as sent), query and body reach the Brain with the site's certificate, and the Brain's
-        answer comes back unchanged; the component's token is never passed on; a call is never retried.
+        answer comes back unchanged; the apply's delete grant (X-Delete-Grant) is passed on, the component's token
+        never; a call is never retried.
       risk_class: critical
       evidence:
       - kind: test
         ref: KnovasLink/tests/test_relay.py
         checks:
         - test_a_relayed_call_reaches_secure_api_unchanged_and_its_answer_comes_back_unchanged
-        - test_every_method_is_relayed
+        - test_only_the_runners_methods_are_relayed
+        - test_a_delete_carries_the_apply_s_delete_grant_and_nothing_of_the_component
         - test_secure_apis_error_comes_back_unchanged
         - test_an_encoded_path_reaches_secure_api_as_it_was_sent
         - test_a_relayed_call_is_never_retried
@@ -1004,8 +1008,10 @@ risks:
     write job; needed before a tenant has a second site.
   mitigation: Add a second site only after jobs name a certificate serial (README, "Not built yet").
 - id: L3-KNOVAS-LINK/RISK-02
-  statement: The relay passes every method below secured/graph/.
-  mitigation: Accepted until the first external customer (connector protocol v1.1, "Sites and Knovas Link").
+  statement: The relay passes the routes brain-runner calls, to any component with a local token (not only the one
+    that runs brain-runner); the deletes among them are an edge and a document.
+  mitigation: Closed in part by SS-953 D2 - the list is method by method (limit F6), and secure-api takes those deletes
+    only with a delete grant. Narrowing the relay per component is still open.
 review:
 - at: /parent
   why: L2-CONNECTION is the placement the connection-layer model proposes (a component of the Brain's side, with no
