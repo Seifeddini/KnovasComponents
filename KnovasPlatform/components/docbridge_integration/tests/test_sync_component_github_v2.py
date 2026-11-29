@@ -141,8 +141,17 @@ def _close_servers():
 def test_the_github_connector_passes_the_conformance_suite():
     report = run(make_harness)
     assert report["failed"] == {}
-    assert report["passed"] == github_v2.CONFORMANCE_PASSED
-    assert report["not_applicable"] == ["replay_changes_nothing", "deletion_guard"], "reading stays 1.x's for now"
+    assert report["passed"] == github_v2.CONFORMANCE_PASSED == github_v2.conformance_passed()
+    assert report["not_applicable"] == ["replay_changes_nothing", "deletion_guard", "review_outcome"], (
+        "reading stays 1.x's for now; native_review is not declared (SS-953 D5)")
+
+
+def test_with_native_review_on_the_suite_also_passes_review_outcome(monkeypatch):
+    """The parked native_review path stays whole for when the Brain asks for outcomes (WB-33)."""
+    monkeypatch.setattr(github_v2, "NATIVE_REVIEW", True)
+    report = run(make_harness)
+    assert report["failed"] == {}
+    assert report["passed"] == github_v2.conformance_passed() == github_v2.CONFORMANCE_PASSED + ["review_outcome"]
 
 
 def test_the_declaration_is_generic_and_names_the_writable_facts():
@@ -150,7 +159,8 @@ def test_the_declaration_is_generic_and_names_the_writable_facts():
     d = h.connector.declaration()
     action = d["actions"][0]
     assert (d["source_kind"], action["name"], action["staging"], action["inverse"]) == (
-        "github", "set_front_matter", ["direct", "native_review"], None)
+        "github", "set_front_matter", ["direct"], None)
+    assert "review_outcome" not in d["conformance"]["passed"]
     assert [p["name"] for p in action["params"]] == ["mapping", "owner", "status", "updated"]
 
 
@@ -188,7 +198,20 @@ def test_a_file_changed_after_the_preview_is_a_conflict_and_nothing_is_written()
     assert h.writes("pages/a.md") == 1, "only the other edit"
 
 
-def test_native_review_opens_a_pull_request_and_follows_its_outcome():
+def test_native_review_is_not_offered_and_a_staged_write_is_refused():
+    """SS-953 D5: only direct until the Brain asks for a staged change's outcome; nothing is staged or written."""
+    h = make_harness()
+    brain = Brain(h.source)
+    step = h.sample_steps()[1]
+    prev = h.connector.handle(brain.preview([step], "native_review"))
+    res = h.connector.handle(brain.act([step], ["0" * 40], "native_review"))
+    assert (prev["status"], prev["code"]) == ("refused", "staging_unsupported")
+    assert (res["status"], res["code"]) == ("refused", "staging_unsupported")
+    assert h.gh.pulls == [] and h.writes(step["target"]) == 0
+
+
+def test_native_review_opens_a_pull_request_and_follows_its_outcome(monkeypatch):
+    monkeypatch.setattr(github_v2, "NATIVE_REVIEW", True)      # parked until WB-33 (SS-953 D5)
     h = make_harness()
     brain = Brain(h.source)
     step = h.sample_steps()[1]

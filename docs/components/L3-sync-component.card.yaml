@@ -45,8 +45,9 @@ responsible_for:
   - KnovasPlatform/components/sync_component/src/sync_component/front_matter_edit.py
 - id: L3-SYNC-COMPONENT/R-5
   statement: Connector protocol 2.0 (draft, SYNC_PROTOCOL_V2, off by default) - the GitHub connector on the connector
-    kit - its declaration (one action set_front_matter, staging direct and native_review, no inverse) and the jobs
-    preview, act, reread and review_outcome; direct writes one commit with the expected blob sha and the permit id.
+    kit - its declaration (one action set_front_matter, staging direct only, no inverse; native_review is built but not
+    declared until the Brain asks for review outcomes, SS-953 D5) and the jobs preview, act, reread and review_outcome;
+    direct writes one commit with the expected blob sha and the permit id.
   code:
   - KnovasPlatform/components/sync_component/src/sync_component/github_v2.py
   - KnovasPlatform/components/sync_component/src/sync_component/jobs.py
@@ -641,13 +642,16 @@ contract:
         - test_a_repeat_finds_its_commit_behind_more_than_fifty_later_commits
         - test_a_history_longer_than_the_search_fails_explicitly_and_writes_nothing
     - id: L3-SYNC-COMPONENT/job.v2/P-3
-      statement: A native_review act opens today's pull request on knovas/write-<permit id>; review_outcome answers
-        pending, accepted with receipts once merged, or declined once closed. unstage is not offered in V1.
+      statement: native_review is not declared (SS-953 D5) and a native_review preview or act is refused
+        staging_unsupported; switched on (NATIVE_REVIEW, once the Brain asks for review outcomes, WB-33), an act opens
+        today's pull request on knovas/write-<permit id> and review_outcome answers pending, accepted with receipts once
+        merged, or declined once closed. unstage is not offered in V1.
       risk_class: standard
       evidence:
       - kind: test
         ref: KnovasPlatform/components/docbridge_integration/tests/test_sync_component_github_v2.py
         checks:
+        - test_native_review_is_not_offered_and_a_staged_write_is_refused
         - test_native_review_opens_a_pull_request_and_follows_its_outcome
         - test_unstage_is_not_offered_in_v1
     - id: L3-SYNC-COMPONENT/job.v2/P-4
