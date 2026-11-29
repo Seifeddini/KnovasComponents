@@ -375,6 +375,7 @@ on every run.
 
 - `DOCBRIDGE_WEB_PORT` (default `8081`)
 - `DOCBRIDGE_WEB_WORKERS`, `DOCBRIDGE_WEB_THREADS`, `DOCBRIDGE_WEB_TIMEOUT` (defaults 2, 4, 180; the timeout must stay above `RC_EXTRACT_TIMEOUT_SECONDS`, default 120)
+- `SEMANTIX_PURGE_READ_TIMEOUT` (default 150, clamped to 30–160) — seconds the console's "Gesamten Bestand löschen" waits for Knovas's answer; with the 10 s connect it ends before nginx's `proxy_read_timeout` (180 s) (`KnovasPlatform/docs/features/document-administration.md`)
 - `AUTODOC_MOUNT_PATH` (host path) → mounted to `/mnt/autodoc` (read-only)
 - `OPEN_LOCAL_ROOT` — document path inside the container (e.g. `/mnt/autodoc`); maps server paths to client paths
 - `OPEN_UNC_ROOT` — how Windows clients see the share (e.g. `\\fileserver\AutoDocShare`)
