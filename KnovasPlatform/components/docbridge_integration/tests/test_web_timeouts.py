@@ -54,6 +54,50 @@ def test_gunicorn_outlasts_the_extraction_ceiling():
 
 
 @pytest.mark.parametrize("conf", NGINX_CONFS, ids=lambda p: p.name)
+def test_the_purge_answers_before_nginx_gives_up(conf):
+    """'Alle Dokumente loeschen' waits for Knovas longer than any other call
+    (SS-1166: up to 20 s for uploads in flight, then the deletion).
+
+    nginx is the limit: after proxy_read_timeout it answers 504 while the
+    request thread goes on (gunicorn's gthread worker does not end a long
+    request, so its --timeout is not). The purge answers with a redirect
+    (Post/Redirect/Get) and the page is a separate request, so what has to
+    fit is connect + the largest read timeout the setting allows + a few
+    seconds for the audit entries and the redirect."""
+    from knovas_client import (
+        DEFAULT_PURGE_READ_TIMEOUT_SECONDS,
+        MAX_PURGE_READ_TIMEOUT_SECONDS,
+        PURGE_CONNECT_TIMEOUT_SECONDS,
+    )
+
+    if not conf.is_file():
+        pytest.skip(f"{conf.name} is not in this checkout")
+    seconds = [int(v) for v in re.findall(r"^\s*proxy_read_timeout\s+(\d+)s\s*;",
+                                          conf.read_text(encoding="utf-8"), re.M)]
+    assert seconds, f"{conf.name} sets no proxy_read_timeout (nginx default: 60 s)"
+    assert DEFAULT_PURGE_READ_TIMEOUT_SECONDS <= MAX_PURGE_READ_TIMEOUT_SECONDS
+    budget = PURGE_CONNECT_TIMEOUT_SECONDS + MAX_PURGE_READ_TIMEOUT_SECONDS
+    assert budget + 10 <= min(seconds), (conf.name, budget, seconds)
+
+
+def test_the_purge_route_redirects_instead_of_rendering():
+    """The page after the purge reads Knovas again (the inventory, with
+    retries): rendered inside the POST it would add to the wait above."""
+    import inspect
+
+    from web_interface import admin_documents
+
+    src = inspect.getsource(admin_documents)
+    body = src[src.index("def purge_documents("):src.index("# ---- Dokumentfelder")]
+    after_the_call = body[body.index("run_guarded("):]
+    assert "_documents_page(" not in after_the_call
+    returns = [line.strip() for line in after_the_call.splitlines()
+               if line.strip().startswith("return ")]
+    assert returns and all(r.startswith("return _after(") for r in returns), returns
+    assert "redirect(url_for(\"admin.documents\"), code=303)" in body
+
+
+@pytest.mark.parametrize("conf", NGINX_CONFS, ids=lambda p: p.name)
 def test_every_nginx_waits_at_least_as_long_as_gunicorn(conf):
     if not conf.is_file():
         pytest.skip(f"{conf.name} is not in this checkout")

@@ -27,8 +27,27 @@ from identity.approvals import (
     UnknownRequestError,
 )
 from identity.ingestion_compiler import ProfileError, field_config_counts
+from web_interface.guarded import ExecutionFailed
 
 logger = logging.getLogger(__name__)
+
+# After an executor's own sentence: where the request is now.
+_STILL_APPROVED = "Die Anfrage bleibt unter 'Freigegeben, noch nicht ausgefuehrt'."
+
+# An attempt that left a request approved, as audited (approval.execution_failed)
+# and as its row shows it. Approved requests do not expire, so the row says how
+# the last try ended: an old approval is not to be carried out blindly.
+ATTEMPT_ACTION = "approval.execution_failed"
+ATTEMPT_LABELS = {
+    "incomplete": "unvollständig, erneut ausführen",
+    "partial": "teilweise ausgeführt",
+    "busy": "abgewiesen, nichts ausgeführt",
+    "open": "Ausgang offen",
+    "failed": "fehlgeschlagen",
+    "stale": "nicht ausgeführt, veraltet",
+}
+# How far back the page looks for a last attempt.
+_ATTEMPTS_READ = 500
 
 KIND_LABELS = {
     "acl_change": "Zugriffsaenderung",
@@ -111,6 +130,15 @@ def attach_approval_routes(
     mark it, which is the right shape for a state that must not be retried
     blindly; do not signal that with a truthy ``failed``, because the page
     would then invite exactly the retry you meant to prevent.
+
+    ``incomplete: True`` in the result also keeps the request ``approved`` --
+    decided on that flag, not on a list that may be empty -- for an action
+    that ran in part and finishes when run again (``execute_corpus_purge``).
+    ``failed_message`` is then the sentence shown, as it is beside a non-empty
+    ``failed``; raising ``ExecutionFailed`` carries the sentence for an action
+    that did not run or whose outcome is open. Every attempt that leaves the
+    request approved is audited (``approval.execution_failed``, with a code
+    from ATTEMPT_LABELS), and the approved row shows the last one.
     """
 
     def _csrf_ok() -> bool:
@@ -143,8 +171,16 @@ def attach_approval_routes(
                 "executable": req.kind in executors,
             })
         approved = []
-        for req in service.approved():
+        approved_requests = service.approved()
+        last_attempts: dict[str, dict] = {}
+        if approved_requests:
+            for row in audit.recent(gate.connection(), action=ATTEMPT_ACTION,
+                                    limit=_ATTEMPTS_READ):
+                last_attempts.setdefault(str(row["target_id"]), row)
+        for req in approved_requests:
             requester = users.get(req.requested_by)
+            attempt = last_attempts.get(str(req.id))
+            code = str(((attempt or {}).get("detail") or {}).get("result") or "")
             approved.append({
                 "id": str(req.id),
                 "kind": req.kind,
@@ -154,6 +190,11 @@ def attach_approval_routes(
                 "approved_at": _fmt(req.approved_at),
                 "summary": _summary(req.kind, req.payload),
                 "executable": req.kind in executors,
+                "last_attempt": {
+                    "at": _fmt(attempt["occurred_at"]),
+                    "by": attempt.get("actor_email") or "?",
+                    "label": ATTEMPT_LABELS.get(code, code or "fehlgeschlagen"),
+                } if attempt else None,
             })
         bypasses = [
             {**row, "occurred_at": _fmt(row["occurred_at"])}
@@ -189,6 +230,13 @@ def attach_approval_routes(
                 "Freigegeben. Diese Art von Aenderung kann die Konsole noch nicht "
                 "selbst ausfuehren; sie bleibt als freigegeben vermerkt."
             ), None
+
+        def _attempt(code: str) -> None:
+            audit.record(gate.connection(), action=ATTEMPT_ACTION, actor=me,
+                         target_type=req.kind, target_id=str(req.id),
+                         outcome="denied" if code == "busy" else "error",
+                         detail={"kind": req.kind, "result": code})
+
         try:
             result = dict(execute(req.payload, me) or {})
         except ProfileError as exc:
@@ -196,15 +244,36 @@ def attach_approval_routes(
             # would fail the same way, so the person reads why.
             logger.warning("Freigegebene Anfrage %s nicht ausgefuehrt: %s", req.id,
                            type(exc).__name__)
+            _attempt("stale")
             return None, f"Freigegeben, aber nicht ausgefuehrt: {exc}"
+        except ExecutionFailed as exc:
+            # The executor knows what happened (or that it is not known) and
+            # has said so; the request stays approved for another attempt.
+            logger.warning("Freigegebene Anfrage %s nicht ausgefuehrt (%s).", req.id,
+                           exc.outcome)
+            _attempt(exc.outcome if exc.outcome in ATTEMPT_LABELS else "failed")
+            return None, f"Freigegeben. {exc.text} {_STILL_APPROVED}"
         except Exception as exc:  # noqa: BLE001 - surfaced, the request stays approved
             logger.warning("Freigegebene Anfrage %s nicht ausgefuehrt: %s", req.id, exc)
+            _attempt("failed")
             return None, (
                 "Freigegeben, aber die Ausfuehrung ist fehlgeschlagen. Unter "
                 "'Freigegeben, noch nicht ausgefuehrt' kann sie erneut "
                 "angestossen werden."
             )
+        if result.get("incomplete"):
+            # Ran in part (an incomplete purge): not executed, whatever the
+            # result's lists say, so the person can finish it.
+            _attempt("incomplete")
+            text = str(result.get("failed_message") or
+                       "Die Ausfuehrung ist nicht vollstaendig und kann erneut "
+                       "angestossen werden.")
+            return None, f"Freigegeben. {text} {_STILL_APPROVED}"
         failed = result.get("failed") or []
+        if failed:
+            _attempt("partial")
+        if failed and result.get("failed_message"):
+            return None, f"Freigegeben. {result['failed_message']} {_STILL_APPROVED}"
         if failed:
             # The executor did not raise, but not everything it touched
             # succeeded (e.g. execute_acl_change collects per-pointer

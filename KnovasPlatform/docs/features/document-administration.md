@@ -35,6 +35,66 @@ zuordnen*, and submit. Semantics:
 - Every change is audited (`document.acl_changed`) with the acting
   administrator, the pointers and the resulting groups.
 
+### Gesamten Bestand löschen
+
+At the foot of the Dokumente tab: erases every document of the tenant at
+Knovas (`DELETE /secured/delete_all_documents`). There is no undo. The
+administrator types the tenant id shown on the page; a mistyped id never
+leaves the Platform. The purge is a guarded action (`purge_all_documents`,
+see Freigaben): an administrator acting alone runs it at once, in strict mode
+it is queued and runs when a second person confirms it on the Freigaben tab.
+Both paths go through `execute_corpus_purge`
+(`src/web_interface/admin_documents.py`), so they say the same thing and leave
+the same record.
+
+The console says "nothing was deleted" only when that is known, and
+otherwise says what Knovas's answer stands for (SS-1099, SS-1166; the
+answers are Knovas's `Secure_API.md`, "Delete all documents"):
+
+| Knovas answers | The documents | The console says | Audit entry (outcome) | A Freigaben request |
+|---|---|---|---|---|
+| 200 (even when its body is cut or unreadable) | all deleted | *Der gesamte Dokumentbestand dieses Mandanten wurde geloescht.* | `documents.purged_all` (`ok`) | executed |
+| 500 `TENANT_PURGE_INCOMPLETE`, or any error with `documents_removed: true`, or an older Knovas's 200 with `-1` for a table | gone from search; the categories in `failed_steps` still hold records | *Die Dokumente sind aus der Suche entfernt, die Löschung ist aber nicht vollständig (offen: Dokumentfelder, Uploads). Bitte die Löschung erneut ausführen: das ist sicher, schliesst die Löschung ab und löscht auch alles, was seither hochgeladen wurde.* | `documents.purge_incomplete` (`error`), with `failed_steps` | stays approved; *Ausführen* finishes it |
+| 503 `TENANT_PURGE_BUSY` | this request deleted nothing (another purge may be running) | *Diese Anfrage hat nichts gelöscht: … Wie weit eine frühere Löschung ist, zeigt die Dokumentliste. Bitte in N Sekunden erneut versuchen.* (N from `Retry-After`; 60 without one) | `documents.purge_refused` (`denied`) | stays approved |
+| no answer (read timeout, connection broken after sending), a 5xx without `documents_removed` (an older Knovas's `INTERNAL_ERROR` among them: it can follow a deleted search index), a 2xx other than 200, a 3xx, or an error the client does not know | not known | *… Ob gelöscht wurde, ist offen: die Dokumentliste zeigt den Stand. Bitte erneut ausführen oder Knovas kontaktieren; ein erneuter Lauf löscht auch alles, was seither hochgeladen wurde.* | `documents.purge_outcome_open` (`error`) | stays approved |
+| `documents_removed: false`, a 4xx (a refused confirmation, 429), or a request that provably never left (no connection, a server certificate that failed verification, nobody signed in) | nothing deleted | *Der Bestand wurde NICHT geloescht — …* | `documents.purge_failed` (`error`) | stays approved |
+
+- **The page is a redirect.** The purge answers `303` to `/admin/documents`
+  with the sentence above shown once (Post/Redirect/Get): the inventory page,
+  which reads Knovas again, is not part of the purge's wait, and reloading it
+  does not send the purge again.
+- **Running it again is safe**, and it also deletes everything uploaded
+  since. Knovas finishes an incomplete purge, and answers 200 on a tenant that
+  is already empty. The console never repeats the call on its own: it is sent
+  exactly once, whatever comes back.
+- **Every attempt is on record**, with `via: alone` (an administrator acting
+  alone; a completed or incomplete purge also writes `approval.bypassed`) or
+  `via: approval`. The entries hold step categories, flags, codes and counts,
+  never a document's name. `failed_steps` is never empty: `unbekannt` stands
+  for steps Knovas did not name, or named in a form that is not a list of
+  strings.
+- **Step categories** read in German on the page: `document_records`
+  (Dokumentdatensätze), `document_fields` (Dokumentfelder),
+  `knowledge_graph_links` (Verknüpfungen im Wissensgraphen), `source_links`
+  (Verknüpfungen zu den Quellen), `change_sets` (Änderungssätze), `uploads`
+  (Uploads), `summaries` (Zusammenfassungen), `search_index` (Suchindex).
+  Anything else, such as an older Knovas's `postgres:<table>`, is shown as it
+  is.
+- **An approved request does not expire.** Its row on the Freigaben tab shows
+  the last attempt, when and by whom it was made, and how it ended
+  (`approval.execution_failed`), so an old approval is not carried out blindly.
+
+**Waiting.** Knovas waits up to about 20 s for uploads that are being stored
+before it deletes anything, then deletes. So the purge alone waits
+`api.purge_read_timeout` (`SEMANTIX_PURGE_READ_TIMEOUT`, default 150 s, clamped
+to 30 to 160 s; connecting at most 10 s) instead of the ordinary
+`SEMANTIX_HTTP_READ_TIMEOUT`. The limit is nginx's: every nginx in front of
+docbridge-web answers 504 after `proxy_read_timeout` (180 s) while the request
+goes on, whereas gunicorn's gthread worker does not end a long request.
+Connect plus the largest read timeout plus 10 s for the audit entries and the
+redirect fit under it (`tests/test_web_timeouts.py` pins that against every
+nginx conf); raising nginx's timeout does not raise the cap.
+
 ## Zugriffsgruppen
 
 The group tree, and the **Ordnerregeln** (folder rules).
@@ -69,8 +129,9 @@ silently hidden. The *nur Konflikte* filter on the Dokumente tab finds those.
 
 ## Freigaben (four-eyes)
 
-Access changes made in the console — per-document groups, folder rules — are
-guarded actions. Whether they run immediately depends on who acts:
+Access changes made in the console — per-document groups, folder rules — and
+the purge of the whole corpus are guarded actions. Whether they run
+immediately depends on who acts:
 
 - **An administrator acts alone**, by decision (2026-08-14). The change runs and
   an `approval.bypassed` row records who did what. The Freigaben tab lists these

@@ -86,7 +86,14 @@
             <tbody>
             {% for a in approved %}
                 <tr>
-                    <td>{{ a.kind_label }}<br><span class="hint">{{ a.summary }}</span></td>
+                    <td>{{ a.kind_label }}<br><span class="hint">{{ a.summary }}</span>
+                        {# Approved requests do not expire: say how the last try
+                           ended before anyone carries an old one out. #}
+                        {% if a.get('last_attempt') %}
+                            <br><span class="warn">Letzter Versuch {{ a.last_attempt.at }}
+                            ({{ a.last_attempt.by }}): {{ a.last_attempt.label }}</span>
+                        {% endif %}
+                    </td>
                     <td class="ptr">{{ a.target_ref }}</td>
                     <td>{{ a.requester_email }}</td>
                     <td>{{ a.approved_at }}</td>

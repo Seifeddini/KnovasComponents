@@ -1,5 +1,40 @@
 # Unreleased
 
+## «Gesamten Bestand löschen» sagt, was geschehen ist (SS-1099, SS-1166)
+
+- **«NICHT gelöscht» nur noch, wenn es feststeht.** Die Konsole meldete bisher jeden Fehler als «Der Bestand
+  wurde NICHT geloescht», auch wenn die Dokumente längst weg waren, und schrieb dann keinen Protokolleintrag.
+  Jetzt unterscheidet sie fünf Ausgänge; «NICHT geloescht» bleibt für eine Antwort, die es sagt
+  (`documents_removed: false`, ein 4xx wie eine abgelehnte Bestätigung oder 429), und für eine Anfrage, die
+  nachweislich nie hinausging (keine Verbindung, Serverzertifikat nicht bestätigt, niemand angemeldet).
+- **Unvollständig** (`500 TENANT_PURGE_INCOMPLETE`, oder ein Fehler mit `documents_removed: true`): «Die
+  Dokumente sind aus der Suche entfernt, die Löschung ist aber nicht vollständig (offen: …)» mit deutschen
+  Namen der offenen Bereiche (Dokumentfelder, Uploads, Suchindex …; unbekannte wie geliefert). Bitte erneut
+  ausführen: das ist sicher, schliesst die Löschung ab und löscht auch alles, was seither hochgeladen wurde.
+  Eine Anfrage im Tab «Freigaben» bleibt freigegeben; «Ausführen» schliesst die Löschung ab.
+- **Abgewiesen** (`503 TENANT_PURGE_BUSY`): «Diese Anfrage hat nichts gelöscht» – eine frühere Löschung kann
+  noch laufen, die Dokumentliste zeigt den Stand; erneut in N Sekunden (aus `Retry-After`).
+- **Ausgang offen:** keine Antwort, eine nach dem Senden abgebrochene Verbindung, ein 5xx ohne
+  `documents_removed` – darunter das `INTERNAL_ERROR` eines älteren Knovas, nach dem der Suchindex schon
+  gelöscht sein kann –, ein 2xx ausser 200 oder ein 3xx: «ob gelöscht wurde, ist offen; bitte erneut
+  ausführen oder Knovas kontaktieren». Ein 200, dessen Antworttext abbricht oder unlesbar ist, gilt als
+  vollständig.
+- **Jeder Versuch steht im Protokoll:** `documents.purged_all`, `documents.purge_incomplete`,
+  `documents.purge_refused`, `documents.purge_outcome_open`, `documents.purge_failed`, je mit `via` («alone»
+  für einen Administrator allein, «approval» nach einer Freigabe), nie mit Dokumentnamen. Eine freigegebene
+  Anfrage verfällt nicht; ihre Zeile zeigt jetzt den letzten Versuch mit Datum und Ausgang.
+- **Die Seite danach ist eine Weiterleitung** (303 auf die Dokumentliste): Neu laden sendet die Löschung
+  nicht noch einmal, und die Dokumentliste zählt nicht mehr zur Wartezeit.
+- **Eigene Wartezeit für diesen Aufruf:** Knovas wartet bis zu 20 s auf laufende Uploads, bevor es löscht.
+  `SEMANTIX_PURGE_READ_TIMEOUT` (`api.purge_read_timeout`), Standard 150 s, begrenzt auf 30 bis 160 s: mit
+  dem Verbindungsaufbau endet sie vor dem `proxy_read_timeout` von nginx (180 s), der hier die Grenze ist.
+- Der Aufruf geht weiterhin genau einmal hinaus und wird nie von selbst wiederholt. Ein Knovas vor SS-1099,
+  das trotz einer fehlgeschlagenen Tabelle 200 mit `-1` meldet, gilt ebenfalls als unvollständig.
+- **Beim Update:** nichts zu tun. Mit dem heutigen Knovas gelten schon: die Wartezeit, `-1` als
+  unvollständig, `INTERNAL_ERROR` als offen, das Protokoll jedes Versuchs und die Weiterleitung; die übrigen
+  Meldungen setzen ein Knovas mit den Antworten von SS-1099/SS-1166 voraus.
+  Beschreibung: `KnovasPlatform/docs/features/document-administration.md`, «Gesamten Bestand löschen».
+
 ## Zurückschreiben in die Quelle (Protokoll 2, Entwurf): Jira-Connector am Standort, GitHub auf Protokoll 2
 
 Alles hinter Schaltern, die aus sind, bis jemand sie setzt (FEAT-2026-11-10-write-back; BET-2026-11-write-back WB-07,

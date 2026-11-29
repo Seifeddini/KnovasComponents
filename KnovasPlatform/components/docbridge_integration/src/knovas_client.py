@@ -4,7 +4,9 @@ Handles communication with Knovas knowledge base API.
 """
 
 import contextlib
+import ssl
 import requests
+import urllib3
 import logging
 from typing import Iterator, List, Dict, Any, Optional, Tuple, Union
 from urllib.parse import quote
@@ -1013,6 +1015,251 @@ class QueryRejected(Exception):
         self.details = _error_details(details)
 
 
+# ── The tenant purge's answers (SS-1099, SS-1166) ──────────────────────────
+#
+# DELETE /secured/delete_all_documents may wait up to 20 s for the tenant's
+# uploads in flight before it deletes anything (TENANT_PURGE_STORE_WAIT_SECONDS
+# at Knovas), then resets the search index and deletes the database rows and
+# Redis keys, each step with retries. The read timeout leaves 130 s for that
+# deletion. The limit that matters is nginx's: every nginx in front of
+# docbridge-web answers 504 after proxy_read_timeout (180 s) while the request
+# thread goes on (gunicorn's gthread worker does not end a long request, so
+# DOCBRIDGE_WEB_TIMEOUT is not that limit). The console answers with a redirect
+# right after the call (Post/Redirect/Get), so connect + read + a few seconds
+# must end before 180 s: MAX_PURGE_READ_TIMEOUT_SECONDS caps the setting
+# (tests/test_web_timeouts.py pins the sum against every nginx conf).
+PURGE_CONNECT_TIMEOUT_SECONDS = 10
+DEFAULT_PURGE_READ_TIMEOUT_SECONDS = 150
+# Below this the purge would time out during Knovas's 20 s wait alone.
+MIN_PURGE_READ_TIMEOUT_SECONDS = 30
+# 10 s connect + 160 s read + 10 s for the audit entries and the redirect.
+MAX_PURGE_READ_TIMEOUT_SECONDS = 160
+# Retry-After when Knovas sends none (or a date): the purge's own longer wait.
+_PURGE_BUSY_DEFAULT_RETRY_AFTER = 60
+_PURGE_BUSY_MAX_RETRY_AFTER = 3600
+# failed_steps as the console may show and keep them: strings, capped.
+PURGE_STEP_UNKNOWN = "unbekannt"
+_PURGE_STEP_MAX_CHARS = 100
+_PURGE_STEPS_MAX = 50
+
+
+class TenantPurgeError(Exception):
+    """The purge did not report every step done.
+
+    Only 200 means that every step succeeded (Secure_API.md). Each subclass is
+    one answer the console must tell apart, and ``documents_removed`` is the
+    fact it must not get wrong: True -- the documents are gone from search
+    although the call failed; False -- nothing was deleted, and that is known;
+    None -- not known. ``message`` is Knovas's own text (or the transport
+    error's), for the log; Knovas's names step categories, never a document.
+    """
+
+    documents_removed: Optional[bool] = False
+
+    def __init__(self, message: str, *, status: Optional[int] = None,
+                 error_code: Optional[str] = None):
+        super().__init__(message)
+        self.message = message
+        self.status = status
+        self.error_code = error_code
+
+
+class TenantPurgeIncomplete(TenantPurgeError):
+    """The purge passed its point of no return and did not finish.
+
+    500 ``TENANT_PURGE_INCOMPLETE``, any other error whose body says
+    ``documents_removed: true``, or a 200 from a Knovas before SS-1099 with -1
+    for a table. ``failed_steps`` are the categories still holding records
+    (``document_records``, ``document_fields``, ``knowledge_graph_links``,
+    ``source_links``, ``change_sets``, ``uploads``, ``summaries``,
+    ``search_index``; ``postgres:<table>`` from an older Knovas), never
+    empty: ``unbekannt`` stands for what Knovas did not name.
+    ``documents_removed`` is the body's when it says, else True. Running the
+    purge again is safe, finishes it, and also deletes what was uploaded
+    since."""
+
+    documents_removed = True
+
+    def __init__(self, message: str, failed_steps: List[str], *,
+                 status: Optional[int] = 500,
+                 error_code: Optional[str] = "TENANT_PURGE_INCOMPLETE",
+                 documents_removed: bool = True):
+        super().__init__(message, status=status, error_code=error_code)
+        self.failed_steps = list(failed_steps) or [PURGE_STEP_UNKNOWN]
+        self.documents_removed = documents_removed
+
+
+class TenantPurgeBusy(TenantPurgeError):
+    """503 ``TENANT_PURGE_BUSY``: this request stopped before deleting
+    anything -- uploads of the tenant were still being stored, Knovas could
+    not hold uploads back, or another purge of the tenant is running (and may
+    be deleting). Retry after ``retry_after`` seconds."""
+
+    documents_removed = False
+
+    def __init__(self, message: str, retry_after: int, *, status: Optional[int] = 503,
+                 error_code: Optional[str] = "TENANT_PURGE_BUSY"):
+        super().__init__(message, status=status, error_code=error_code)
+        self.retry_after = retry_after
+
+
+class TenantPurgeFailed(TenantPurgeError):
+    """Nothing was deleted, and that is known: an answer that says so
+    (``documents_removed: false``, or a 4xx such as a refused confirmation or
+    429), or a request that provably never left (no connection, a server
+    certificate that failed verification, no principal to sign it with).
+    ``status`` is None when no answer came."""
+
+    documents_removed = False
+
+
+class TenantPurgeOutcomeOpen(TenantPurgeError):
+    """Whether the purge ran is not known; only the inventory tells.
+
+    ``reason`` is ``no_answer`` -- the read timed out (``timeout_seconds``),
+    the connection broke after the request may have gone out, or something in
+    front of Knovas answered for it (a 5xx, 2xx other than 200, or 3xx
+    without a Knovas ``error_code``) -- or ``error_answer``: Knovas answered
+    with an error that does not say what was removed (an older Knovas's
+    ``INTERNAL_ERROR``, which may follow a deleted search index). Running the
+    purge again is safe."""
+
+    documents_removed = None
+
+    def __init__(self, message: str, *, reason: str, status: Optional[int] = None,
+                 error_code: Optional[str] = None,
+                 timeout_seconds: Optional[float] = None):
+        super().__init__(message, status=status, error_code=error_code)
+        self.reason = reason
+        self.timeout_seconds = timeout_seconds
+
+
+def _purge_retry_after(response) -> int:
+    """``Retry-After`` in seconds, as Knovas sends it (an integer); a date or
+    garbage reads as the default, and an hour is the most it says."""
+    raw = str(response.headers.get("Retry-After") or "").strip()
+    if not raw.isdigit() or int(raw) <= 0:
+        return _PURGE_BUSY_DEFAULT_RETRY_AFTER
+    return min(int(raw), _PURGE_BUSY_MAX_RETRY_AFTER)
+
+
+def _purge_steps(raw: Any) -> List[str]:
+    """``failed_steps`` as a list of strings, never empty.
+
+    Only a list of strings is a list of steps. A bare string, an object or a
+    blank is something Knovas did not name, and stays visible as
+    ``unbekannt`` rather than vanishing: an empty list would read as "nothing
+    left to do".
+    """
+    if not isinstance(raw, list):
+        return [PURGE_STEP_UNKNOWN]
+    steps: List[str] = []
+    unnamed = not raw
+    for item in raw:
+        name = item.strip()[:_PURGE_STEP_MAX_CHARS] if isinstance(item, str) else ""
+        if not name:
+            unnamed = True
+        elif name not in steps:
+            steps.append(name)
+    if unnamed:
+        return steps[:_PURGE_STEPS_MAX - 1] + [PURGE_STEP_UNKNOWN]
+    return steps[:_PURGE_STEPS_MAX]
+
+
+def _purge_body(response) -> Dict[str, Any]:
+    """The answer's JSON object, or {} when there is none or it cannot be read."""
+    try:
+        body = response.json()
+    except Exception:  # noqa: BLE001 - a body cut, stalled or not JSON is no body
+        return {}
+    return body if isinstance(body, dict) else {}
+
+
+def _tenant_purge_error(response) -> TenantPurgeError:
+    """The TenantPurgeError an answer other than 200 stands for.
+
+    In this order: Knovas's own two codes, each with its status; then the
+    body's ``documents_removed`` when it says (true: the documents are gone;
+    false: nothing was deleted); then a 4xx, which never deletes; and
+    everything else -- a 5xx, a 2xx or a 3xx -- leaves the outcome open: an
+    older Knovas sends no ``documents_removed``, and its INTERNAL_ERROR can
+    follow a deleted search index.
+    """
+    if response is None:
+        return TenantPurgeOutcomeOpen("HTTP error without a response", reason="no_answer")
+    status = response.status_code
+    body = _purge_body(response)
+    code = body.get("error_code") if isinstance(body.get("error_code"), str) else None
+    removed = body.get("documents_removed")
+    removed = removed if isinstance(removed, bool) else None
+    message = str(body.get("error") or body.get("message") or f"HTTP {status}")[:600]
+    if status == 500 and code == "TENANT_PURGE_INCOMPLETE":
+        return TenantPurgeIncomplete(message, _purge_steps(body.get("failed_steps")),
+                                     status=status, error_code=code,
+                                     documents_removed=removed is not False)
+    if status == 503 and code == "TENANT_PURGE_BUSY":
+        return TenantPurgeBusy(message, _purge_retry_after(response),
+                               status=status, error_code=code)
+    if removed is True:
+        return TenantPurgeIncomplete(message, _purge_steps(body.get("failed_steps")),
+                                     status=status, error_code=code)
+    if removed is False or 400 <= status < 500:
+        return TenantPurgeFailed(message, status=status, error_code=code)
+    return TenantPurgeOutcomeOpen(message, reason="error_answer" if code else "no_answer",
+                                  status=status, error_code=code)
+
+
+def _failed_tables_in_success(body: Any) -> List[str]:
+    """The steps a 200 from a Knovas before SS-1099 reports as failed.
+
+    That version answered 200 "All documents deleted successfully" with -1 in
+    ``postgres_rows_deleted`` for a table it could not purge (FND-0266).
+    """
+    rows = body.get("postgres_rows_deleted") if isinstance(body, dict) else None
+    if not isinstance(rows, dict):
+        return []
+    return [
+        f"postgres:{table}" for table, count in rows.items()
+        if isinstance(count, int) and not isinstance(count, bool) and count < 0
+    ]
+
+
+# MaxRetryError reasons that mean no connection was made: refused, no name, no
+# route, connect timed out (NewConnectionError and NameResolutionError are
+# ConnectTimeoutError subclasses in urllib3 2), or no proxy.
+_NOT_CONNECTED = (urllib3.exceptions.ConnectTimeoutError, urllib3.exceptions.ProxyError)
+
+
+def _never_sent(exc: BaseException) -> bool:
+    """Whether ``exc`` proves that the purge request never left.
+
+    Only these do: a connect timeout; a MaxRetryError from a connect failure;
+    a server certificate that failed verification (the handshake ends before
+    a byte of the request is written); a URL requests refused to prepare; and
+    PermissionError, which _with_principal raises before sending when nobody
+    is signed in. Anything else -- a dropped or reset connection, a read
+    timeout, any other TLS error (an alert or EOF read after the request was
+    written), an unknown exception -- may have reached Knovas.
+    """
+    if isinstance(exc, PermissionError):
+        return True
+    if isinstance(exc, (requests.exceptions.ConnectTimeout, requests.exceptions.MissingSchema,
+                        requests.exceptions.InvalidSchema, requests.exceptions.InvalidURL)):
+        return True
+    if not isinstance(exc, requests.exceptions.ConnectionError) or not exc.args:
+        return False
+    cause = exc.args[0]
+    if not isinstance(cause, urllib3.exceptions.MaxRetryError):
+        return False
+    reason = cause.reason
+    if isinstance(reason, _NOT_CONNECTED):
+        return True
+    if isinstance(reason, urllib3.exceptions.SSLError):
+        inner = reason.args[0] if reason.args else None
+        return isinstance(inner, ssl.SSLCertVerificationError)
+    return False
+
+
 # Error codes of the document-fields feature (DF/errors.py, the contract's
 # error catalogue). A query error with one of these is about ``where`` or
 # ``return_fields``; anything else is an ordinary query failure.
@@ -1310,7 +1557,18 @@ class KnovasAPIClient:
             self.http_read_timeout = max(5, int(env_timeout))
         else:
             self.http_read_timeout = max(5, self.config.get_int("api.http_read_timeout", 30))
-        
+        # The tenant purge alone waits longer (see DEFAULT_PURGE_READ_TIMEOUT_SECONDS).
+        env_purge_timeout = (os.getenv("SEMANTIX_PURGE_READ_TIMEOUT") or "").strip()
+        if env_purge_timeout.isdigit():
+            purge_timeout = int(env_purge_timeout)
+        else:
+            purge_timeout = self.config.get_int(
+                "api.purge_read_timeout", DEFAULT_PURGE_READ_TIMEOUT_SECONDS)
+        # Clamped both ways: below the minimum Knovas's own wait would end it,
+        # above the maximum nginx answers 504 first.
+        self.purge_read_timeout = min(MAX_PURGE_READ_TIMEOUT_SECONDS,
+                                      max(MIN_PURGE_READ_TIMEOUT_SECONDS, purge_timeout))
+
         self._last_request_time = 0
         self._request_interval = 1.0 / self.requests_per_second if self.requests_per_second > 0 else 0
         self._session = self._build_session()
@@ -1737,13 +1995,15 @@ class KnovasAPIClient:
         params: Optional[Dict] = None,
         timeout: Optional[float] = None,
         as_person: bool = True,
+        stream: bool = False,
     ) -> requests.Response:
         """
         Single HTTP request without tenacity retries (used for analytics feedback;
         avoids duplicate submissions on transient failures). ``timeout``
         replaces ``http_read_timeout`` for this one request. ``as_person=False``
         sends no assertion: only for a call that reads nothing a person's access
-        could narrow.
+        could narrow. ``stream=True`` returns once the status line and headers
+        are in, before the body is read (the caller reads and closes it).
         """
         self._rate_limit()
         self._ensure_certificate_freshness()
@@ -1758,6 +2018,7 @@ class KnovasAPIClient:
             headers=self._get_headers(),
             timeout=self.http_read_timeout if timeout is None else timeout,
             allow_redirects=False,
+            stream=stream,
         )
         response.raise_for_status()
         return response
@@ -1815,11 +2076,27 @@ class KnovasAPIClient:
 
         Uses ``_request_no_retry``: tenacity would repeat the call on a timeout,
         and a destructive request is the one kind that must not be replayed
-        because the caller could not read the answer.
+        because the caller could not read the answer. It is sent exactly once
+        whatever comes back; finishing an incomplete purge is a person's
+        decision. The read timeout is ``purge_read_timeout``, not the ordinary
+        one: Knovas may wait about 20 s for uploads in flight before it
+        deletes anything. The answer is streamed, so its status is known even
+        when its body cannot be read.
 
-        Raises:
+        Returns the summary for a 200: Knovas's verdict that every step
+        succeeded. A 200 whose body is cut, stalls or is not JSON is still
+        that verdict; the summary is then empty.
+
+        Raises (every error but ValueError is a TenantPurgeError):
             ValueError: the confirmation is missing or does not match. Nothing
                 was sent.
+            TenantPurgeIncomplete: the documents are gone from search, but
+                ``failed_steps`` still hold records; run it again. Also for a
+                200 from a Knovas before SS-1099 that reports a table as -1.
+            TenantPurgeBusy: this request deleted nothing; retry after
+                ``retry_after`` seconds.
+            TenantPurgeFailed: nothing was deleted, and that is known.
+            TenantPurgeOutcomeOpen: anything else; it may have run.
         """
         confirm = str(confirm_client_id or '').strip()
         own = str(getattr(self, 'customer_id', '') or '').strip()
@@ -1838,12 +2115,61 @@ class KnovasAPIClient:
             'Loesche den gesamten Dokumentbestand des Mandanten %s. Nicht umkehrbar.',
             own,
         )
-        response = self._request_no_retry(
-            'DELETE',
-            '/secured/delete_all_documents',
-            data={'confirm_client_id': own},
+        response = None
+        try:
+            try:
+                response = self._request_no_retry(
+                    'DELETE',
+                    '/secured/delete_all_documents',
+                    data={'confirm_client_id': own},
+                    timeout=(PURGE_CONNECT_TIMEOUT_SECONDS, self.purge_read_timeout),
+                    stream=True,
+                )
+            except requests.exceptions.HTTPError as exc:
+                response = exc.response
+                raise self._purge_logged(_tenant_purge_error(response)) from exc
+            except Exception as exc:  # noqa: BLE001 - every failure gets its outcome
+                raise self._purge_logged(self._purge_transport_error(exc)) from exc
+            if response.status_code != 200:
+                raise self._purge_logged(_tenant_purge_error(response))
+            summary = _purge_body(response)
+            if not summary and response.status_code == 200:
+                logger.warning('Loeschung des Bestands: Knovas meldet 200, die Antwort '
+                               'selbst war nicht lesbar; ohne Zusammenfassung.')
+            failed = _failed_tables_in_success(summary)
+            if failed:
+                raise self._purge_logged(TenantPurgeIncomplete(
+                    'Knovas answered 200 with failed tables', failed, status=200,
+                    error_code=None,
+                ))
+            return summary
+        finally:
+            if response is not None:
+                with contextlib.suppress(Exception):
+                    response.close()
+
+    def _purge_transport_error(self, exc: BaseException) -> TenantPurgeError:
+        """The outcome of a purge that got no HTTP answer: failed only when
+        the request provably never left (``_never_sent``), else open."""
+        if _never_sent(exc):
+            return TenantPurgeFailed(f'Nicht gesendet: {type(exc).__name__}: {exc}'[:600])
+        if isinstance(exc, requests.exceptions.ReadTimeout):
+            return TenantPurgeOutcomeOpen(
+                f'Keine Antwort binnen {self.purge_read_timeout} s', reason='no_answer',
+                timeout_seconds=self.purge_read_timeout,
+            )
+        return TenantPurgeOutcomeOpen(f'{type(exc).__name__}: {exc}'[:600], reason='no_answer')
+
+    @staticmethod
+    def _purge_logged(error: TenantPurgeError) -> TenantPurgeError:
+        # Status, code and steps only: step names are categories or tables,
+        # never a document. Knovas's message adds nothing they do not say.
+        logger.error(
+            'Loeschung des Bestands: %s, HTTP %s %s, documents_removed=%s, offen: %s',
+            type(error).__name__, error.status or '-', error.error_code or '-',
+            error.documents_removed, ', '.join(getattr(error, 'failed_steps', [])) or '-',
         )
-        return response.json() if response.content else {}
+        return error
 
     def delete_information_object(self, pointer: str) -> Dict[str, Any]:
         """DELETE /secured/delete_information_object — remove document by pointer."""
