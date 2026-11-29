@@ -1,6 +1,6 @@
 # Sync layer: inventory as built (SS-954)
 
-**Date:** 2026-11-28. **Epic:** SS-953. **Written by:** Claude (model-written, not yet accepted by the founder).
+**Date:** 2026-11-28, corrected 2026-11-29 after a fresh session's check. **Epic:** SS-953. **Written by:** Claude (model-written, not yet accepted by the founder).
 
 **What this is.** This document lists every part of the sync layer and every backend as the code stands today. For each one it gives the component, its path, the protocol version, the state of its switch, how its data reaches the Brain, what starts it, and which tests cover it. Every statement points to its evidence.
 
@@ -12,7 +12,7 @@
 | `KB:` | KnowledgeBase `origin/develop` at `8c25ae1a3` (2026-11-26). |
 | `KB@master:` | KnowledgeBase `origin/master` at `5594e90e5` (2026-11-22). |
 | `KGB:` | The working tree of `E:\Knovas\Knovas GmbH Brain`, read only. |
-| `Brain:` | The Knovas Brain over MCP. Readiness was checked on 2026-11-28 at 13:07Z: ready. The last document write was 2026-11-18. |
+| `Brain:` | The Knovas Brain over MCP. Readiness was checked on 2026-11-28 at 13:07Z: ready, last document write 2026-11-18. Readiness reports only the last **document** write; the last graph write is `unverified` (`last_graph_write`: `not_known_to_secure_api`), so it does not say how fresh the graph is (the GPU and rate-limit reports of 2026-11-28 show brain-runner graph traffic all week). Checked again on 2026-11-29 at 11:07Z: ready, last document write 2026-11-28 14:12Z (a cascade delete), last graph write still unverified. |
 
 **Shortened paths.** Where a path is shortened with `…`, it means:
 
@@ -97,13 +97,13 @@ A `path:line` is that line at that ref. Nothing here was taken from memory. Wher
 | HTTP 500 | **Never retried** (`RETRY_STATUSES = {429, 503}`). It is counted as an error and the apply goes on. The mapping ends Degraded/WriteErrors and the run exits 1. | `KB:scripts/brain_runner/api.py:37`; `apply.py:118-119,314-316,447,469,639-640`; `__main__.py:688` |
 | HTTP 500 | Only node creates are re-read after a non-2xx | `apply.py:310-317` |
 | HTTP 500 | Failed run-record facts are never planned again | `KB:docs/ModernDocs/client-zero/case-study-1/STATUS.md:70-72` |
-| Tests | 76 test files in `scripts/brain_runner/tests/`. CI runs them in `ci.yml` job `definitions-bundle` (on path changes) and in `client-zero.yml` (master pushes). | `KB:.github/workflows/ci.yml:1044,1085`; `KB:.github/workflows/client-zero.yml:64-65` |
+| Tests | 64 test modules (74 `.py` files) in `scripts/brain_runner/tests/`. CI runs them in `ci.yml` job `definitions-bundle` (on path changes) and in `client-zero.yml` (master pushes). | `KB:.github/workflows/ci.yml:1044,1085`; `KB:.github/workflows/client-zero.yml:64-65` |
 
 ### 2.5 Deletion guard
 
 | Aspect | As built | Evidence |
 |---|---|---|
-| Rule | Per type, it trips when `retire >= 3 and share > 0.2`. A mapping may override with `deletion_guard.max_retire_share`; 75 of 76 mapping files set it. | `KB:scripts/brain_runner/guard.py:7-8,15-23`; e.g. `KB:…/mappings/jira-issues.yaml:45-46` |
+| Rule | Per type, it trips when `retire >= 3 and share > 0.2`. A mapping may override with `deletion_guard.max_retire_share`; all 75 mapping files set it (the folder's 76th file is `README.md`). | `KB:scripts/brain_runner/guard.py:7-8,15-23`; e.g. `KB:…/mappings/jira-issues.yaml:45-46` |
 | Plan side | A tripped mapping is planned out (`blocked`/`unguarded`). Document removes go through the same check. A mapping that is no longer configured always has its removes held. | `KB:scripts/brain_runner/diff.py:262-287,736,766`; `documents.py:382-392` |
 | Approval | Only `apply --approve-guard REASON`. The reason is kept in `guard_approvals`. | `KB:scripts/brain_runner/__main__.py:403`; `apply.py:231-249` |
 | **Where it does not apply** | It runs only inside brain-runner. Nothing on the server side checks it. | — |
@@ -120,7 +120,7 @@ A `path:line` is that line at that ref. Nothing here was taken from memory. Wher
 |---|---|---|
 | Work channel | `GET /secured/connector/jobs`, `…/part`, `…/result`, `/probe`, `/jobs/stats`. No flag. The tenant comes from the certificate. Lease 60 s. 429 past the caps. | `KB:knovas-software/app/src/api/secure_api.py:5004,5032,5066,5092,5112`; `KB:…/services/connector_jobs.py:132,235,736-760` |
 | v2 routes | `PUT /secured/connector/v2/site`, `GET /secured/connector/v2/permit-keys`: 404 unless `write_back_v2_enabled(tenant)`. `act` is queued only for a site that declared protocol 2. | `KB:…/api/secure_api.py:5130,5153-5154,5169,5191-5192`; `KB:…/services/connector_jobs.py:54-64,1560-1562`; `KB:…/services/connector_sites.py:17-18,70,78` |
-| Brain-side v2 switch | `WRITE_BACK_V2_ENABLED`: default false. **Prod: true, for tenant af639810 only, since 2026-11-13** (commit `d08d9f3e2`; also on master). Dev overlays: unset, so false. | `KB:knovas-software/app/config/defaults.toml:1181,1185`; `KB:infra/kubernetes/components/app-config-prod/app-config-prod.yaml:139-140` |
+| Brain-side v2 switch | `WRITE_BACK_V2_ENABLED`: default false. **Prod config in the repository: true, for the Knovas tenant only, since 2026-11-13** (commit `d08d9f3e2`; also on master; from the repository, not read from the cluster). Dev overlays: unset, so false. | `KB:knovas-software/app/config/defaults.toml:1181,1185`; `KB:infra/kubernetes/components/app-config-prod/app-config-prod.yaml:139-140` |
 | Originals, proposals | `GET /secured/documents/original`, `PUT /secured/documents/source_ref`, `/secured/source-writes` (+ accept/reject) | `KB:…/api/secure_api.py:5266,5318,5494,5534,5556`; `KB:…/services/fetch_relay.py`; `KB:…/services/source_write_proposals.py` |
 | Document upload | `POST /secured/init_document_transmission`, `/secured/transmit_document_part`. Certificate, rate limit, quota and billing only; no protocol check. | `KB:…/api/secure_api.py:1782,1063` |
 | Record stream route | Plan I4's `POST /secured/sync/records`: **not built** | not found in `KB:knovas-software/app/src` |
@@ -138,11 +138,11 @@ A `path:line` is that line at that ref. Nothing here was taken from memory. Wher
 | Reading, KnowledgeBase repo (path B) | `brain_mapping_local.sh plan|apply|sync` on server01 (`/home/master/kb-mapping`) | `KB:scripts/client_zero/brain_mapping_local.sh:1-18`; `KB:…/Brain_Mapping_From_CI.md:284,859` |
 | Reading: which writer runs today | CI runner or the old loader, depending on `BRAIN_WRITER`. **Not verifiable** from git. | `KGB:sources/software/modules/MOD-CONNECTION.card.yaml:298-301` |
 | Reading, GitHub API source | `--source github` exists, for a runner without a checkout (behind Link). No KnowledgeBase automation uses it. | `KB:scripts/brain_runner/sources/github.py` |
-| Reading, sync component | GitHub fetcher plus «bei neuen Commits» polling. Not deployed for af639810 (not verifiable). | `KC:…/sync_component/fetchers.py:159-166`; `agent.py:316-350` |
+| Reading, sync component | GitHub fetcher plus «bei neuen Commits» polling. Not deployed for the Knovas tenant (not verifiable). | `KC:…/sync_component/fetchers.py:159-166`; `agent.py:316-350` |
 | Reading, in the Platform | "Sync von GitHub" (KC-0.2) reads the repo in the Platform and writes the Brain with the tenant's certificate: **outside Link** | `KC:…/docbridge_integration/src/brain_sync/runner.py:4-6`; `builder/sources.py:48-49` (`github_runner`, "in der Plattform") |
 | Protocol | Reading: a 1.1 stream inside the runner. Fetch of originals and write proposals: 1.x jobs through Link. Writing direct or by pull request: v2 behind `SYNC_PROTOCOL_V2`. | `KC:…/sync_component/github_jobs.py:1-17`; `github_v2.py:1-20` |
 | Flags | `SYNC_PROTOCOL_V2` off (code) | §2.3 |
-| Flags | Brain side `WRITE_BACK_V2_ENABLED` on in prod for af639810 | §2.6 |
+| Flags | Brain side `WRITE_BACK_V2_ENABLED` on in the repository's prod config for the Knovas tenant | §2.6 |
 | Flags | `BUILDER_PROTOCOL_V2` off (code). The runbook says to set it. | `KC:KnovasPlatform/docs/deployment/knovas-tenant.md:976` |
 | How it reaches the Brain | Reading: the runner's graph writes with the tenant certificate. Writing: the Brain's change sets, then a commit or pull request; the Brain's fact changes at the next read (GI-CONN-04). | §2.4; `KC:KnovasPlatform/docs/connector-protocol-v2.md:38` |
 | Trigger | Reading: a person (workflow dispatch, or server01) | `KB:.github/workflows/brain-mapping.yml:3` |
@@ -221,8 +221,8 @@ A `path:line` is that line at that ref. Nothing here was taken from memory. Wher
 | `LINK_PROTOCOL_V2` | off (`KC:KnovasLink/src/knovas_link/settings.py:117`) | on in `docker-compose.jira.yml:29`; absent elsewhere | not set | on at the server01 site (`KB:…/Brain_Mapping_From_CI.md:745-747`) | not verifiable |
 | `SYNC_PROTOCOL_V2` | off (`KC:…/sync_component/__main__.py:94-97`) | absent | not set | on (`KC:…/knovas-tenant.md:988`; `KB:…/Brain_Mapping_From_CI.md:771`) | not verifiable |
 | `BUILDER_PROTOCOL_V2` | off (`KC:…/builder/protocol_v2.py:57`) | absent | — | on (`KC:…/knovas-tenant.md:976`) | not verifiable |
-| `WRITE_BACK_V2_ENABLED` / `_TENANTS` | false / "" (`KB:…/config/defaults.toml:1181,1185`) | — | **prod: true, af639810** (`KB:…/app-config-prod.yaml:139-140`); dev: unset | — | on in prod since 2026-11-13 (from the repository) |
-| `auto_apply` (per source) | false (`KC:KnovasLink/contracts/local-api.md:75-77`) | — | — | — | not used: no sync component serves af639810 (not verifiable) |
+| `WRITE_BACK_V2_ENABLED` / `_TENANTS` | false / "" (`KB:…/config/defaults.toml:1181,1185`) | — | **prod: true, the Knovas tenant** (`KB:…/app-config-prod.yaml:139-140`); dev: unset | — | on in prod since 2026-11-13 (from the repository) |
+| `auto_apply` (per source) | false (`KC:KnovasLink/contracts/local-api.md:75-77`) | — | — | — | not used: no sync component serves the Knovas tenant (not verifiable) |
 | `RC_PLATFORM_URL` (Connector) | unset, so legacy mode (`KC:KnovasConnector/src/platform_link/__init__.py:9`) | absent from `knovas.env.example` | — | — | not verifiable |
 
 ## 5. Manual steps found (input for SS-961)
@@ -257,14 +257,14 @@ A `path:line` is that line at that ref. Nothing here was taken from memory. Wher
 
 ## 7. Where the 2026-11-23 picture is wrong now
 
-1. **"Protocol v2 off everywhere": wrong on the Brain side.** `WRITE_BACK_V2_ENABLED: "true"` for af639810 in prod, on develop and master, since commit `d08d9f3e2` (2026-11-13) (`KB:…/app-config-prod.yaml:139-140`). The site compose for Jira turns `LINK_PROTOCOL_V2` on (`KC:…/docker-compose.jira.yml:29`). The runbook tells the operator to turn `SYNC_PROTOCOL_V2` and `BUILDER_PROTOCOL_V2` on. Only the code defaults are off. Several KB docs still say "off" (`KB:knovas-software/app/src/services/write_back/feature.py:24`; `KB:…/source_to_brain_mapping.md:507`).
+1. **"Protocol v2 off everywhere": wrong on the Brain side.** `WRITE_BACK_V2_ENABLED: "true"` for the Knovas tenant in the prod config, on develop and master, since commit `d08d9f3e2` (2026-11-13) (`KB:…/app-config-prod.yaml:139-140`; from the repository). The site compose for Jira turns `LINK_PROTOCOL_V2` on (`KC:…/docker-compose.jira.yml:29`). The runbook tells the operator to turn `SYNC_PROTOCOL_V2` and `BUILDER_PROTOCOL_V2` on. Only the code defaults are off. Several KB docs still say "off" (`KB:knovas-software/app/src/services/write_back/feature.py:24`; `KB:…/source_to_brain_mapping.md:507`).
 2. **"The founder runs plan and apply on server01": only half.** The KnowledgeBase repo is also written by a by-hand CI workflow on GitHub runners (`KB:.github/workflows/brain-mapping.yml`). server01 is needed for `jira` and `brain` (`KB:…/Brain_Mapping_From_CI.md:258-259`). Which writer runs depends on the repository variable `BRAIN_WRITER`, which git does not show.
 3. **"GitHub reading: brain-runner reads the repo, no stream": the runner does read it as a 1.1 stream**, inside itself (`KB:scripts/brain_runner/runner.py:41-42`). What is missing is a stream route at Knovas, and Link on the read path. Two more GitHub paths exist outside Link: the Platform's own "Sync von GitHub" (`KC:…/brain_sync/runner.py:4-6`) and the sync component's direct mode.
 4. **"The Knovas Connector has its own enrolment": half.** With `RC_PLATFORM_URL` its control plane speaks protocol v1 against `/api/connectors/v1/enrol`, like Link. Only its data plane is outside (direct mTLS uploads). Link's README claims the Connector talks only to Link (`KC:KnovasLink/README.md:5,21`); the code has no Link client.
 5. **File share has two paths, not one:** documents through the Connector, and records through the sync component behind Link. A third is the runner's folder source.
 6. **HTTP 500s are not lost silently.** Each one is counted, the run exits 1, and the mapping becomes Degraded. But a 500 is never retried, a write answered 500 may have landed anyway, and failed run-record facts are never planned again (`KB:…/case-study-1/STATUS.md:70-72`).
 7. **"Deletions only under the deletion guard": false on every path but the runner's** (§2.5).
-8. **Jira "last run 2026-11-19": not verifiable** from the repositories. The Brain itself shows its last document write on 2026-11-18 (Brain readiness, 2026-11-28).
+8. **Jira "last run 2026-11-19": not verifiable** from the repositories, nor from the Brain: readiness reports only the last document write (2026-11-18 when read on 2026-11-28; a cascade delete on 2026-11-28 14:12Z when read on 2026-11-29) and cannot report the last graph write, which is where a Jira apply lands.
 9. **SS-581 (PostgreSQL) is plan item I4, whose record route `POST /secured/sync/records` was never built.** Jira took a file-dump path instead.
 10. Confirmed as stated: the kit is one package (`a9609b49`), Jira is on the kit with a record stream, HTTP/JSON is a sync-component fetcher, PostgreSQL is not built, and the permission stream types are reserved (SS-582 needs a protocol change).
 
@@ -279,8 +279,8 @@ A `path:line` is that line at that ref. Nothing here was taken from memory. Wher
 | `KC:KnovasConnectorKit/src/knovas_connector_kit/contracts.py:4` | `tests/test_vendored_contracts.py` checks the copy | that file does not exist; the check is in `test_contracts_and_permits.py:16` |
 | `KC:…/builder/sources.py:61` | the database connector waits for protocol v1 (SS-534) | v1 and v2 exist |
 | `KC:KnovasPlatform/docs/connection-layer.md:105` | "No image is released yet" | release workflow and notes exist (`KC:RELEASE_NOTES.md`) |
-| `KC:KnovasLink/contracts/v2/contracts.lock` | `2.0.0-draft`, "nothing of v2 is released" | Brain-side v2 is on in prod for af639810 |
+| `KC:KnovasLink/contracts/v2/contracts.lock` | `2.0.0-draft`, "nothing of v2 is released" | Brain-side v2 is on in the repository's prod config for the Knovas tenant |
 | `KC:KnovasConnector/pyproject.toml:7` vs images | 0.3.0 | image tag 0.1.1 |
 | `KGB:…/MOD-CONNECTION.card.yaml:6-12,271-276,16-21` | `status: live`; code lists only Link, Connector, Jira, kit | approval `draft`; the sync component and brain-runner are missing (the card's own review says so at `:302-303`) |
 | `KC:…/docbridge_integration/src/builder/contracts/declaration-v2.schema.json` | a byte copy of Link's (test `test_builder_protocol_v2.py:121-125`) | no LF rule, so a Windows checkout fails the drift test |
-| Brain | SS-953 and its children | not in the Brain (`knovas_find_node key=SS-953`: no match); the Brain's data is from 2026-11-18 |
+| Brain | SS-953 and its children | not in the Brain. On 2026-11-28 the untyped `knovas_find_node key=SS-953` returned no match but `complete: false` (150 of 23,003 nodes probed), so that method was incomplete. On 2026-11-29 the typed key search (type `Issue`, key `SS-953`) was incomplete too (150 of 619 candidates); the typed name search (type `Issue`, name `SS-953`) found no node, and `SS-95` finds only SS-95, so no SS-95x issue is in the Brain. How fresh the graph is, readiness does not say (`last_graph_write` unverified; `Brain:` above) |
