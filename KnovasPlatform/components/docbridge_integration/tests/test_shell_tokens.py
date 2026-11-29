@@ -1,6 +1,6 @@
 """The brand tokens in the Platform's base styles (PMVP-10): what the frozen acceptance file leaves open.
 
-test_pmvp10_brand_acceptance.py pins ten of style.css's names, the contrast of the text colours and the two type
+test_pmvp13_brand_acceptance.py pins ten of style.css's names, the contrast of the text colours and the two type
 names. Held here, on the files themselves (no database):
 
 1. every name style.css declared before the brand came is still declared, takes its value from brand tokens that
@@ -251,11 +251,15 @@ def test_every_token_the_page_shows_is_in_the_tokens_file():
 
 
 def test_a_shown_colour_has_the_value_the_tokens_file_writes():
-    """Read the file a second way: the first plain hex a name is given, which is the light theme's."""
-    css = re.sub(r"/\*.*?\*/", "", _text(CSS / "knovas-tokens.css"), flags=re.S)
+    """Read the files a second way: the first plain hex a name is given, which is the light theme's; the
+    website's file (PMVP-13) comes after the brand's and wins."""
     written: dict[str, str] = {}
-    for name, value in re.findall(r"(--k-[a-z0-9-]+)\s*:\s*(#[0-9A-Fa-f]{6})\s*;", css):
-        written.setdefault(name, value)
+    for sheet in ("knovas-tokens.css", "knovas-website-tokens.css"):
+        css = re.sub(r"/\*.*?\*/", "", _text(CSS / sheet), flags=re.S)
+        first: dict[str, str] = {}
+        for name, value in re.findall(r"(--k-[a-z0-9-]+)\s*:\s*(#[0-9A-Fa-f]{6})\s*;", css):
+            first.setdefault(name, value)
+        written.update(first)
     checked = 0
     for entry in _shown():
         if entry["name"] in written:

@@ -1,6 +1,6 @@
 """The styleguide page, GET /styleguide (PMVP-10), beside the frozen acceptance tests.
 
-test_pmvp10_brand_acceptance.py pins who gets the page (signed out, a member, an administrator) and the twelve
+test_pmvp13_brand_acceptance.py pins who gets the page (signed out, a member, an administrator) and the twelve
 token names on it. Held here, against the real app and the identity database:
 
 1. the gate is the role admin, not "a console role": an approver is refused, and the route exists only with
@@ -83,7 +83,8 @@ def test_the_page_is_in_german_with_its_sections(admin_client):
 
 def test_every_token_on_the_page_is_in_the_tokens_file_with_its_value(admin_client):
     page = _page(admin_client)
-    tokens = shell_routes.root_declarations((CSS / "knovas-tokens.css").read_text(encoding="utf-8"))
+    tokens = {**shell_routes.root_declarations((CSS / "knovas-tokens.css").read_text(encoding="utf-8")),
+              **shell_routes.root_declarations((CSS / "knovas-website-tokens.css").read_text(encoding="utf-8"))}
     named = set(re.findall(r"--k-[a-z0-9-]+", page))
     assert named, "the page names no token"
     assert named <= set(tokens), f"not in the tokens file: {sorted(named - set(tokens))}"

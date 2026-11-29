@@ -53,9 +53,9 @@
 .k-eyebrow,
 .k-section-title {
     margin: 0;
-    font-family: var(--k-font-sans);
-    font-size: var(--k-text-2xs);
-    font-weight: var(--k-weight-semibold);
+    font-family: var(--k-font-mono);
+    font-size: var(--k-text-xs);
+    font-weight: var(--k-weight-normal);
     line-height: var(--k-leading-snug);
     letter-spacing: var(--k-tracking-label);
     text-transform: uppercase;
@@ -68,7 +68,7 @@
     /* 26px: the page title of the reference (1.6rem), written on the steps
        of the brand (22 + 4); the scale itself goes from 22 straight to 28. */
     font-size: calc(var(--k-text-xl) + var(--k-space-2xs));
-    font-weight: var(--k-weight-semibold);
+    font-weight: var(--k-weight-normal);
     line-height: var(--k-leading-snug);
     letter-spacing: var(--k-tracking-tight);
     color: var(--k-color-text-strong);
@@ -90,9 +90,10 @@
     box-sizing: border-box;
     min-width: 0;
     padding: var(--k-space-md) calc(var(--k-space-md) + var(--k-space-3xs));
-    border: 1px solid var(--k-color-border);
-    border-radius: var(--k-radius-lg);
+    border: 1px solid var(--k-color-surface);
+    border-radius: var(--k-radius-xl);
     background: var(--k-color-surface);
+    box-shadow: var(--k-shadow-xs);
 }
 /* The one card that is current: the accent on its edge and a soft ring, as
    the reference marks what is current (.pill.on, .st.now). */

@@ -22,7 +22,7 @@
     flex-direction: column;
     gap: 0;
     padding: 22px 14px 14px;
-    background: var(--k-color-surface-sunken);
+    background: var(--k-color-page);
     border-right: 1px solid var(--k-color-border);
 }
 
@@ -43,8 +43,9 @@
    sunken surface, so it takes the muted text colour (4.5 to 1). */
 .app-shell .app-sidebar .app-nav-group {
     margin: 12px 9px 4px;
-    font-size: 0.66rem;
-    font-weight: var(--k-weight-semibold);
+    font-family: var(--k-font-mono);
+    font-size: 0.72rem;
+    font-weight: var(--k-weight-normal);
     letter-spacing: var(--k-tracking-label);
     text-transform: uppercase;
     color: var(--k-color-text-muted);
@@ -74,8 +75,8 @@
 .app-shell .app-sidebar .app-nav-item.active:hover {
     background: var(--k-color-surface);
     color: var(--k-color-text-strong);
-    font-weight: var(--k-weight-semibold);
-    box-shadow: var(--k-shadow-sm);
+    font-weight: var(--k-weight-medium);
+    box-shadow: var(--k-shadow-xs);
 }
 .app-shell .app-sidebar .app-brand:focus-visible,
 .app-shell .app-sidebar .app-nav-item:focus-visible,
@@ -200,9 +201,10 @@
 .app-shell .app-sidebar [data-chats] [data-chats-new] {
     justify-content: center;
     margin-bottom: 8px;
+    border-radius: var(--k-radius-full);
     background: var(--k-color-accent);
     color: var(--k-color-text-inverse);
-    font-weight: var(--k-weight-semibold);
+    font-weight: var(--k-weight-medium);
 }
 .app-shell .app-sidebar [data-chats] [data-chats-new]:hover {
     background: var(--k-color-accent-hover);

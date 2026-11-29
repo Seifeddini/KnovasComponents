@@ -52,7 +52,7 @@ body.b-body {
 
 h1, h2, h3, h4, p { margin: 0; }
 
-.b-h1 { font-size: var(--text-xl); line-height: var(--leading-xl); font-weight: var(--weight-semibold); letter-spacing: -0.01em; }
+.b-h1 { font-size: var(--text-xl); line-height: var(--leading-xl); font-weight: var(--weight-semibold); }
 .b-h2 { font-size: var(--text-lg); line-height: var(--leading-lg); font-weight: var(--weight-semibold); }
 .b-h3 { font-size: var(--text-md); line-height: var(--leading-md); font-weight: var(--weight-semibold); }
 .b-muted { color: var(--color-text-muted); }

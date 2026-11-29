@@ -6,12 +6,54 @@
    unchanged (KnowledgeBase brand/knovas-brand/css/knovas-tokens.css); change
    a value there, never here. An @import has to stay the first rule. */
 @import url('knovas-tokens.css');
+@import url('knovas-website-tokens.css'); /* the website's values (PMVP-13): directly after the brand's */
 @import url('parts.css'); /* the shared page parts (PMVP-12): after the tokens they take */
 /* The navigation's rules (PMVP-11), in a file of their own; they use the tokens above. */
 @import url('shell.css');
 
+/* Inter Tight (PMVP-13): the sans face, self-hosted, one variable file per subset (weights 100 to 900) and its
+   italic. SIL OFL, the licence text is fonts/OFL-InterTight.txt. */
+@font-face {
+    font-family: 'Inter Tight';
+    font-style: normal;
+    font-weight: 100 900;
+    font-display: swap;
+    src: url('../fonts/inter-tight-latin-wght-normal.woff2') format('woff2');
+    unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+        U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+    font-family: 'Inter Tight';
+    font-style: normal;
+    font-weight: 100 900;
+    font-display: swap;
+    src: url('../fonts/inter-tight-latin-ext-wght-normal.woff2') format('woff2');
+    unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329,
+        U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+    font-family: 'Inter Tight';
+    font-style: italic;
+    font-weight: 100 900;
+    font-display: swap;
+    src: url('../fonts/inter-tight-latin-wght-italic.woff2') format('woff2');
+    unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+        U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+    font-family: 'Inter Tight';
+    font-style: italic;
+    font-weight: 100 900;
+    font-display: swap;
+    src: url('../fonts/inter-tight-latin-ext-wght-italic.woff2') format('woff2');
+    unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329,
+        U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
 /* IBM Plex, selbst gehostet (SIL OFL). Kein CDN: die Anwendung laeuft
-   kundengehostet und teils offline. */
+   kundengehostet und teils offline. Plex Mono is the face for codes; Plex Sans is
+   still named by the drawings of the views and Cortex and by the Builder until
+   their stages of PMVP-13. */
 @font-face {
     font-family: 'IBM Plex Sans';
     src: url('../fonts/IBMPlexSans-Regular.woff2') format('woff2');
@@ -72,7 +114,7 @@
        The other stylesheets (admin, views, ontology, experiments,
        custom_views) use these names, so every name stays; each takes its
        value from a token of knovas-tokens.css and none names a colour of its
-       own. tests/test_pmvp10_brand_acceptance.py pins ten of them and the
+       own. tests/test_pmvp13_brand_acceptance.py pins ten of them and the
        contrast of the text colours (4.5:1 or better on the three
        backgrounds); the others take the token the reference screens
        (docs/platform-mvp/reference-screens/) use for the same job.
@@ -80,7 +122,7 @@
     --primary-color: var(--k-color-accent);        /* Knovas Blue: links, primary buttons, text in the action colour */
     --primary-hover: var(--k-color-accent-hover);
     --accent: var(--k-color-accent);               /* focus outlines, hover and active borders; the reference draws them in Knovas Blue too */
-    --accent-rgb: 44, 74, 194;                     /* the triple of --accent (#2C4AC2), for rgba(); the brand's soft and ring tints use the same one */
+    --accent-rgb: 26, 69, 199;                     /* the triple of --accent (#1A45C7), for rgba() */
     --success-color: var(--k-color-success-fg);
     --error-color: var(--k-color-danger-fg);
     --bg-color: var(--k-color-page);
@@ -89,12 +131,12 @@
     --callout: var(--k-color-accent);              /* the bar at the left of a notice; the reference's cited passage (.peek) has it in Knovas Blue */
     --highlight: var(--k-color-accent-soft);       /* found passages, the current entry, chips: the reference's tinted fill (.ref, .tag.acc) */
     --text-primary: var(--k-color-text);
-    --text-primary-rgb: 30, 41, 59;                /* the triple of --text-primary (#1E293B), for rgba() */
-    --text-secondary: var(--k-gray-600);           /* labels, meta lines, navigation entries: the reference's .nav and .tag; 7.6:1 on white */
+    --text-primary-rgb: 40, 54, 71;                /* the triple of --text-primary (#283647), for rgba() */
+    --text-secondary: var(--k-gray-600);           /* labels, meta lines, navigation entries; 6.2:1 on the page, 7.4:1 on a card */
     --text-muted: var(--k-color-text-muted);
     --border-color: var(--k-color-border);
     --radius: var(--k-radius-md);                  /* 8px: buttons, inputs, navigation entries */
-    --radius-lg: var(--k-radius-lg);               /* 12px: cards, panels */
+    --radius-lg: var(--k-radius-xl);               /* 16px: cards, panels */
     /* --gutter is the side edge every section's content lines up on, and
        --pad-section a card's padding (without them search, Cortex and the
        settings had drifted apart). The gutter stays at 20px, written on the
@@ -138,12 +180,15 @@ body {
     -webkit-font-smoothing: antialiased;
 }
 
+/* A link without a rule of its own takes the action colour, not the browser's blue. */
+a {
+    color: var(--primary-color);
+}
+
 h1,
 h2 {
     font-family: var(--font-heading);
-    /* IBM Plex Mono ships 400/600 only (no 700) -- use the heaviest
-       shipped weight so browsers never synthesize a fake bold. */
-    font-weight: 600;
+    font-weight: 400;
 }
 
 .container {
@@ -171,8 +216,7 @@ h2 {
     font-size: 1.6rem;
     font-weight: 600;
     line-height: 1.3;
-    letter-spacing: -0.02em;
-    color: var(--title-color, var(--text-primary));
+    color: var(--k-color-text-strong);
 }
 
 .site-greeting-question {
@@ -217,7 +261,8 @@ main {
     background: var(--card-bg);
     padding: var(--pad-section);
     border-radius: var(--radius-lg);
-    border: 1px solid var(--border-color);
+    border: 1px solid transparent;
+    box-shadow: var(--k-shadow-xs);
     margin-bottom: 20px;
 }
 
@@ -230,17 +275,17 @@ main {
 #searchInput {
     flex: 1;
     padding: 13px 16px;
-    border: 1px solid var(--border-color);
+    border: 1px solid var(--k-gray-500);
     border-radius: var(--radius);
     font-size: 1rem;
-    background: var(--surface-sunken);
-    transition: border-color 0.2s;
+    background: var(--card-bg);
+    transition: border-color 0.2s, box-shadow 0.2s;
 }
 
 #searchInput:focus {
     outline: none;
     border-color: var(--accent);
-    background: var(--card-bg);
+    box-shadow: 0 0 0 3px var(--k-color-accent-soft);
 }
 
 .btn {
@@ -250,7 +295,7 @@ main {
        bleibt -- 50% wuerde bei breiten Buttons zu Ellipsen fuehren. */
     border-radius: 999px;
     font-size: 0.95rem;
-    font-weight: 600;
+    font-weight: 500;
     cursor: pointer;
     transition: background 0.2s, transform 0.15s;
     display: inline-flex;
@@ -262,7 +307,7 @@ main {
 
 .btn-primary {
     background-color: var(--primary-color);
-    color: white;
+    color: var(--k-color-accent-contrast);
 }
 
 .btn-primary:hover:not(:disabled) {
@@ -281,7 +326,7 @@ main {
 
 .btn-success {
     background-color: var(--primary-color);
-    color: #FFFFFF;
+    color: var(--k-color-accent-contrast);
     border: 1px solid var(--primary-color);
     padding: 9px 16px;
     font-size: 0.875rem;
@@ -384,8 +429,9 @@ main {
     gap: 16px;
     align-items: flex-start;
     background: var(--card-bg);
-    border: 1px solid var(--border-color);
-    border-radius: var(--radius);
+    border: 1px solid transparent;
+    border-radius: var(--radius-lg);
+    box-shadow: var(--k-shadow-xs);
     padding: 14px 16px;
     transition: border-color 0.2s;
     cursor: pointer;
@@ -445,7 +491,7 @@ main {
     right: 0;
     bottom: 0;
     height: 34px;
-    background: linear-gradient(to bottom, rgba(253, 253, 253, 0), var(--card-bg));
+    background: linear-gradient(to bottom, transparent, var(--card-bg));
     pointer-events: none;
 }
 
@@ -596,8 +642,8 @@ mark.context-snippet-match,
 }
 
 .badge-error {
-    background: #fef2f2;
-    color: #991b1b;
+    background: var(--k-danger-bg);
+    color: var(--k-danger);
 }
 
 /* Buttons */
@@ -634,7 +680,8 @@ mark.context-snippet-match,
     max-width: 400px;
     background: var(--card-bg);
     border-radius: var(--radius-lg);
-    border: 1px solid var(--border-color);
+    border: 1px solid transparent;
+    box-shadow: var(--k-shadow-xs);
     padding: 32px;
 }
 
@@ -682,8 +729,9 @@ mark.context-snippet-match,
 .login-form input[type="text"],
 .login-form input[type="password"] {
     padding: 12px 14px;
-    border: 1px solid var(--border-color);
+    border: 1px solid var(--k-gray-500);
     border-radius: var(--radius);
+    background: var(--card-bg);
     font-size: 1rem;
     margin-bottom: 8px;
 }
@@ -692,6 +740,7 @@ mark.context-snippet-match,
 .login-form input[type="password"]:focus {
     outline: none;
     border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--k-color-accent-soft);
 }
 
 .login-submit {
@@ -700,9 +749,9 @@ mark.context-snippet-match,
 }
 
 .login-error {
-    background: #fef2f2;
-    border: 1px solid #fecaca;
-    color: #991b1b;
+    background: var(--k-danger-bg);
+    border: 1px solid color-mix(in srgb, var(--k-danger) 30%, transparent);
+    color: var(--k-danger);
     padding: 12px 14px;
     border-radius: var(--radius);
     margin-bottom: 16px;
@@ -761,7 +810,7 @@ mark.context-snippet-match,
 }
 
 .preview-dialog::backdrop {
-    background: rgba(7, 23, 45, 0.38);
+    background: var(--k-color-scrim);
 }
 
 .preview-dialog-header {
@@ -1081,7 +1130,7 @@ mark.context-snippet-match,
 }
 
 .preview-body code {
-    font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-family: var(--font-mono);
     font-size: 0.85em;
     background: var(--bg-color);
     padding: 1px 4px;
@@ -1159,30 +1208,30 @@ mark.context-snippet-match,
     border-radius: var(--radius);
     border: 1px solid var(--border-color);
     background: var(--card-bg);
-    box-shadow: 0 8px 24px rgba(7, 23, 45, 0.10);
+    box-shadow: var(--k-shadow-md);
     font-size: 0.88rem;
     animation: toast-in 140ms ease-out;
 }
 
 /* Jede Variante ist eine durchgefaerbte Flaeche, kein weisser Kasten mit
    farbigem Streifen. Der Zustand liegt damit auf der ganzen Box statt an
-   einer 4px-Kante, und alle drei Textfarben liegen ueber 8:1. */
+   einer 4px-Kante. Der Text bleibt in der starken Textfarbe (ueber 8:1). */
 .toast--error {
-    background: #FDECEC;
-    border-color: #F0B4B4;
-    color: #8E1616;
+    background: var(--k-danger-bg);
+    border-color: color-mix(in srgb, var(--k-danger) 30%, transparent);
+    color: var(--k-color-text-strong);
 }
 
 .toast--success {
-    background: #E8F3EE;
-    border-color: #A8CDBB;
-    color: #14503A;
+    background: var(--k-success-bg);
+    border-color: color-mix(in srgb, var(--k-success) 30%, transparent);
+    color: var(--k-color-text-strong);
 }
 
 .toast--info {
-    background: #E9EDFB;
-    border-color: #B4C2EE;
-    color: #12308C;
+    background: color-mix(in srgb, var(--k-color-accent) 10%, var(--k-color-surface));
+    border-color: color-mix(in srgb, var(--k-color-accent) 30%, transparent);
+    color: var(--k-color-text-strong);
 }
 
 .toast--error .toast-close,
@@ -1243,8 +1292,9 @@ mark.context-snippet-match,
 .settings-layout { display: flex; flex-direction: column; gap: 16px; max-width: 640px; }
 .settings-card {
     background: var(--card-bg);
-    border: 1px solid var(--border-color);
+    border: 1px solid transparent;
     border-radius: var(--radius-lg);
+    box-shadow: var(--k-shadow-xs);
     padding: var(--pad-section);
 }
 .settings-card h2 { font-size: 1rem; margin-bottom: 12px; }
@@ -1733,17 +1783,23 @@ mark.context-snippet-match,
 .platform-settings { display: grid; gap: 18px; margin: 12px 0; }
 .platform-setting-label { font-weight: 600; }
 .platform-setting-field { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0; }
-.platform-setting-field input[type=text], .platform-setting-field input[type=password] { min-width: 28rem; max-width: 100%; }
+.platform-setting-field input[type=text], .platform-setting-field input[type=password] {
+    min-width: 28rem; max-width: 100%; padding: 8px 12px;
+    border: 1px solid var(--k-gray-500); border-radius: var(--radius); background: var(--card-bg); color: var(--text-primary);
+}
+.platform-setting-field input[type=text]:focus, .platform-setting-field input[type=password]:focus {
+    outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--k-color-accent-soft);
+}
 .platform-setting-origin, .platform-settings-note { font-size: 12px; color: var(--text-secondary); margin: 2px 0; }
 .platform-settings-roles { display: grid; gap: 6px; }
 .platform-settings-role { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
-.platform-settings-ok { color: var(--success-color, #1a6b4a); }
-.platform-settings-error { color: var(--error-color, #be123c); }
+.platform-settings-ok { color: var(--success-color); }
+.platform-settings-error { color: var(--error-color); }
 /* The warning under the assistant's answer mode (PMVP-20 brain-mcp): one line, always shown. */
-.platform-settings-warning { font-size: 12px; font-weight: 600; color: var(--warning-color, #92400e); margin: 2px 0; }
+.platform-settings-warning { font-size: 12px; font-weight: 600; color: var(--k-color-warning-fg); margin: 2px 0; }
 .platform-settings-actions { display: flex; gap: 12px; align-items: center; }
 
 /* Sync von GitHub (KC-0.2): counts per mapping and the history. */
 .sync-table { width: 100%; border-collapse: collapse; font-size: 13px; margin: 8px 0; }
-.sync-table th, .sync-table td { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--border-color, #e5e7eb); }
+.sync-table th, .sync-table td { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--border-color); }
 .sync-table th { font-weight: 600; }

@@ -21,7 +21,7 @@
 .ask-turn-question {
     margin: 0 0 var(--k-space-md);
     font-size: var(--k-text-xl);
-    font-weight: var(--k-weight-semibold);
+    font-weight: var(--k-weight-normal);
     line-height: var(--k-leading-snug);
     color: var(--k-color-text-strong);
     overflow-wrap: anywhere;
@@ -94,8 +94,9 @@
     background: var(--k-color-surface-sunken);
 }
 .ask-unchecked-title {
-    font-size: var(--k-text-2xs);
-    font-weight: var(--k-weight-semibold);
+    font-family: var(--k-font-mono);
+    font-size: var(--k-text-xs);
+    font-weight: var(--k-weight-normal);
     letter-spacing: var(--k-tracking-label);
     text-transform: uppercase;
     color: var(--k-color-text-muted);
@@ -163,8 +164,9 @@
     background: var(--k-color-surface);
 }
 .ask-graph-title {
-    font-size: var(--k-text-2xs);
-    font-weight: var(--k-weight-semibold);
+    font-family: var(--k-font-mono);
+    font-size: var(--k-text-xs);
+    font-weight: var(--k-weight-normal);
     letter-spacing: var(--k-tracking-label);
     text-transform: uppercase;
     color: var(--k-color-text-muted);
@@ -514,9 +516,9 @@
     min-width: 0;
     margin: 0 0 var(--k-space-xs);
     padding: var(--k-space-3xs);
-    border: 1px solid var(--k-color-border);
+    border: 1px solid transparent;
     border-radius: var(--k-radius-full);
-    background: var(--k-color-surface-sunken);
+    background: color-mix(in srgb, var(--k-navy) 7%, transparent);
 }
 .ask-switch-input {
     position: absolute;
@@ -534,12 +536,10 @@
     color: var(--k-gray-600);
     cursor: pointer;
 }
-.ask-switch-label:hover { color: var(--k-color-text-strong); }
+.ask-switch-input:not(:checked) + .ask-switch-label:hover { color: var(--k-color-text-strong); }
 .ask-switch-input:checked + .ask-switch-label {
-    background: var(--k-color-surface);
-    box-shadow: var(--k-shadow-xs);
-    font-weight: var(--k-weight-semibold);
-    color: var(--k-color-text-strong);
+    background: var(--k-navy);
+    color: var(--k-color-page);
 }
 .ask-switch-input:focus-visible + .ask-switch-label {
     outline: 2px solid var(--k-color-accent);

@@ -86,7 +86,8 @@ def _navigation(name: str) -> list[tuple[str, str, dict[str, str]]]:
 
 def test_style_css_loads_the_tokens_first_and_then_the_navigation():
     imports = re.findall(r"@import\s+url\(\s*['\"]?([^'\")]+)['\"]?\s*\)\s*;", _css("style.css"))
-    assert imports == ["knovas-tokens.css", "parts.css", "shell.css"]  # parts.css: PMVP-12, merged beside this item
+    # parts.css: PMVP-12, merged beside this item; knovas-website-tokens.css: PMVP-13
+    assert imports == ["knovas-tokens.css", "knovas-website-tokens.css", "parts.css", "shell.css"]
     # an @import counts only before every other rule
     before = _css("style.css")[:_css("style.css").index("shell.css")]
     assert "{" not in before
@@ -160,9 +161,9 @@ def _declared(part: str, media: str = "") -> dict[str, str]:
     return found
 
 
-def test_the_navigation_is_a_quiet_sunken_column():
+def test_the_navigation_is_a_quiet_column_in_the_pages_colour():
     column = _declared(".app-sidebar")
-    assert column["background"] == "var(--k-color-surface-sunken)"
+    assert column["background"] == "var(--k-color-page)"      # PMVP-13: the page's colour and a line, as the website's side menu
     assert column["border-right"] == "1px solid var(--k-color-border)"
     assert column["flex"] == "0 0 212px" and column["flex-direction"] == "column"
     assert column["position"] == "sticky" and column["height"] == "100vh"
@@ -180,9 +181,9 @@ def test_the_current_entry_stands_on_a_white_tile():
     entry, current = _declared(".app-nav-item"), _declared(".app-nav-item.active")
     assert entry["color"] == "var(--k-gray-600)" and "background" not in entry
     assert current["background"] == "var(--k-color-surface)"
-    assert current["box-shadow"] == "var(--k-shadow-sm)"
+    assert current["box-shadow"] == "var(--k-shadow-xs)"
     assert current["color"] == "var(--k-color-text-strong)"
-    assert current["font-weight"] == "var(--k-weight-semibold)"
+    assert current["font-weight"] == "var(--k-weight-medium)"
     # hovering over the current entry keeps the tile
     assert _declared(".app-nav-item.active:hover") == current
 

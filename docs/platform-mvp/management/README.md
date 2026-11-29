@@ -37,6 +37,7 @@ branch reaches main only through a pull request a person reviews and merges; the
 | Brand look, styleguide | PMVP-10 | verified 21 Nov (with notes); integrated | routine: Jannik or Siran |
 | Navigation, three areas | PMVP-11 | verified 21 Nov (with notes); integrated | sensitive: Siran |
 | Shared page parts | PMVP-12 | verified 21 Nov (with notes); integrated | routine: Jannik or Siran |
+| The website's look on every page | PMVP-13 | test frozen and stage a built 29 Nov, not verified; stages b to e not built | routine: Jannik |
 | Assistant service | PMVP-20 | verified 21 Nov (third attempt, second design, with notes); integrated | sensitive: Siran |
 | — number check hardened | PMVP-20 | in build; nothing pushed | sensitive: Siran |
 | — longer passages | PMVP-20 | built; stopped on one point (the Core sends no longer text); not verified | sensitive: Siran |

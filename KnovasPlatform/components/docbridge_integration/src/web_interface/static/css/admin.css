@@ -28,7 +28,6 @@
     font-size: 1.5rem;
     font-weight: 600;
     margin: 24px 0 6px;
-    letter-spacing: -0.01em;
 }
 
 .admin .hint {
@@ -628,7 +627,6 @@
     font-family: var(--font-body);
     font-size: 1.45rem;
     line-height: 1.25;
-    letter-spacing: -0.025em;
 }
 
 .admin-page .admin-page-header .hint {
@@ -699,7 +697,6 @@
 .admin-page .admin .panel > h2 {
     font-family: var(--font-body);
     font-size: .92rem;
-    letter-spacing: -.01em;
 }
 
 .admin-page .admin .compact-panel {
