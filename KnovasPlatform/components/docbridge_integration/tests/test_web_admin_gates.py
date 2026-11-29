@@ -39,6 +39,7 @@ without changing anything; a refused role never reaches it.
 from __future__ import annotations
 
 import contextlib
+from urllib.parse import urlsplit
 
 import pytest
 
@@ -64,6 +65,10 @@ PAGES = [
     "/admin/roles/{role}",
     "/admin/access",
 ]
+
+#: Forms that answer with Post/Redirect/Get, and the page they send the administrator back to: the documents purge
+#: (SS-1099), so a reload cannot send it again.
+REDIRECTED_FORMS = {"/admin/documents/purge": "/admin/documents"}
 
 #: The forms: the route and the smallest form it accepts ({person} is the id of the account the form acts on).
 FORMS = {
@@ -349,5 +354,10 @@ class TestAdministrator:
         ids = _ids(identity_repo, role, member)
         fields = {k: _fill(v, **ids) for k, v in FORMS[path].items()}
         response = as_admin.post(_fill(path, **ids), data=dict(fields, csrf_token=token))
-        assert response.status_code == 200, response.data.decode("utf-8")[:400]
+        if path in REDIRECTED_FORMS:
+            # Back to the form's own page, never to a sign-in or another page.
+            assert response.status_code == 303, response.data.decode("utf-8")[:400]
+            assert urlsplit(response.headers["Location"]).path == REDIRECTED_FORMS[path]
+        else:
+            assert response.status_code == 200, response.data.decode("utf-8")[:400]
         assert DummyKnovasClient.last_instance.acl_calls == [], "a guarded action is queued, not run"
