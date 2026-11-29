@@ -97,11 +97,13 @@ def m365(tmp_path, monkeypatch):
 
 
 def _body(**over):
+    # The prune is switched on here: these tests are about what it removes. It is off
+    # by default (SS-953 D2; test_the_prune_is_off_by_default_for_microsoft_365 below).
     body = {
         "mode": "incremental",
         "sources": [{"path": "/mnt/documents", "recursive": True}],
         "filters": {},
-        "ingestion": {"identifier_prefix": "tenant"},
+        "ingestion": {"identifier_prefix": "tenant", "delete_on_remove": True},
     }
     body.update(over)
     return body
@@ -185,6 +187,17 @@ def test_changed_file_is_fetched_again_deleted_file_is_removed(m365):
     deletes = [c.kwargs["json_body"]["pointer"] for c in req.call_args_list if c.args[0] == "DELETE"]
     assert deletes == ["tenant/Mandanten/c.md"]
     assert "tenant/Mandanten/c.md" not in _links(settings)
+
+
+def test_the_prune_is_off_by_default_for_microsoft_365(m365):
+    """SS-953 D2: without delete_on_remove a file deleted in OneDrive/SharePoint stays in Knovas."""
+    graph, _source, _settings = m365
+    body = _body()
+    body["ingestion"] = {"identifier_prefix": "tenant"}
+    _run(body)
+    graph.pages["L1"] = [([{"id": "f-c", "deleted": {"state": "deleted"}}], "L2")]
+    result, req = _run(body)
+    assert [c for c in req.call_args_list if c.args[0] == "DELETE"] == []      # nothing removed from Knovas
 
 
 def test_graph_failure_stops_the_cycle_before_anything_is_pruned(m365):

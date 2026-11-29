@@ -100,8 +100,9 @@ def _break_entry(monkeypatch, folder, entry_name, broken):
     monkeypatch.setattr(os, "scandir", scandir)
 
 
-def _run_cycle(tmp_path, monkeypatch, sources, tracked):
-    """One real cycle over real folders. Returns (result, deleted pointers, tracked paths)."""
+def _run_cycle(tmp_path, monkeypatch, sources, tracked, delete_on_remove=True):
+    """One real cycle over real folders. Returns (result, deleted pointers, tracked paths). The prune is
+    switched on unless ``delete_on_remove`` says otherwise (None: the key is left out, the default)."""
     monkeypatch.setenv("RC_SYNC_STATE_PATH", str(tmp_path / "state.json"))
     from config import load_config, reset_config
 
@@ -118,6 +119,8 @@ def _run_cycle(tmp_path, monkeypatch, sources, tracked):
         "filters": {"include_globs": ["**/*.md", "*.md"]},
         "ingestion": {"identifier_prefix": "rc"},
     }
+    if delete_on_remove is not None:
+        body["ingestion"]["delete_on_remove"] = delete_on_remove
     uploader = SemantixUploader()
     with patch.object(uploader, "_request") as req:
         ok = MagicMock()
@@ -226,3 +229,73 @@ def test_a_folder_the_scan_cannot_inspect_keeps_what_is_below(
 
     assert deleted == []
     assert "sub/inner.md" in remaining
+
+
+# --- SS-953 D2: the legacy prune deletes outside the deletion guard, so it is off unless switched on,
+# --- and a source that reads as empty never prunes.
+
+
+def test_the_prune_is_off_by_default(tmp_watch_root, tmp_path, monkeypatch):
+    (tmp_watch_root / "still.md").write_text("x", encoding="utf-8")
+
+    result, deleted, remaining = _run_cycle(
+        tmp_path, monkeypatch, [tmp_watch_root], ["removed.md"], delete_on_remove=None
+    )
+
+    assert deleted == []
+    assert "removed.md" in remaining
+
+
+@pytest.mark.parametrize("value", [False, "true", 1, "yes"])
+def test_only_a_literal_true_switches_the_prune_on(tmp_watch_root, tmp_path, monkeypatch, value):
+    (tmp_watch_root / "still.md").write_text("x", encoding="utf-8")
+
+    _, deleted, remaining = _run_cycle(
+        tmp_path, monkeypatch, [tmp_watch_root], ["removed.md"], delete_on_remove=value
+    )
+
+    assert deleted == [] and "removed.md" in remaining
+
+
+def test_one_empty_source_among_several_keeps_every_document(tmp_watch_root, tmp_path, monkeypatch):
+    # A second share that did not mount is an empty folder; the first still lists
+    # files, so "every source empty" does not catch it.
+    full = tmp_watch_root / "full"
+    full.mkdir()
+    (full / "still.md").write_text("x", encoding="utf-8")
+    unmounted = tmp_watch_root / "unmounted"
+    unmounted.mkdir()
+
+    result, deleted, remaining = _run_cycle(
+        tmp_path, monkeypatch, [full, unmounted], ["still.md", "from-the-other-share.md"]
+    )
+
+    assert deleted == []
+    assert "from-the-other-share.md" in remaining
+    assert len(_kept_errors(result)) == 1
+
+
+def test_a_source_outside_the_watch_roots_keeps_every_document(tmp_watch_root, tmp_path, monkeypatch):
+    (tmp_watch_root / "still.md").write_text("x", encoding="utf-8")
+    outside = tmp_path / "elsewhere"
+    outside.mkdir()
+
+    result, deleted, remaining = _run_cycle(
+        tmp_path, monkeypatch, [tmp_watch_root, outside], ["still.md", "from-elsewhere.md"]
+    )
+
+    assert deleted == []
+    assert "from-elsewhere.md" in remaining
+
+
+def test_with_every_source_listing_files_a_removed_document_is_still_pruned(tmp_watch_root, tmp_path, monkeypatch):
+    for name in ("a", "b"):
+        (tmp_watch_root / name).mkdir()
+        (tmp_watch_root / name / f"{name}.md").write_text("x", encoding="utf-8")
+
+    _, deleted, remaining = _run_cycle(
+        tmp_path, monkeypatch, [tmp_watch_root / "a", tmp_watch_root / "b"], ["a.md", "b.md", "removed.md"]
+    )
+
+    assert deleted == ["rc/removed.md"]
+    assert {"a.md", "b.md"} <= remaining and "removed.md" not in remaining

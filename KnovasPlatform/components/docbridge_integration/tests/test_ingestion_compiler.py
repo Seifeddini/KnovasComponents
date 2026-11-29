@@ -339,7 +339,7 @@ _FROZEN = {
         '"recursive": false}], "filters": {"include_globs": ["**/*.docx", "**/*.eml", '
         '"**/*.md", "**/*.msg", "**/*.pdf", "**/*.txt"], "exclude_globs": ["**/*.tmp", '
         '"**/.DS_Store", "**/.git/**", "**/Thumbs.db", "**/~$*"]}, "ingestion": '
-        '{"identifier_prefix": "kanzlei", "delete_on_remove": true}}',
+        '{"identifier_prefix": "kanzlei", "delete_on_remove": false}}',   # SS-953 D2: the prune is off
         '{"schema_version": 1, "enabled": true, "mode": "continuous", "window": '
         '{"start_local": "19:00", "end_local": "06:00"}, "rate_limit": '
         '{"max_ingestion_requests_per_minute": 30, "burst": 5}, "max_files_per_cycle": 500, '

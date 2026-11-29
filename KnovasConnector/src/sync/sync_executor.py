@@ -417,6 +417,14 @@ def _walk_text_files(
             if budget is not None:
                 budget.note_unreadable(current, rel_root)
             continue
+        if not entries and current == walk_root and budget is not None:
+            # An empty source is what a share that did not mount looks like
+            # (SS-953 D2). With several sources the others still list files,
+            # so the "every source empty" check does not see it: read it as a
+            # source that could not be read, and nothing is pruned this cycle.
+            logger.warning("A source folder is empty; no document is removed from Knovas this cycle")
+            budget.note_unreadable(current, rel_root)
+            continue
         dir_paths: list[Path] = []
         for entry in entries:
             if should_stop():
@@ -989,8 +997,17 @@ def _pointer_for_relative(identifier_prefix: str, relative_path: str) -> str:
 
 
 def _delete_on_remove_enabled(sync_body: dict[str, Any]) -> bool:
+    """Off unless the sync body says ``delete_on_remove: true`` (SS-953 D2).
+
+    This legacy prune deletes outside the deletion guard: a share that did not
+    mount, or a folder emptied by mistake, reads exactly like documents
+    removed at the source. So a removed document stays in Knovas unless a
+    person switched the prune on for this sync, and Knovas's deletion guard
+    then counts (report mode) or refuses (enforce mode) the deletes, which
+    carry no delete grant.
+    """
     ingestion = sync_body.get("ingestion") or {}
-    return ingestion.get("delete_on_remove", True) is not False
+    return ingestion.get("delete_on_remove", False) is True
 
 
 def _scan_could_not_see(relative_path: str, unreadable: AbstractSet[str]) -> bool:
@@ -1053,12 +1070,16 @@ def build_walk_targets(
     queue: SubfolderQueue | None,
     *,
     template_errors: Optional[Counter] = None,
+    unresolved: Optional[list] = None,
 ) -> tuple[list[_WalkTarget], Optional[SubfolderProgress]]:
     """Resolve filesystem walk targets for one scheduler cycle.
 
     Each target carries its source's ``SourceSpec``. A source whose field
     template does not compile is left out and counted in
-    ``template_errors`` (``field_template_invalid``); the cycle goes on.
+    ``template_errors`` (``field_template_invalid``); the cycle goes on. A
+    source whose folder cannot be resolved (outside the watch roots) is left
+    out and its index is appended to ``unresolved``: it was not scanned, so
+    nothing may be pruned this cycle.
     """
     sources = sync_body.get("sources") or []
     if not sources:
@@ -1070,6 +1091,8 @@ def build_walk_targets(
         for index, source in enumerate(sources):
             root, err = resolve_root(source.get("path"))
             if err or root is None:
+                if unresolved is not None:
+                    unresolved.append(index)
                 continue
             spec = source_spec_or_none(
                 source, index, fields_on=fields_on, template_errors=template_errors
@@ -1179,8 +1202,10 @@ def plan_sync_cycle(
     reextract_seen: set[str] = set()
     rel_collisions = 0
     template_errors: Counter = Counter()
+    unresolved: list[int] = []
     walk_targets, _ = (
-        build_walk_targets(sync_body, sync_config, queue, template_errors=template_errors)
+        build_walk_targets(sync_body, sync_config, queue, template_errors=template_errors,
+                           unresolved=unresolved)
         if m365 is None
         else ([], None)
     )
@@ -1190,6 +1215,11 @@ def plan_sync_cycle(
         if visit_cap
         else _WalkBudget()
     )
+    if unresolved:
+        # A source left out was not read: like an unreadable one, it leaves
+        # every tracked document unproven (paths do not say their source).
+        logger.warning("%d source(s) could not be resolved; no document is removed this cycle", len(unresolved))
+        budget.unreadable.add(".")
 
     initial_stacks: dict[Path, list[Path]] = {}
     if queue is not None and walk_targets:

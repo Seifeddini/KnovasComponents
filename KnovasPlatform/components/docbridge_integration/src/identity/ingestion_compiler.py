@@ -185,7 +185,11 @@ class IngestionProfile:
     max_document_age_days: int | None = None
     max_file_megabytes: int | None = None
     exclude_globs: list[str] = field(default_factory=list)
-    delete_on_remove: bool = True
+    # Off (SS-953 D2): Knovas Connector's prune deletes outside the deletion
+    # guard, and a share that did not mount looks exactly like documents
+    # removed at the source. No form sets it; a removed document stays in
+    # Knovas until the Connector deletes by tombstone under the guard (SS-580).
+    delete_on_remove: bool = False
     description: str = ""
 
 

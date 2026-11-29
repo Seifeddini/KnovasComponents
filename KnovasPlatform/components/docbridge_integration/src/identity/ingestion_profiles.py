@@ -64,6 +64,10 @@ def profile_to_json(profile: IngestionProfile) -> dict[str, Any]:
 def profile_from_json(data: Mapping[str, Any]) -> IngestionProfile:
     fields = dict(data)
     fields["sources"] = [_source_from_json(s) for s in fields.get("sources") or []]
+    # SS-953 D2: a stored ``delete_on_remove`` is the old default (true), never
+    # a person's choice (the form has no switch), so it reads as the new one:
+    # off. The next push sends ``delete_on_remove: false``.
+    fields.pop("delete_on_remove", None)
     return IngestionProfile(**fields)
 
 
