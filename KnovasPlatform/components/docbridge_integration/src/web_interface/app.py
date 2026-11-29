@@ -979,6 +979,9 @@ def create_app(config_path: Optional[str] = None):
         # A chat's two forms (PMVP-23): the follow-up and the delete, each checked in its handler the same way.
         'assistant.follow_up',
         'assistant.delete_chat',
+        # The settings page's form "Pseudonym aufloesen" (PMVP-26, assistant_usage_routes.py): the same, a hidden
+        # csrf_token checked in the handler, which also writes the audit row of a call it refuses.
+        'assistant_usage.resolve_pseudonym',
     })
 
     @app.before_request
@@ -1531,13 +1534,11 @@ def create_app(config_path: Optional[str] = None):
             asset_version=_static_asset_version(),
         )
 
-    @app.route('/settings')
-    def settings_page():
-        """Konto und System. Zeigt nur echte Werte, keine Attrappen.
+    def _render_settings_page(status=200, pseudonym_result=None):
+        """The settings page. ``pseudonym_result`` (PMVP-26): what the form "Pseudonym aufloesen" answered, drawn
+        on the administrators' card; ``status`` is the page's HTTP status then."""
+        from web_interface.assistant_usage_routes import page_values as _assistant_usage_values
 
-        Administrators also get "Ansichten und Wissensbasis" (KC-0.1): the registered platform
-        settings, filled by the page's script from /api/settings/platform.
-        """
         if identity_gate is not None:
             signed_in_as = identity_gate.current_user()
             display_name = f'{signed_in_as.display_name} ({signed_in_as.email})'
@@ -1557,7 +1558,20 @@ def create_app(config_path: Optional[str] = None):
             asset_version=_static_asset_version(),
             build_id=DOCBRIDGE_BUILD_ID,
             settings_admin=settings_admin,
-        )
+            # The Knovas Assistent's usage (PMVP-26): the person's own, and for administrators the installation's sum.
+            **_assistant_usage_values(identity_gate, app.extensions.get('platform_settings')),
+            pseudonym_result=pseudonym_result,
+        ), status
+
+    @app.route('/settings')
+    def settings_page():
+        """Konto und System. Zeigt nur echte Werte, keine Attrappen.
+
+        Administrators also get "Ansichten und Wissensbasis" (KC-0.1): the registered platform
+        settings, filled by the page's script from /api/settings/platform. Since PMVP-26 the page also shows the
+        Knovas Assistent's usage (web_interface/assistant_usage_routes.py).
+        """
+        return _render_settings_page()
 
     if identity_gate is not None:
         from web_interface.admin import create_admin_blueprint
@@ -1586,6 +1600,13 @@ def create_app(config_path: Optional[str] = None):
         app.register_blueprint(create_shell_blueprint(identity_gate, page_context=lambda: {
             **_sidebar_context(), 'app_title': web_app_title, 'brand': web_brand,
             'asset_version': _static_asset_version()}))
+
+        # The settings page's form "Pseudonym aufloesen" (PMVP-26): administrators only, every call audited.
+        from web_interface.assistant_usage_routes import create_assistant_usage_blueprint
+
+        app.register_blueprint(create_assistant_usage_blueprint(
+            gate=identity_gate, settings=lambda: app.extensions['platform_settings'],
+            csrf_valid=_csrf_token_is_valid, render=_render_settings_page))
 
         # The ask page of the Knovas Assistent: POST /fragen, off unless switched on (PMVP-22a).
         from web_interface.assistant_routes import install_assistant
@@ -2821,7 +2842,9 @@ def create_app(config_path: Optional[str] = None):
         settings_resolver, gate=identity_gate, roles=_platform_roles, profiles=_bundle_profiles,
         bundle_github=_bundle_github,
         repository=lambda: str(config.get('views.change_requests.github_repo', '') or '').strip(),
-        make_repo=_github_repo))
+        make_repo=_github_repo,
+        # "Verbindung testen" of the hosted language model presents this client's certificate (PMVP-26).
+        knovas_client=lambda: api_client))
 
     if sync_service is not None:
         from web_interface.sync_routes import create_sync_blueprint

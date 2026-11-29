@@ -139,6 +139,10 @@ components:
       - KnovasPlatform/components/docbridge_integration/src/web_interface/templates/ask.html
       - KnovasPlatform/components/docbridge_integration/src/web_interface/static/css/ask.css
       - KnovasPlatform/components/docbridge_integration/src/web_interface/static/js/ask.js
+      - KnovasPlatform/components/docbridge_integration/src/identity/assistant_usage.py
+      - KnovasPlatform/components/docbridge_integration/src/identity/pseudonyms.py
+      - KnovasPlatform/components/docbridge_integration/src/identity/migrations/0029_assistant_usage.sql
+      - KnovasPlatform/components/docbridge_integration/src/web_interface/assistant_usage_routes.py
     why: >-
       The Knovas Assistent: its service package (src/assistant/: the service, the check, the switch and, since
       PMVP-25, the provider module that calls Claude when the customer chose it) and its chat storage. chats.py and migration 0026 sit in identity/ because the
@@ -149,7 +153,13 @@ components:
       it is reached from (index.html) and the wiring in app.py stay with the web app. knovas_client.py, which the service calls and which imports its error types, stays with the
       web app, and so does the settings page (settings_routes.py), which shows the assistant's entries, calls its
       connection test and, since PMVP-20 brain-mcp, its warning and its refusal of «Brain-Werkzeuge» (brain_tools.py:
-      Claude reads through the Knovas MCP gateway).
+      Claude reads through the Knovas MCP gateway). Since PMVP-26 (the provider «Knovas LLM») also the pseudonym a
+      person has towards the hosted language model and the way back from it (identity/pseudonyms.py), the usage
+      counts (identity/assistant_usage.py, migration 0029) and the module that hands the settings page its usage
+      cards and serves «Pseudonym auflösen» (assistant_usage_routes.py): in identity/ and web_interface/ for the
+      reasons above, and they exist only for the assistant. The settings page's template (settings.html), which draws
+      those cards, the two registry entries (platform_settings.py) and the client's request to the hosted model
+      (knovas_client.py hosted_llm_request) stay with the web app.
   L2-PLATFORM-BRAIN-VIEWS:
     card: L2-platform-brain-views.card.yaml
     paths:
@@ -302,6 +312,12 @@ components:
     paths: []
     why: External - Anthropic's Messages API, called through the official SDK with the key the customer saved in the
       Platform's settings (PMVP-25).
+  EXT-KNOVAS-LLM:
+    card: EXT-knovas-llm.card.yaml
+    paths: []
+    why: External - the language model Knovas hosts, reached on the secured API's host under /llm with the tenant's
+      certificate and its key for the model (PMVP-26). Planned on Knovas's side, not built; the Knovas Assistent's
+      provider knovas_llm is tested against a fake server.
   EXT-MCP-GATEWAY:
     card: EXT-mcp-gateway.card.yaml
     paths: []

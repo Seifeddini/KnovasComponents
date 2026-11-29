@@ -102,6 +102,14 @@ def _gateway_url(value: str) -> None:
         raise SettingError(problem)
 
 
+def _knovas_llm_model(value: str) -> None:
+    from assistant.providers import knovas_llm_model_problem
+
+    problem = knovas_llm_model_problem(value)
+    if problem:
+        raise SettingError(problem)
+
+
 def _bundle_source(value: str) -> None:
     from graph_views.bundle import BundleError, parse_source
 
@@ -185,8 +193,10 @@ REGISTRY: Dict[str, Setting] = {s.key: s for s in (
     Setting("assistant.provider", "Sprachmodell des Knovas Assistenten",
             "Wer die Antworten schreibt. knovas (Standard): das Sprachmodell der Knovas-Instanz. anthropic: Claude von "
             "Anthropic, mit dem Schlüssel unten; dann gehen die Frage, der bisherige Chat und die Textstellen, die "
-            "die Suche der fragenden Person geliefert hat, an Anthropic, sonst nichts.",
-            "choice", "installation", env=("ASSISTANT_PROVIDER",), choices=("knovas", "anthropic"),
+            "die Suche der fragenden Person geliefert hat, an Anthropic, sonst nichts. knovas_llm: das von Knovas "
+            "gehostete Sprachmodell, von der Plattform direkt aufgerufen, mit dem Zertifikat Ihres Unternehmens und "
+            "dem Schl\u00fcssel unten; dann gehen dieselben Texte an Knovas, dazu statt der Person nur ein Pseudonym.",
+            "choice", "installation", env=("ASSISTANT_PROVIDER",), choices=("knovas", "anthropic", "knovas_llm"),
             fallback="knovas"),
     Setting("assistant.model", "Claude-Modell des Knovas Assistenten",
             "Nur mit anthropic. Preise von Anthropic je Million Tokens (Eingabe / Ausgabe, US-Dollar, Stand November "
@@ -201,6 +211,17 @@ REGISTRY: Dict[str, Setting] = {s.key: s for s in (
             "Textstellen aus den Dokumenten des Mandanten. Wird nur geschrieben, nie angezeigt. „Verbindung testen“ "
             "schickt eine erfundene Frage, nie einen Text des Mandanten.",
             "secret", "installation"),
+    # The language model Knovas hosts (PMVP-26, provider knovas_llm): the tenant's key for it and the model's name
+    # (src/assistant/providers.py make_knovas_llm_generate). The key has no deployment pin and no file.
+    Setting("assistant.knovas_llm_api_key", "Schl\u00fcssel f\u00fcr das Knovas LLM (Knovas Assistent)",
+            "Nur mit knovas_llm. Der Schl\u00fcssel Ihres Unternehmens f\u00fcr das von Knovas gehostete Sprachmodell, von "
+            "Knovas ausgegeben; nicht der Gateway-Schl\u00fcssel der Brain-Werkzeuge. Wird nur geschrieben, nie "
+            "angezeigt. \u201eVerbindung testen\u201c fragt die Liste der Modelle ab und schickt keinen Text.",
+            "secret", "installation"),
+    Setting("assistant.knovas_llm_model", "Modell des Knovas LLM",
+            "Nur mit knovas_llm. Der Name des Modells, das Knovas f\u00fcr Sie bereitstellt (Standard: knovas-llm-v1).",
+            "text", "installation", env=("ASSISTANT_KNOVAS_LLM_MODEL",), check=_knovas_llm_model,
+            fallback="knovas-llm-v1"),
     # \u00abBrain-Werkzeuge\u00bb (PMVP-20 brain-mcp): Claude reads the Brain itself through the Knovas MCP gateway, with the
     # company's gateway key (src/assistant/brain_tools.py). Only with anthropic; the settings page warns under the mode.
     # \u00abWissensgraph\u00bb (PMVP-20 brain-graph): Claude reads the tenant's knowledge graph with tools the Platform runs

@@ -118,7 +118,7 @@ def test_the_four_entries_are_registered_for_the_whole_installation():
     assert ps.REGISTRY["assistant.enabled"].kind == "choice"
     assert ps.REGISTRY["assistant.enabled"].choices == ("aus", "an")
     assert ps.REGISTRY["assistant.enabled"].env == ("ASSISTANT_ENABLED",)
-    assert ps.REGISTRY["assistant.provider"].choices == ("knovas", "anthropic")
+    assert ps.REGISTRY["assistant.provider"].choices == ("knovas", "anthropic", "knovas_llm")     # PMVP-26 added one
     assert ps.REGISTRY["assistant.model"].choices == ("claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5",
                                                       "claude-haiku-4-5")
     assert ps.REGISTRY["assistant.anthropic_api_key"].kind == "secret"

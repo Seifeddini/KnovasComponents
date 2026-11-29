@@ -64,6 +64,67 @@
                         <p class="settings-legal">&copy; 2026 Knovas</p>
                     </section>
 
+                    {# The Knovas Assistent's usage (PMVP-26, assistant_usage_routes.py): the person's own two months;
+                       for administrators the installation's sum (never a person's) and the way back from a
+                       pseudonym. Existing classes only; everything is escaped text. #}
+                    {% if assistant_usage %}
+                    <section class="settings-card" id="assistantUsage" aria-labelledby="assistantUsageTitle">
+                        <h2 id="assistantUsageTitle">Verbrauch des Knovas Assistenten</h2>
+                        <p class="settings-note">Ihre Anfragen an das Sprachmodell von Knovas und die Tokens dafür.
+                            Gezählt werden nur Zahlen, kein Text. Der Verbrauch bleibt stehen, wenn Sie ein Gespräch
+                            löschen.</p>
+                        {% if assistant_usage.unavailable %}
+                        <p class="settings-note" role="status">{{ assistant_usage.unavailable }}</p>
+                        {% else %}
+                        <dl class="settings-list">
+                            {% for month in assistant_usage.months %}
+                            <dt>{{ month.label }}</dt><dd>{{ month.text }}</dd>
+                            {% endfor %}
+                        </dl>
+                        {% endif %}
+                    </section>
+                    {% endif %}
+
+                    {% if settings_admin and assistant_usage_admin %}
+                    <section class="settings-card" id="assistantUsageAdmin" aria-labelledby="assistantUsageAdminTitle">
+                        <h2 id="assistantUsageAdminTitle">Knovas LLM: Verbrauch und Pseudonyme</h2>
+                        <p class="settings-note">Die Summe aller Personen dieser Installation. Der Verbrauch
+                            einzelner Personen wird hier nicht gezeigt.</p>
+                        {% if assistant_usage_admin.unavailable %}
+                        <p class="settings-note" role="status">{{ assistant_usage_admin.unavailable }}</p>
+                        {% else %}
+                        <dl class="settings-list">
+                            {% for month in assistant_usage_admin.months %}
+                            <dt>{{ month.label }}</dt><dd>{{ month.text }}</dd>
+                            {% endfor %}
+                        </dl>
+                        {% endif %}
+                        <form method="post" action="{{ url_for('assistant_usage.resolve_pseudonym') }}"
+                              autocomplete="off" id="pseudonymForm">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                            <label class="platform-setting-label" for="pseudonymInput">Pseudonym auflösen</label>
+                            <p class="settings-note">Das Sprachmodell von Knovas bekommt statt der Person nur ein
+                                Pseudonym. Hier ordnen Sie ein Pseudonym wieder einer Person zu. Jeder Aufruf wird im
+                                Audit-Log festgehalten, mit Ihrem Namen, dem Pseudonym und dem Ergebnis.</p>
+                            <div class="platform-setting-field">
+                                <input type="text" id="pseudonymInput" name="pseudonym" maxlength="200"
+                                       spellcheck="false" required>
+                                <button type="submit" class="btn btn-outline">Auflösen</button>
+                            </div>
+                        </form>
+                        {% if pseudonym_result %}
+                        <p id="pseudonymResult" role="status" data-result="{{ pseudonym_result.kind }}"
+                           class="{{ 'platform-settings-ok' if pseudonym_result.kind == 'found' else 'platform-settings-error' if pseudonym_result.kind != 'not_found' else 'settings-note' }}">{{ pseudonym_result.text }}</p>
+                        {% endif %}
+                    </section>
+                    {% elif pseudonym_result %}
+                    {# Someone who is not an administrator posted the form: the refusal, and nothing else. #}
+                    <section class="settings-card" id="assistantUsageAdmin">
+                        <p id="pseudonymResult" role="alert" data-result="{{ pseudonym_result.kind }}"
+                           class="platform-settings-error">{{ pseudonym_result.text }}</p>
+                    </section>
+                    {% endif %}
+
                     {% if settings_admin %}
                     <section class="settings-card settings-card-wide" id="platformSettings"
                              data-csrf="{{ csrf_token }}" aria-labelledby="platformSettingsTitle">

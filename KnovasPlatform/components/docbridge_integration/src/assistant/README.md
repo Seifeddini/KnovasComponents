@@ -112,7 +112,7 @@ each time it is called, so build the service per request and a change applies wi
 | Entry | Values | Default | Pinned by |
 |---|---|---|---|
 | `assistant.enabled` | `an`, `aus` (the environment also takes `true`, `on`, `yes`, `ja`, `1`; anything else is off) | `aus` | `ASSISTANT_ENABLED` |
-| `assistant.provider` | `knovas` (the Core's `/secured/llm/generate`, `make_generate`, unchanged), `anthropic` (Claude) | `knovas` | `ASSISTANT_PROVIDER` |
+| `assistant.provider` | `knovas` (the Core's `/secured/llm/generate`, `make_generate`, unchanged), `anthropic` (Claude), `knovas_llm` (the language model Knovas hosts, called by the Platform itself; PMVP-26, section below) | `knovas` | `ASSISTANT_PROVIDER` |
 | `assistant.model` | `claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-5-5`, `claude-haiku-4-5` (with `anthropic`; the last of the previous generation, below) | `claude-opus-5-5` | `ASSISTANT_MODEL` |
 | `assistant.anthropic_api_key` | the key, sealed by the registry's `SecretBox`, never shown | none | nothing (the page only) |
 
@@ -168,6 +168,107 @@ like every entry there) shows the four entries and, next to the key, "Verbindung
 `TEST_QUESTION`; never a customer's text), with the key typed into the field or else the saved one, and answers
 "funktioniert" or the plain failure ("Schlüssel abgelehnt", "ausgelastet", "keine Verbindung", ...). It logs the
 outcome class only. With `anthropic` chosen and no readable key, the page says so next to the key.
+
+## The language model Knovas hosts: the provider `knovas_llm` (PMVP-26)
+
+A third provider beside `knovas` and `anthropic` (work order `docs/platform-mvp/work-orders/PMVP-26.md`,
+`BET-2026-11-platform-mvp`): the language model Knovas hosts, called by the Platform itself, not through the Core's
+`/secured/llm/generate`. With it come a pseudonym per person, the usage count and the way back from a pseudonym.
+**The other side is planned, not built**: every test runs against a fake server (`tests/fake_knovas_llm.py`, HTTPS on
+127.0.0.1 that requires a client certificate). `knovas` and `anthropic` behave as before.
+
+| Entry | Values | Default | Pinned by |
+|---|---|---|---|
+| `assistant.provider` | `knovas_llm` chooses it | `knovas` | `ASSISTANT_PROVIDER` |
+| `assistant.knovas_llm_api_key` | the tenant's key for the language model (not the MCP gateway's key), sealed by the registry's `SecretBox`, never shown | none | nothing (the page only: no environment variable, no file) |
+| `assistant.knovas_llm_model` | the model's name: letters, digits and `. _ : / -`, at most 100 characters | `knovas-llm-v1` | `ASSISTANT_KNOVAS_LLM_MODEL` |
+
+**The call** (`providers.make_knovas_llm_generate(client, api_key=, model=, pseudonym=, record_usage=, time_left=)`)
+is the same `generate(*, system_instruction, messages, max_tokens) -> str`, so the service and the check do not
+change. One request through `KnovasAPIClient.hosted_llm_request`:
+
+```
+POST {api.base_url}/llm/v1/chat/completions        (the secured API's own host and port)
+Authorization: Bearer <assistant.knovas_llm_api_key>
+{"model": "knovas-llm-v1",
+ "messages": [{"role": "system", "content": <system instruction>}, {"role": "user" | "assistant", "content": ...}, ...],
+ "max_tokens": <as the service asks>,
+ "user": <the asking person's pseudonym>,
+ "chat_template_kwargs": {"enable_thinking": false}}
+```
+
+- **The certificate is the client's.** The request goes through the app's `KnovasAPIClient` session, so it presents
+  the tenant's client certificate as a `/secured/*` call does, and its renewal is the client's
+  (`_ensure_certificate_freshness`). There is no second place for certificates. Without the secured API (no
+  certificate) nothing is sent. The client sends these two routes and no other (`knovas_client.HOSTED_LLM_PATHS`).
+- **Nothing about the person but the pseudonym.** Behind the route stands third-party software (LiteLLM). The
+  client attaches **no principal assertion, no declared actor and no signature header** on these paths, whoever is
+  signed in and whatever `asserting_for` names (the pages run every answer inside the assistant's claim, RB-6; this
+  call does not carry it), and it does not send its own `api.api_key`. No `stream`, no `cache_salt` (the other side
+  sets it and overwrites one that is sent), no `temperature` (the order's list of fields has none; the Core's own
+  path sends 0.2).
+- **The pseudonym** (`identity/pseudonyms.py`): `HMAC-SHA256(the installation's secret, the person's id)` as
+  lower-case hex. The same person always has the same one, two people different ones. `pseudonym()` is a callable
+  the pages give (`assistant_routes.install_assistant`: the signed-in person's); it returns None for nobody.
+  **Without a pseudonym of that form nothing is sent** (`CoreFailed`): never the person's id, e-mail address or
+  name in its place. The secret is 32 random bytes, made once per installation the first time a pseudonym is
+  needed, sealed by the `SecretBox` in the settings' table (`platform_settings`, key `assistant.pseudonym_secret`,
+  tenant `''`). It is not an entry of the registry, so the settings page neither shows nor changes it; it never
+  leaves the Platform and is never replaced (a secret that no longer opens is an error, not a reason for a new
+  one). It needs the installation's `PLATFORM_SETTINGS_KEY`, as the key does.
+- **Thinking off, and removed.** `chat_template_kwargs.enable_thinking` is false, and `providers.strip_thinking`
+  removes every `<think>...</think>` block from the answer (and one that was opened but not closed, to the end).
+  The Core does this for `knovas`; this path goes past the Core.
+- **The answer** is `choices[0].message.content`. Its `usage` (`prompt_tokens`, `completion_tokens`) is handed to
+  `record_usage` once per answer (below).
+- **Errors, as with `anthropic`:** 429 -> `CoreBusy` ("ausgelastet"); 401, 403, 400, every other status (a 503
+  too), no connection, a timeout and an answer of another shape -> `CoreFailed`. Each carries a reason code
+  (`knovas_llm_key_refused`, `knovas_llm_forbidden`, `knovas_llm_http_error`, `knovas_llm_busy`,
+  `knovas_llm_timeout`, `knovas_llm_no_connection`, `knovas_llm_malformed`, `knovas_llm_key_missing`,
+  `knovas_llm_no_pseudonym`, `knovas_llm_model_unknown`, `secured_api_required`) and the status, never the answer's
+  text, and is raised outside every handler. The codes of the other side for 400 and 403 are planned, not final:
+  nothing here depends on what they mean beyond "failed". **Never retried.**
+- **The deadline, as with `anthropic`** (PMVP-24): the request waits at most 120 seconds
+  (`KNOVAS_LLM_TIMEOUT_SECONDS`, the Core's own time for a generation) or the answer's time left if that is less,
+  by the wall clock (`KnovasAPIClient.within_time`, which runs it through `core.call_within`); it is not started
+  with less than 30 seconds left; through `make_service` a timeout reads "ausgelastet" (D1).
+- **One log line per call**: `knovas_llm model=... outcome=... reason=... status=... prompt_tokens=...
+  completion_tokens=... ms=...`. Never the key, the question, a passage, the answer or the pseudonym
+  (`tests/test_assistant_knovas_llm.py` fails if one appears, at DEBUG, for every kind of outcome). `urllib3`'s
+  loggers stay at INFO or above (the app's hold, FU-39/FU-43).
+- **The modes** «Brain-Werkzeuge» and «Wissensgraph» stay with `anthropic` only: the settings page refuses the pair,
+  and a deployment that pins it gets `failed` answers and nothing is sent.
+
+**"Verbindung testen"** (`providers.knovas_llm_connection_test`, the key's Test button on the settings page): one
+`GET /llm/v1/models` with the key typed or else the saved one, over the same certificate; no text, no pseudonym.
+The result in the page's words: "funktioniert", "kein Schlüssel gesetzt", "Schlüssel abgelehnt" (401; a 403 adds
+"(HTTP 403)"), "ausgelastet, bitte gleich noch einmal versuchen", "keine Verbindung", "dieses Modell wird nicht
+angeboten" (only when the answer is a list of models in the OpenAI shape that does not name the chosen one), "kein
+Zertifikat eingerichtet (gesicherte Knovas-API)", "Fehler des Knovas LLM (HTTP n)". The page says next to the key
+when `knovas_llm` is chosen without it, and next to the provider when the installation has no settings key.
+
+**Usage** (`identity/assistant_usage.py`, table `assistant_usage`, migration `0029_assistant_usage`): requests,
+tokens in and tokens out per person, day (the installation's zone), provider and model. Numbers only, no text. It
+does not hang on the chats: deleting a chat leaves it; removing the person removes it. Counted for `knovas_llm`
+only (the table takes other providers). A person sees their own usage of the running and the last month on
+`/settings`; an administrator sees the installation's sum there, never a single person's
+(`web_interface/assistant_usage_routes.py`). The two token columns are named `input_count` and `output_count`: a
+frozen acceptance test of RB-6/RB-7 refuses any new column with "token" in its name.
+
+**The way back** (`identity.pseudonyms.resolve`, the form "Pseudonym auflösen" on `/settings`, administrators only):
+a pseudonym in, the person out or "nicht gefunden". Every person's pseudonym is computed again and compared in
+constant time; no table keeps pseudonyms beside people. Every call writes one audit row
+(`assistant.pseudonym.resolve`: who, when, which pseudonym, the result), also for not found, refused, aborted and
+error; without the row no result is given.
+
+**Wiring**: `core.make_service(..., pseudonym=<callable>, usage=<callable>)`; both are used by `knovas_llm` only.
+
+**Three things are the planner's assumptions, kept easy to change:** who sees usage (the two read methods of
+`UsageStore` and `assistant_usage_routes.page_values`); the two paths and the meaning of 400 and 403
+(`knovas_client.HOSTED_LLM_PATHS`, `providers._knovas_llm_failure`); the plan item (PMVP-26).
+
+Tests: `tests/test_assistant_knovas_llm.py` (the wire, against the fake), `tests/test_settings_knovas_llm.py`,
+`tests/test_identity_pseudonyms.py`, `tests/test_identity_assistant_usage.py`, `tests/test_assistant_usage_pages.py`.
 
 ## «Brain-Werkzeuge»: Claude reads the Brain through the Knovas MCP gateway (PMVP-20 brain-mcp)
 
@@ -722,10 +823,12 @@ show two numbers in another order than they are read.
 | most statements | `service.MAX_STATEMENTS` | 8 | told to the model; sizes the answer budget |
 | most words of a quote | `service.MAX_QUOTE_WORDS` | 25 | told to the model |
 | the answer's token cap | `service.DEFAULT_MAX_TOKENS` | 1,536 | eight lines of 543 bytes (300-byte statement, 200-byte quote) are about 1,450 tokens at 3 bytes a token |
-| temperature | `core.DEFAULT_TEMPERATURE` | 0.2 | low, so the model copies; the Core's model only (`knovas`): Claude refuses a temperature |
+| temperature | `core.DEFAULT_TEMPERATURE` | 0.2 | low, so the model copies; the Core's model only (`knovas`): Claude refuses a temperature, and the hosted model's request (`knovas_llm`) has no such field |
 | Claude's least `max_tokens` | `providers.ANTHROPIC_MIN_MAX_TOKENS` | 8,000 | thinking counts against it |
 | Claude's effort | `providers.ANTHROPIC_EFFORT` | `medium` | |
 | Claude's timeout and retries | `providers.ANTHROPIC_TIMEOUT_SECONDS`, `ANTHROPIC_MAX_RETRIES` | 60 s, 0 | no retry, so no `retry-after` wait; the timeout is at most the answer's time left (PMVP-24) |
+| the hosted model's timeout and retries | `providers.KNOVAS_LLM_TIMEOUT_SECONDS`; never retried | 120 s | the Core's own time for a generation; at most the answer's time left (PMVP-24, PMVP-26) |
+| the hosted model's connection test | `providers.KNOVAS_LLM_TEST_TIMEOUT_SECONDS` | 15 s | one `GET /llm/v1/models` |
 | the answer's deadline | `core.ANSWER_DEADLINE_SECONDS` | 150 s | the search with its retries and the generation end within it, counted from the route's start; under nginx's and gunicorn's 180 s (FU-08, PMVP-24) |
 | least time to start the generation | `core.MIN_GENERATE_SECONDS` | 30 s | with less left the generation is not started and the answer is busy |
 | least time for a retry of the search | `knovas_client.MIN_ATTEMPT_SECONDS` | 5 s | inside `within_time`, a retry needs this much left after its wait |
