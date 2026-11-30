@@ -320,17 +320,123 @@ def test_a_v2_result_whose_changes_name_no_step_is_not_taken(world, v2):
     assert posted.status_code == 400
 
 
-def test_links_verdicts_agree_with_the_kits_reference(world, v2):
-    """The same deliveries through Link and through the kit's reference gate give the same code."""
+def _redeclare(world, client, connector, change) -> dict:
+    """The connector registers again with ``change`` applied to its declaration; the declaration it now has."""
+    declaration = connector.declaration()
+    change(declaration)
+    register(world, client, CONNECTOR, kind="records_connector", capabilities=[],
+             job_kinds=["preview", "act", "reread", "review_outcome", "unstage", "probe"], declaration=declaration)
+    return declaration
+
+
+def _only_native_review(declaration):
+    for action in declaration["actions"]:
+        if action["name"] == STEP["action"]:
+            action["staging"] = ["native_review"]
+
+
+def test_an_act_whose_staging_the_connector_did_not_declare_is_staging_unsupported_and_writes_nothing(world, v2):
+    """Step 7 (SS-1186): the connector serving the source declared the action, but not with this staging."""
+    client, link, brain, connector, src = v2
+    eventually(lambda: brain.signer.kid in link.v2.ring.keys)
+    _redeclare(world, client, connector, _only_native_review)
+    eventually(lambda: link.registry.get(CONNECTOR).declaration["actions"][0]["staging"] == ["native_review"])
+    job = world.secure.enqueue(_act(brain))
+    result = outcome(world, job["id"])
+    assert (result["status"], result["code"]) == ("refused", "staging_unsupported")
+    assert nothing_waiting(world, client) and src.writes == {}
+    assert [(e["permit_id"], e["outcome"], e["code"]) for e in link.v2.store.entries()] == [
+        (permit_id_unverified(job["permits"][0]), "refused", "staging_unsupported")]
+
+
+TRANSITION = {"action": "transition", "target": "items/matter-1", "params": {"state": "closed"},
+              "expected_version": "v-1"}
+
+#: Every refusal of "What Knovas Link checks" (steps 1 to 8), and a written permit's repeat.
+DIFFERENTIAL = ["permit_missing", "permit_bad_signature", "permit_wrong_site", "permit_mismatch",
+                "one_permit_for_two_steps", "permit_used", "repeat_to_another_serial", "permit_expired",
+                "unreachable", "write_disabled", "action_not_declared", "staging_unsupported", "grouping_unsupported",
+                "write_log_unavailable"]
+
+
+@pytest.mark.parametrize("case", DIFFERENTIAL)
+def test_links_verdicts_agree_with_the_kits_reference(world, v2, case, monkeypatch):
+    """The same deliveries through Link and through the kit's reference gate (``knovas_connector_kit.gate``) give the
+    same status and code, write the same and log the same (SS-1186). Link implements the checks itself on purpose (it
+    imports no Knovas package), so this test is what holds the two implementations together."""
+    import time
+
     client, link, brain, connector, src = v2
     eventually(lambda: brain.signer.kid in link.v2.ring.keys)
     tenant, serial = link.v2.identity()
-    reference = LinkGate(ExampleRecordsConnector(FakeRecordSource()), KitRing.from_document(brain.signer.keys_document()),
-                         tenant=tenant, serial=serial, clock=lambda: NOW)
-    for job in (_act(brain, signer=Signer()), _act(brain, site="1"), _act(brain, tenant=str(uuid.uuid4())),
-                _act(brain, iat=NOW - 7200), dict(_act(brain), permits=[])):
+    ref_src = FakeRecordSource()
+    ref_src.add("items/matter-1", {"owner": "person-1", "state": "open"})
+    ref_src.add("items/matter-2", {"owner": "person-2", "state": "open"})
+    ref_connector = ExampleRecordsConnector(ref_src)
+    gate = dict(writable=True, log_writable=True)
+
+    if case == "write_disabled":
+        for s in link.config["sources"]:
+            if s["key"] == SOURCE:
+                s["access"] = "read"
+        gate["writable"] = False
+    if case == "staging_unsupported":
+        declaration = _redeclare(world, client, connector, _only_native_review)
+        ref_connector.declaration = lambda: declaration
+        eventually(lambda: link.registry.get(CONNECTOR).declaration["actions"][0]["staging"] == ["native_review"])
+    if case == "write_log_unavailable":
+        from knovas_link.write_path import WriteLogUnavailable
+
+        def broken(*a, **k):
+            raise WriteLogUnavailable()
+        monkeypatch.setattr(link.v2.store, "log", broken)
+        gate["log_writable"] = False
+    reference = LinkGate(ref_connector, KitRing.from_document(brain.signer.keys_document()), tenant=tenant,
+                         serial=serial, clock=lambda: int(time.time()), **gate)
+
+    two = [dict(TRANSITION), dict(TRANSITION, target="items/matter-2")]
+    jobs = {
+        "permit_missing": lambda: [dict(_act(brain), permits=[])],
+        "permit_bad_signature": lambda: [_act(brain, signer=Signer())],
+        "permit_wrong_site": lambda: [_act(brain, site="1")],
+        "permit_mismatch": lambda: [_act(brain, tenant=str(uuid.uuid4()))],
+        "one_permit_for_two_steps": lambda: [brain.job("act", {"steps": [dict(STEP), dict(STEP)], "staging": "direct"},
+                                                       permits=[brain.permit(STEP)] * 2)],
+        "permit_expired": lambda: [_act(brain, iat=NOW - 7200)],
+        "unreachable": lambda: [dict(_act(brain), deadline=deadline_in(-60))],
+        "write_disabled": lambda: [_act(brain)],
+        "action_not_declared": lambda: [_act(brain, step=dict(STEP, action="archive"))],
+        "staging_unsupported": lambda: [_act(brain)],
+        "grouping_unsupported": lambda: [brain.job("act", {"steps": two, "staging": "direct"},
+                                                   permits=[brain.permit(s) for s in two])],
+        "write_log_unavailable": lambda: [_act(brain)],
+    }
+    if case in ("permit_used", "repeat_to_another_serial"):
+        first = _act(brain)
+        again = dict(first, id=str(uuid.uuid4()))
+        if case == "repeat_to_another_serial":
+            again["target_serial"] = "1"
+        deliveries = [first, again]
+    else:
+        deliveries = jobs[case]()
+
+    link_results, ref_results = [], []
+    for job in deliveries:
         world.secure.enqueue(job)
-        assert outcome(world, job["id"])["code"] == reference.deliver(job)["code"]
+        if job is deliveries[0] and case in ("permit_used", "repeat_to_another_serial"):
+            serve(world, client, connector)
+        link_results.append(outcome(world, job["id"]))
+        ref_results.append(reference.deliver(job))
+    assert [(r["status"], r["code"]) for r in link_results] == [(r["status"], r["code"]) for r in ref_results]
+    assert src.writes == ref_src.writes
+    assert [(e["outcome"], e["code"]) for e in link.v2.store.entries()] == [
+        (e["outcome"], e["code"]) for e in reference.log]
+    expected_last = {"permit_used": ("ok", "permit_used"), "repeat_to_another_serial": ("refused", "permit_mismatch"),
+                     "one_permit_for_two_steps": ("refused", "permit_mismatch"),
+                     "unreachable": ("unreachable", "unreachable"),
+                     "write_log_unavailable": ("failed", "write_log_unavailable")}.get(case, ("refused", case))
+    assert (link_results[-1]["status"], link_results[-1]["code"]) == expected_last
+    assert nothing_waiting(world, client)
 
 
 @pytest.mark.parametrize("signer, code", [("the Brain", "action_not_declared"), ("an unknown key", "permit_bad_signature")])

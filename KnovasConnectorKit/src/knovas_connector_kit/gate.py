@@ -2,7 +2,10 @@
 conformance suite and for tests. Knovas Link implements the same checks itself (it imports no other package of
 Knovas); this reference follows the Alloy model's ``LinkVerifyMechanism`` order
 (``network/write_back_permits.als``): permit missing, bad signature, wrong site, mismatch, used (the first result,
-``repeat: true``), expired; then the source's switch; then the write log, before the connector sees the job.
+``repeat: true``), expired (steps 1 to 6); then the deadline, the source's switch, the connector's declaration of each
+action with this staging and its grouping (step 7); then the reservation and the write log (step 8), before the
+connector sees the job. Steps 7 and 8 are here since 2026-11-30 (SS-1186), so a test can hold every refusal of Link's
+against this reference; before, the connector's own checks answered step 7 with the same codes.
 
 As Link does (verifier, Phase A, M2, L2): a permit is reserved before the connector runs and its first result is kept
 and never replaced; every delivery that carried a permit is a line of the write log, a refusal before the permit
@@ -12,26 +15,44 @@ is synchronous, so no second delivery arrives while the connector runs (Link mak
 from __future__ import annotations
 
 import hashlib
+import datetime as dt
 from typing import Callable, Optional
 
 from knovas_connector_kit import contracts
 from knovas_connector_kit.canonical import canonical, params_hash
-from knovas_connector_kit.connector import Connector
+from knovas_connector_kit.connector import Connector, grouping_allows
 from knovas_connector_kit.permits import KeyRing, PermitError, permit_id_unverified, verify
 
 
+class WriteLogUnavailable(Exception):
+    """The site's write log cannot be written (step 8): nothing goes on."""
+
+
+def _deadline(value) -> Optional[float]:
+    try:
+        t = dt.datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return (t if t.tzinfo else t.replace(tzinfo=dt.timezone.utc)).timestamp()
+
+
 class LinkGate:
-    """One site's Link in front of one connector: the used-permit store and the write log live here."""
+    """One site's Link in front of one connector: the used-permit store and the write log live here.
+
+    ``writable`` is the source's switch (``access: read_write``); ``log_writable`` False stands for a write log that
+    cannot be written (a full or read-only volume), which Link answers ``failed write_log_unavailable``."""
 
     def __init__(self, connector: Connector, ring: KeyRing, *, tenant: str, serial: str,
-                 clock: Callable[[], int], writable: bool = True):
+                 clock: Callable[[], int], writable: bool = True, log_writable: bool = True):
         self.connector, self.ring, self.tenant, self.serial = connector, ring, tenant, serial
-        self.clock, self.writable = clock, writable
+        self.clock, self.writable, self.log_writable = clock, writable, log_writable
         #: permit id -> (job content digest, first result or None while it is reserved, job id)
         self.used: dict[str, tuple] = {}
         self.log: list[dict] = []                           # {permit_id, job_id, outcome, code, at}
 
     def _record(self, job: dict, permit_ids: list, outcome: str, code: Optional[str]) -> None:
+        if not self.log_writable:
+            raise WriteLogUnavailable()
         for pid in permit_ids or [None]:
             self.log.append({"permit_id": pid, "job_id": job.get("id") if isinstance(job, dict) else None,
                              "outcome": outcome, "code": code, "at": self.clock()})
@@ -46,6 +67,31 @@ class LinkGate:
         return [permit_id_unverified(t) for t in tokens] if isinstance(tokens, list) else []
 
     def deliver(self, job: dict) -> dict:
+        try:
+            return self._deliver(job)
+        except WriteLogUnavailable:
+            return {"status": "failed", "code": "write_log_unavailable", "duration_ms": 0}
+
+    def _step7(self, job: dict) -> Optional[tuple]:
+        """Step 7: the deadline, the source's switch, the declaration of each action with this staging, grouping."""
+        deadline = _deadline(job["deadline"])
+        if deadline is None or deadline <= self.clock():
+            return "unreachable", "unreachable"
+        if not self.writable:
+            return "refused", "write_disabled"
+        steps, staging = job["args"]["steps"], job["args"]["staging"]
+        declared = {a["name"]: a for a in self.connector.declaration()["actions"]}
+        for step in steps:
+            action = declared.get(step["action"])
+            if action is None:
+                return "refused", "action_not_declared"
+            if staging not in action["staging"]:
+                return "refused", "staging_unsupported"
+        if not grouping_allows(steps, [declared[s["action"]]["grouping"] for s in steps]):
+            return "refused", "grouping_unsupported"
+        return None
+
+    def _deliver(self, job: dict) -> dict:
         if not contracts.valid("job.schema.json", job):
             if isinstance(job, dict) and job.get("kind") == "act":
                 return self._refuse(job, self._carried(job), "invalid_job", "failed")
@@ -74,7 +120,11 @@ class LinkGate:
                     or p["expected_version"] != step["expected_version"] or p["staging"] != job["args"]["staging"]
                     or len(tokens) != len(steps)):
                 return self._refuse(job, carried, "permit_mismatch")
-        content = hashlib.sha256(canonical({"source": job["source"], "args": job["args"]})).hexdigest()
+        if len(set(ids)) != len(ids):                       # one permit for two steps (as Link, SS-1186)
+            return self._refuse(job, carried, "permit_mismatch")
+        # What a repeat must equal, as Link's: the source, the target serial and the arguments (SS-1186).
+        content = hashlib.sha256(canonical({"source": job["source"], "target_serial": job.get("target_serial"),
+                                            "args": job["args"]})).hexdigest()
         if any(pid in self.used for pid in ids):
             entries = [self.used.get(pid) for pid in ids]
             same = all(entries) and len({e[2] for e in entries}) == 1 and all(e[0] == content for e in entries)
@@ -87,11 +137,12 @@ class LinkGate:
             # connector's marker answers the earlier write), and is refused permit_expired after it.
         if any(now >= p["exp"] for _s, p in payloads):
             return self._refuse(job, ids, "permit_expired")
-        if not self.writable:
-            return self._refuse(job, ids, "write_disabled")
-        for pid in ids:                                     # reserved before the connector runs
+        refused = self._step7(job)
+        if refused is not None:
+            return self._refuse(job, ids, refused[1], refused[0])
+        for pid in ids:                                     # step 8: reserved before the connector runs,
             self.used[pid] = (content, None, job["id"])
-        self._record(job, ids, "accepted", None)
+        self._record(job, ids, "accepted", None)            # then the write log's line (as Link: begin, log)
         result = self.connector.handle(job)
         for pid in ids:                                     # the first result, never replaced
             if self.used[pid][1] is None:
