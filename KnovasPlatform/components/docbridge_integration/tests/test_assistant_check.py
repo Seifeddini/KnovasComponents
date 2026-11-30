@@ -26,6 +26,7 @@ from assistant.check import (
     check_answer,
     check_numbers,
     claimed_numbers,
+    closest_quote,
     find_quote,
     locate_quote,
     offered_numbers,
@@ -77,7 +78,7 @@ def test_every_reason_is_counted_under_its_own_name():
         FRIST,
         "Allgemein gelten die gesetzlichen Fristen.",
         st("Das Gericht hat anders entschieden.", 9, "Das Gericht hat anders entschieden"),
-        st("Die K\u00fcndigungsfrist betr\u00e4gt drei Monate.", 1, "Frist betr\u00e4gt sechs Monate"),
+        st("Die K\u00fcndigungsfrist betr\u00e4gt drei Monate.", 1, "steht nirgends im Text"),
         st("Die K\u00fcndigungsfrist betr\u00e4gt 6 Monate.", 1, "K\u00fcndigungsfrist betr\u00e4gt drei Monate"),
         st("Die K\u00fcndigungsfrist betr\u00e4gt drei Monate " + "und so weiter " * 40 + ".", 1,
            "K\u00fcndigungsfrist betr\u00e4gt drei Monate"),
@@ -97,6 +98,45 @@ def test_a_statement_is_counted_under_the_first_check_it_fails():
         st("Seit 2023 gilt das" + long_tail, 1, "betr\u00e4gt drei Monate"),    # number, length
     )
     assert removed_by == _counts(**{UNKNOWN_SOURCE: 1, QUOTE_NOT_FOUND: 1, NUMBER_NOT_FOUND: 1})
+
+
+# --- a quote that is not word for word (the founder, 2026-11-30) -----------------------------------------
+
+
+def test_a_quote_like_its_passage_is_shown_with_the_passages_own_words():
+    shown, removed_by = _check(st("Die Kündigungsfrist beträgt drei Monate.", 1,
+                                  "Die Kuendigungsfrist betraegt drei Monate"))   # umlauts spelled out
+    assert shown == [("Die Kündigungsfrist beträgt drei Monate.", 1,
+                      "Die Kündigungsfrist beträgt drei Monate")]
+    assert removed_by == _counts()
+
+
+def test_word_for_word_removes_it_as_before():
+    line = st("Die Kündigungsfrist beträgt drei Monate.", 1, "Die Kuendigungsfrist betraegt drei Monate")
+    assert check_answer(line, PASSAGES, word_for_word=True) == ([], _counts(**{QUOTE_NOT_FOUND: 1}))
+
+
+def test_a_loose_quote_still_needs_its_numbers_in_the_passage():
+    shown, removed_by = _check(st("Die Kündigungsfrist beträgt sechs Monate.", 1,
+                                  "Die Kündigungsfrist beträgt sechs Monate"))
+    assert shown == [] and removed_by == _counts(**{NUMBER_NOT_FOUND: 1})
+
+
+def test_a_quote_from_another_passage_is_like_nothing_in_the_one_it_names():
+    shown, removed_by = _check(st("Die Miete ist im Voraus zu zahlen.", 1, "Miete beträgt CHF 1'500 pro Monat"))
+    assert shown == [] and removed_by == _counts(**{QUOTE_NOT_FOUND: 1})
+
+
+@pytest.mark.parametrize("quote, piece", [
+    ("Kündigungsfrist beträgt drei Monate", "Kündigungsfrist beträgt drei Monate"),
+    ("kuendigungsfrist betraegt 3 Monate zum Monatsende", "Kündigungsfrist beträgt drei Monate zum Monatsende."),
+    ("Frist beträgt drei Monate", "beträgt drei Monate"),
+    ("zum zum zum", ""),
+    ("", ""),
+    ("« »", ""),
+])
+def test_closest_quote_is_whole_words_of_the_passage_or_nothing(quote, piece):
+    assert closest_quote(quote, FRIST_TEXT) == piece
 
 
 def test_every_reason_is_a_key_even_when_nothing_was_removed():
@@ -1364,6 +1404,24 @@ def test_a_hostile_passage_of_150000_characters_and_50_statements_take_at_most_a
     shown, removed_by = check_answer(answer, {1: passage})
     assert time.monotonic() - started <= 1.0
     assert shown == [] and removed_by[NUMBER_NOT_FOUND] == 50
+
+
+@pytest.mark.parametrize("shape", sorted(_HOSTILE))
+def test_a_hostile_passage_and_50_quotes_that_are_not_word_for_word_take_at_most_a_second(shape):
+    import time
+
+    import assistant.check as module
+
+    passage = ("Die Frist beträgt drei Monate. " + _HOSTILE[shape])[:150_000]
+    quotes = ["Die Frist betraegt drei Monate a", "a a a b a a", "zwei hundert one hundred", "x00001monattag"]
+    # 50 different quotes; statements without a number, so the time is the quotes' (the numbers have their own test)
+    answer = "\n".join(st("Die Frist gilt.", 1, f"{quotes[n % len(quotes)]} q{n}") for n in range(50))
+    _clear_caches()
+    module._passage_words.cache_clear()
+    started = time.monotonic()
+    shown, removed_by = check_answer(answer, {1: passage})
+    assert time.monotonic() - started <= 1.0
+    assert len(shown) + removed_by[QUOTE_NOT_FOUND] == 50
 
 
 @pytest.mark.parametrize("count", [2_000, 2_200, 3_000, 20_000])

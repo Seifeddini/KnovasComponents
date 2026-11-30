@@ -34,7 +34,8 @@ def st(statement, source, quote="Kuendigungsfrist betraegt drei Monate"):
 
 
 GOOD = st("Die Kuendigungsfrist betraegt drei Monate.", 1)
-BAD_QUOTE = st("Die Frist laeuft bis Ende Juli.", 1, quote="Frist laeuft bis Ende Juli")
+# like nothing in passage 1: a quote only near it passes since the founder's change of 2026-11-30 (check.closest_quote)
+BAD_QUOTE = st("Die Frist laeuft bis Ende Juli.", 1, quote="Mieter haftet fuer alle Schaeden")
 BAD_NUMBER = st("Die Kuendigungsfrist betraegt vier Monate.", 1)
 BAD_SOURCE = st("Der Vertrag ist befristet.", 9, quote="Vertrag ist befristet")
 NO_QUOTE = json.dumps({"statement": "Der Mieter zahlt die Nebenkosten.", "source": 2})
@@ -133,8 +134,9 @@ def test_the_log_line_names_no_removed_statement(caplog):
 def test_brain_mcp_keeps_them_and_names_a_source_only_when_the_reply_lists_it():
     from test_assistant_brain_tools import PTR_LEASE, PTR_NOTE, S_FRIST, FakeAnthropic, _service, lines, tool_turn
 
-    wrong_lease = {"statement": "Die Frist endet im Juli.", "source": PTR_LEASE, "quote": "Die Frist endet im Juli"}
-    wrong_note = {"statement": "Die Besprechung war kurz.", "source": PTR_NOTE, "quote": "Die Besprechung war kurz"}
+    # quotes like nothing in the document they name (check.closest_quote, the founder, 2026-11-30)
+    wrong_lease = {"statement": "Die Frist endet im Juli.", "source": PTR_LEASE, "quote": "Der Vermieter wohnt im Ausland"}
+    wrong_note = {"statement": "Die Besprechung war kurz.", "source": PTR_NOTE, "quote": "Telefonat mit dem Hauswart"}
     reply = _service(FakeAnthropic(tool_turn(lines(S_FRIST, wrong_lease, wrong_note)))).answer("Welche Frist?")
     assert reply.status == "answered" and len(reply.sentences) == 1 and reply.removed == 2
     assert [p.pointer for p in reply.passages] == [PTR_LEASE]

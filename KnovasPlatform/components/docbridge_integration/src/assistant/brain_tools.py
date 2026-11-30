@@ -491,7 +491,8 @@ def resolve_sources(text: str, passages: Sequence[Passage]) -> str:
     that document, for ``check.check_answer``.
 
     The passage is the first of the document's, shortest first, on which ``check.check_answer`` alone shows the
-    statement; else the document's first passage (the check then removes it). A title no tool returned, a number
+    statement with its quote word for word; else the first on which it shows it at all (quote not word for word);
+    else the document's first passage (the check then removes it). A title no tool returned, a number
     and anything else become 0, which no passage has. Lines are read as the check reads them
     (``check.read_answer``) and written back one JSON value per line; a line that is not JSON stays one.
     """
@@ -515,11 +516,13 @@ def _source_number(value: Dict[str, Any], documents: Dict[str, List[Passage]]) -
     if pointer is None:
         return 0
     candidates = documents[pointer]
-    for passage in sorted(candidates, key=lambda p: (len(p.text), p.number)):
-        line = json.dumps({**value, "source": passage.number}, ensure_ascii=False)
-        shown, _removed = check.check_answer(line, {passage.number: passage.text})
-        if shown:
-            return passage.number
+    ordered = sorted(candidates, key=lambda p: (len(p.text), p.number))
+    for word_for_word in (True, False):  # a passage that holds the quote word for word first (2026-11-30)
+        for passage in ordered:
+            line = json.dumps({**value, "source": passage.number}, ensure_ascii=False)
+            shown, _removed = check.check_answer(line, {passage.number: passage.text}, word_for_word=word_for_word)
+            if shown:
+                return passage.number
     return candidates[0].number
 
 

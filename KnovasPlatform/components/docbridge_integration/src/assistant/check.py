@@ -15,6 +15,15 @@ and counted under the first check it failed:
 4. ``check_numbers``  every number stands in that passage   ``number_not_found``
 5. ``check_length``   at most ``MAX_STATEMENT_CHARS``       ``too_long``
 
+Check 3 is word for word only when asked (``word_for_word=True``). By
+default a quote that does not stand word for word in its passage passes when
+a piece of that passage is like it (``closest_quote``, at least
+``LOOSE_QUOTE_LIKENESS``): the statement is shown with its source and that
+piece as its quote (the founder, 2026-11-30: such statements were shown as
+without a source). A quote like nothing in the passage it names is still
+``quote_not_found``. Checks 4 and 5 apply as before: the numbers are read in
+the whole passage, not in the quote.
+
 One function per check, called in ``check_answer``; a further check (a judge
 model, follow-up FU-27) is one more function and one more line there.
 
@@ -40,7 +49,8 @@ from bisect import bisect_left
 from dataclasses import dataclass, replace
 from difflib import SequenceMatcher
 from functools import lru_cache
-from typing import Any, Container, Dict, FrozenSet, List, Mapping, Optional, Set, Tuple
+from itertools import islice
+from typing import Any, Container, Dict, FrozenSet, Iterator, List, Mapping, Optional, Set, Tuple
 
 #: What the person reads when nothing supported is left. Kept here because
 #: the check must recognise it; ``assistant.service`` hands it on.
@@ -118,6 +128,14 @@ _NO_ANSWER_WHOLE = frozenset({"nichtsgefunden", "keineangaben", "keineinformatio
 MIN_QUOTE_WORDS = 3
 #: The most characters of a statement, as shown.
 MAX_STATEMENT_CHARS = 500
+#: How alike (``difflib`` ratio, compared as quotes are) the closest piece of a passage must be to a quote that
+#: does not stand there word for word, for the statement to be shown with that piece; below it the quote is not found.
+LOOSE_QUOTE_LIKENESS = 0.6
+#: Words more or fewer than the quote's that the closest piece may hold.
+_LOOSE_QUOTE_SPREAD = 2
+#: The most runs of a passage ``closest_quote`` compares with one quote (a hostile passage of 150,000 characters
+#: and 50 statements stays within a second).
+_LOOSE_QUOTE_WINDOWS = 300
 
 # ---------------------------------------------------------------------------
 # Why a statement was removed
@@ -140,7 +158,8 @@ class Statement:
 
     ``text`` is the statement as the page shows it. ``quote`` is the model's
     wording until ``check_quote`` has found it; from then on it is the
-    passage's own characters.
+    passage's own characters. Of a statement whose quote was not found word for
+    word, ``quote`` is the passage's piece most like it (``closest_quote``).
     """
 
     text: str
@@ -148,7 +167,8 @@ class Statement:
     quote: str
 
 
-def check_answer(text: str, passages: Mapping[int, str]) -> Tuple[List[Statement], Dict[str, int]]:
+def check_answer(text: str, passages: Mapping[int, str], *,
+                 word_for_word: bool = False) -> Tuple[List[Statement], Dict[str, int]]:
     """``(statements to show, removed counts per reason)`` for a generated answer.
 
     ``passages`` maps each retrieved passage's number to its text. Every
@@ -156,8 +176,13 @@ def check_answer(text: str, passages: Mapping[int, str]) -> Tuple[List[Statement
     object or as the plain sentence, is neither shown nor counted. A reply
     (``is_reply``) is no statement and is not counted here: its own rules
     are ``assistant.conversation``'s (PMVP-20 conversation).
+
+    ``word_for_word``: a statement whose quote does not stand word for word in
+    its passage is removed (``QUOTE_NOT_FOUND``). By default it is shown with
+    its source and the passage's closest piece when there is one at least
+    ``LOOSE_QUOTE_LIKENESS`` alike (the founder, 2026-11-30).
     """
-    shown, removed_by, _removed = check_answer_keeping(text, passages)
+    shown, removed_by, _removed = check_answer_keeping(text, passages, word_for_word=word_for_word)
     return shown, removed_by
 
 
@@ -179,7 +204,7 @@ class Removed:
     at: Optional[int] = None
 
 
-def check_answer_keeping(text: str, passages: Mapping[int, str]
+def check_answer_keeping(text: str, passages: Mapping[int, str], *, word_for_word: bool = False
                          ) -> Tuple[List[Statement], Dict[str, int], List[Removed]]:
     """``check_answer``, and the statements it removed (``Removed``, in the order of the answer). The shown
     statements and the counts are exactly ``check_answer``'s."""
@@ -203,6 +228,10 @@ def check_answer_keeping(text: str, passages: Mapping[int, str]
             removed.append(Removed(text=statement.text, reason=UNKNOWN_SOURCE, at=len(shown)))
             continue
         found = check_quote(statement, passages)
+        if found is None and not word_for_word:
+            closest = closest_quote(statement.quote, passages[statement.source])
+            if closest:
+                found = replace(statement, quote=closest)
         reason = None
         if found is None:
             reason = QUOTE_NOT_FOUND
@@ -218,10 +247,10 @@ def check_answer_keeping(text: str, passages: Mapping[int, str]
     return shown, removed_by, removed
 
 
-def removed_statements(text: str, passages: Mapping[int, str]) -> List[Removed]:
+def removed_statements(text: str, passages: Mapping[int, str], *, word_for_word: bool = False) -> List[Removed]:
     """The statements ``check_answer`` removes from ``text``, as ``Removed``: a second reading, after
     ``check_answer`` itself has decided what is shown and counted (so that stays the one unchanged check)."""
-    return check_answer_keeping(text, passages)[2]
+    return check_answer_keeping(text, passages, word_for_word=word_for_word)[2]
 
 
 def _removed_form(value: Any, passages: Container[int]) -> Optional[Removed]:
@@ -535,6 +564,79 @@ def find_quote(quote: str, passage: str) -> Optional[str]:
     """The piece of ``passage`` that ``quote`` copies, or None (see ``locate_quote``)."""
     span = locate_quote(quote, passage)
     return None if span is None else passage[span[0]:span[1]]
+
+
+_FOLDED_WORD = re.compile("[^ ]+")
+
+
+def closest_quote(quote: str, passage: str) -> str:
+    """The run of whole words of ``passage`` most like ``quote``, in the passage's own characters; "" when none is
+    at least ``LOOSE_QUOTE_LIKENESS`` alike. For a statement whose quote does not stand in its passage word for
+    word: what stands under it is then still the document's text, never the model's wording.
+
+    Compared as ``locate_quote`` compares (``_fold``: case, white space, the kind of mark or dash, accents). The run
+    holds as many words as the quote, ``_LOOSE_QUOTE_SPREAD`` more or fewer, and one word of the quote
+    (``_anchor_key``: umlauts as "ae", "oe", "ue" too); the quote's words rarest in the passage are tried first, at
+    most ``_LOOSE_QUOTE_WINDOWS`` runs, so a hostile passage costs no more than a short one. Of equally alike runs the
+    first in the passage counts.
+    """
+    wanted = _fold(quote)[0].strip("\"' ")
+    if not wanted:
+        return ""
+    text, origin, _words = _folded_passage(passage)
+    spans, at = _passage_words(passage)
+    keys = {_anchor_key(word) for word in wanted.split(" ")}
+    anchors = sorted((at[key] for key in keys if key in at), key=len)
+    size = wanted.count(" ") + 1
+    counts = range(max(1, size - _LOOSE_QUOTE_SPREAD), size + _LOOSE_QUOTE_SPREAD + 1)
+    matcher = SequenceMatcher(None, autojunk=False)
+    matcher.set_seq2(wanted)
+    best, best_span = LOOSE_QUOTE_LIKENESS, None
+    for first, last in islice(_anchored_runs(len(spans), anchors, counts), _LOOSE_QUOTE_WINDOWS):
+        span = (spans[first][0], spans[last][1])
+        matcher.set_seq1(text[span[0]:span[1]])
+        if matcher.real_quick_ratio() < best or matcher.quick_ratio() < best:
+            continue
+        likeness = matcher.ratio()
+        if likeness > best or (likeness == best and (best_span is None or span[0] < best_span[0])):
+            best, best_span = likeness, span
+    if best_span is None:
+        return ""
+    return passage[origin[best_span[0]]:origin[best_span[1] - 1] + 1].strip()
+
+
+def _anchor_key(folded_word: str) -> str:
+    """A folded word as ``closest_quote`` finds it in a passage: without the marks around it, without accents, and
+    with "ae", "oe", "ue" as "a", "o", "u" (a quote that spells out the umlauts still finds its words)."""
+    plain = "".join(char for char in folded_word.strip(_OPENING + _CLOSING) if not _is_mark(char))
+    return plain.replace("ae", "a").replace("oe", "o").replace("ue", "u")
+
+
+@lru_cache(maxsize=64)
+def _passage_words(passage: str) -> Tuple[Tuple[Tuple[int, int], ...], Dict[str, Tuple[int, ...]]]:
+    """A passage's folded words (``_folded_passage``): their spans, and for each ``_anchor_key`` the places it
+    stands at. Kept, as an answer looks for several quotes in one passage; not changed afterwards."""
+    text, _origin, _words = _folded_passage(passage)
+    spans = tuple((match.start(), match.end()) for match in _FOLDED_WORD.finditer(text))
+    at: Dict[str, List[int]] = {}
+    for index, (start, end) in enumerate(spans):
+        key = _anchor_key(text[start:end])
+        if key:
+            at.setdefault(key, []).append(index)
+    return spans, {key: tuple(places) for key, places in at.items()}
+
+
+def _anchored_runs(words: int, anchors: List[Tuple[int, ...]], counts: range) -> Iterator[Tuple[int, int]]:
+    """``(first, last)`` word of each run of ``counts`` words that holds an anchor, each once, anchors in order."""
+    seen: Set[Tuple[int, int]] = set()
+    for places in anchors:
+        for place in places:
+            for first in range(max(0, place - counts[-1] + 1), place + 1):
+                for count in counts:
+                    last = first + count - 1
+                    if place <= last < words and (first, last) not in seen:
+                        seen.add((first, last))
+                        yield first, last
 
 
 def locate_quote(quote: str, passage: str) -> Optional[Tuple[int, int]]:

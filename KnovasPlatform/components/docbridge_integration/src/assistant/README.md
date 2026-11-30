@@ -469,9 +469,16 @@ or `{"no_answer": true}` when the passages do not answer the question.
 |---|---|---|---|
 | 1 | `check_form` | the line is a JSON object with a text `statement` (Latin letters), a whole number `source` (a digit string is read) and a text `quote`; further keys are ignored | `not_a_statement` |
 | 2 | `check_source` | `source` is the number of a passage the person's search returned | `unknown_source` |
-| 3 | `check_quote` | `quote` stands word for word and in one piece in that passage, three words or more | `quote_not_found` |
+| 3 | `check_quote` | `quote` stands word for word and in one piece in that passage, three words or more; **or** (default since 2026-11-30) a run of whole words of that passage is at least `LOOSE_QUOTE_LIKENESS` (0.6) like it (`closest_quote`) | `quote_not_found` |
 | 4 | `check_numbers` | **every number in the statement stands in its cited passage**, as whole tokens | `number_not_found` |
 | 5 | `check_length` | the statement, as shown, has at most 500 characters | `too_long` |
+
+**A quote that is not word for word** (the founder, 2026-11-30: such statements were shown under «Ohne Beleg» as
+without a source; "they should just show normally"). The statement is shown with its source, and the quote under it
+is the passage's own piece most like the model's quote, never the model's wording. A quote like nothing in the
+passage it names (a quote from another passage, an invented one) is still `quote_not_found`; checks 4 and 5 apply
+as before. `check_answer(..., word_for_word=True)` is the strict check of before; `brain_tools` uses it first to
+pick, of a document's passages, one that holds the quote word for word.
 
 A statement is counted under the first check it fails. A later check (a judge model, FU-27) is one more function
 and one more line in `check_answer`.

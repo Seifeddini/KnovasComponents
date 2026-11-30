@@ -335,7 +335,7 @@ def test_an_answer_from_the_tool_results_is_shown_with_the_passages_it_cites():
 def test_a_quote_outside_the_tool_results_is_removed():
     outside = [
         {**S_FRIST, "quote": "Mietvertrag ueber Bueroraeume mit sechs Monaten"},      # the summary: not a passage
-        {**S_FRIST, "quote": "Die Kuendigungsfrist betraegt sechs Monate"},           # invented
+        {**S_FRIST, "quote": "Die Parteien vereinbaren Stillschweigen ueber alles"},  # invented, like nothing there
         {**S_FRIST, "source": "kanzlei/Mandate/Andere/Vertrag.pdf"},                  # a title no tool returned
         {**S_FRIST, "source": 1},                                                     # a number names nothing
         {**S_FRIST, "source": PTR_NOTE},                                              # the wrong document
@@ -349,11 +349,24 @@ def test_a_quote_outside_the_tool_results_is_removed():
     assert [p.pointer for p in reply.passages] == [PTR_LEASE, PTR_NOTE]           # the closest: one per document
 
 
+def test_a_quote_like_a_passage_but_not_word_for_word_shows_the_passages_own_words():
+    # the founder, 2026-11-30: shown normally, with its source; the quote is the passage's piece, not the model's
+    near = {**S_FRIST, "quote": "Die Kuendigungsfrist betraegt sechs Monate"}
+    reply = _service(FakeAnthropic(tool_turn(lines(near)))).answer(QUESTION)
+    assert reply.status == "answered" and reply.removed == 0
+    assert [s.quote for s in reply.sentences] == ["Die Kuendigungsfrist betraegt drei Monate"]
+    assert reply.passages[0].pointer == PTR_LEASE
+
+
 def test_a_quote_is_never_put_together_from_two_passages():
     across = {**S_FRIST, "quote": "auf Ende Juni. Der Mietzins betraegt"}           # end of SNIP_1 + SNIP_2
     reply = _service(FakeAnthropic(tool_turn(lines(across, S_FRIST)))).answer(QUESTION)
-    assert [s.quote for s in reply.sentences] == ["Die Kuendigungsfrist betraegt drei Monate"]
-    assert reply.removed_by["quote_not_found"] == 1
+    # not word for word anywhere: what stands under it is a piece of one passage, never the two put together
+    assert reply.sentences[1].quote == "Die Kuendigungsfrist betraegt drei Monate"
+    assert "Mietzins" not in reply.sentences[0].quote
+    assert all(any(s.quote in p.text for p in reply.passages) for s in reply.sentences)
+    word_for_word = check.check_answer(lines({**across, "source": 1}), {1: SNIP_1, 2: SNIP_2}, word_for_word=True)
+    assert word_for_word[0] == [] and word_for_word[1]["quote_not_found"] == 1
 
 
 def test_a_number_must_stand_in_the_passage_its_quote_is_from():
@@ -373,9 +386,9 @@ def test_the_check_is_the_unchanged_one(monkeypatch):
     calls = []
     real = check.check_answer
 
-    def spy(answer, passages):
+    def spy(answer, passages, **options):
         calls.append(dict(passages))
-        return real(answer, passages)
+        return real(answer, passages, **options)
 
     monkeypatch.setattr(check, "check_answer", spy)
     _service().answer(QUESTION)
