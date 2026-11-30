@@ -363,11 +363,14 @@ def quote_view(text: str, quote: str) -> Dict[str, Any]:
     the cited line marked). A passage of rows ("label: value", as the knowledge graph's are) is ``{"rows": [{label,
     value, hit}]}``, at most ``QUOTE_VIEW_ROWS``, the rows the quote touches marked ``hit`` and always shown;
     running text is ``{"before", "hit", "after"}`` around the quote, cut to ``QUOTE_VIEW_CONTEXT`` characters a
-    side. Plain text only: the template escapes it."""
+    side. A quote the text does not hold as written gives ``{}``: the panel then shows the quote itself. Plain text
+    only: the template escapes it."""
     text = text or ""
     quote = quote or ""
     start = text.find(quote) if quote else -1
     end = start + len(quote) if start >= 0 else -1
+    if quote and start < 0:     # the quote is not in the text as written: the quote itself is shown, never lost
+        return {}
     lines = []
     position = 0
     for raw in text.split("\n"):

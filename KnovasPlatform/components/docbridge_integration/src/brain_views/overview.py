@@ -122,9 +122,10 @@ def overview(dossier: Any, related: Any) -> Dict[str, Any]:
     status: Optional[str] = None
     for fact in getattr(dossier, "facts", ()) or ():
         name = str(getattr(fact, "label", "") or "")
-        if not name or name in BOOKKEEPING or name in seen or _structured(getattr(fact, "value", "")):
+        twice = (name, str(getattr(fact, "value", "")))      # the same fact twice; a field of many values stays
+        if not name or name in BOOKKEEPING or twice in seen or _structured(getattr(fact, "value", "")):
             continue
-        seen.add(name)
+        seen.add(twice)
         value = readable_value(name, getattr(fact, "value", ""))
         if not value:
             continue

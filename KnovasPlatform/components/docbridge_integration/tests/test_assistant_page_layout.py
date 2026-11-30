@@ -27,7 +27,7 @@ PHONE = (390, 844)
 
 MEASURE = """<script>
 (function () {
-  document.querySelectorAll('.ask-statement [aria-controls]').forEach(function (chip) { chip.click(); });
+  document.querySelectorAll('.ask-source-line [aria-controls]').forEach(function (chip) { chip.click(); });
   var open = document.querySelectorAll('.ask-quote:not([hidden])').length;
   var wider = Array.prototype.filter.call(document.querySelectorAll('main *'), function (e) {
     return e.getBoundingClientRect().right > window.innerWidth + 0.5; }).length;
@@ -92,6 +92,6 @@ def test_long_words_do_not_make_the_page_scroll_sideways_at_390(chrome, workbenc
 
     scroll_width, window_width, open_quotes, wider = _measure(chrome, page, tmp_path)
     assert window_width == PHONE[0]
-    assert open_quotes == 3
+    assert open_quotes == 1         # the source panel shows the quote of the chip clicked last (redesign 2026-11-30)
     assert scroll_width <= window_width, f"the page is {scroll_width} px wide at {window_width}"
     assert wider == 0

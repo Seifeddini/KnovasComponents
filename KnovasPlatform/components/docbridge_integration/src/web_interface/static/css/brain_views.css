@@ -401,7 +401,7 @@
 .bv-block .bv-fact-line { grid-template-columns: minmax(7rem, 11rem) minmax(0, 1fr); }
 
 /* The Überblick takes the width of the answer page. */
-.bv-wide .k-page { max-width: 1240px; }
+.bv-wide .k-page { max-width: var(--k-container-lg); }
 
 /* What else is recorded with the thing (a deadline, a hearing): kind above, name below. */
 .bv-attached { list-style: none; margin: 0; padding: 0; }

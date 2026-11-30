@@ -249,9 +249,9 @@ def test_a_question_is_one_chat_of_two_messages_and_a_303_to_its_turn(alice_clie
     assert re.search(r'<h1 class="k-title">' + re.escape(html_lib.escape(QUESTION)), main)
     assert 'id="runde-1"' in main
     statement = re.search(r'<p class="ask-statement">(.*?)</p>', main, flags=re.S).group(1)
-    assert _flat(statement) == "Gek\u00fcndigt wird mit einem Vierteljahr Frist1."
+    assert _flat(statement) == "Gek\u00fcndigt wird mit einem Vierteljahr Frist."
     assert re.findall(r'aria-controls="([^"]+)"', main) == ["zitat-1-1"]
-    assert "\u00ab" + S1.quote + "\u00bb" in _flat(main)
+    assert S1.quote in _flat(main)              # in the source panel, marked in its passage
     assert "Quellen" in main
 
 

@@ -46,7 +46,6 @@
 }
 /* The reference and the full stop after it: one line (FU-35). Only these two: the words before them wrap, a long
    one anywhere (overflow-wrap above), so no statement is wider than the column. */
-.ask-tail { white-space: nowrap; }
 /* A title or a quote is a run of its own direction (dir="auto" in ask.html): a right-to-left mark inside it ends
    with it and cannot reorder the line around it. */
 .ask-main [dir="auto"] { unicode-bidi: isolate; }
@@ -379,14 +378,17 @@
    The investor pitch's screen: each statement a finding (a tick, or "!" for an exception to notice; its headline in
    bold, the statement under it, its source named under that); on the right a panel with the cited passage, the
    cited line marked, and the answer's graph, behind the tabs "Quelle" and "Wissensgraph". Narrow: one column. */
-.ask-wide .k-page { max-width: 1240px; }
+.ask-wide .k-page { max-width: var(--k-container-lg); }
+/* Two columns that wrap to one where both would be narrower than about two thirds of a reading column; the graph
+   gets the larger share of the room (2026-11-30). No media query: lengths here are tokens only. */
 .ask-split {
-    display: grid;
-    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);   /* the graph gets the room (2026-11-30) */
+    display: flex;
+    flex-wrap: wrap;
     gap: var(--k-space-lg);
-    align-items: start;
+    align-items: flex-start;
 }
-@media (max-width: 980px) { .ask-split { grid-template-columns: minmax(0, 1fr); } }
+.ask-split > .ask-split-main { flex: 9 1 calc(var(--k-container-sm) * 0.7); }
+.ask-split > .ask-panel { flex: 11 1 calc(var(--k-container-sm) * 0.7); }
 .ask-split-main { min-width: 0; display: flex; flex-direction: column; gap: var(--k-space-sm); }
 .ask-findings {
     list-style: none;
@@ -407,8 +409,8 @@
 .ask-turn:not([data-pane]) .ask-finding.is-selected, .ask-turn[data-pane="quelle"] .ask-finding.is-selected,
 .ask-turn[data-pane="graph"] .ask-finding.is-step-current { background: var(--k-color-accent-soft); }
 .ask-finding-icon {
-    flex: 0 0 32px;
-    height: 32px;
+    flex: 0 0 var(--k-space-xl);
+    height: var(--k-space-xl);
     border-radius: var(--k-radius-full);
     display: flex;
     align-items: center;
@@ -432,14 +434,21 @@
 .ask-source-line {
     margin: var(--k-space-3xs) 0 0;
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     gap: var(--k-space-2xs);
     min-width: 0;
     font-family: var(--k-font-mono);
     font-size: var(--k-text-xs);
     color: var(--k-color-text-muted);
 }
-.ask-source-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A long source name wraps anywhere and stops after two lines: a name kept on one line would make the whole page
+   as wide as the name on a phone (its whole name heads the source panel). */
+.ask-source-line .ask-source-name {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
 .ask-finding-unchecked { padding: var(--k-space-2xs) var(--k-space-xs); }
 
 .ask-panel {
@@ -497,7 +506,7 @@
 .ask-doc-rows { margin: 0; display: flex; flex-direction: column; gap: var(--k-space-3xs); }
 .ask-doc-row {
     display: grid;
-    grid-template-columns: minmax(96px, 34%) minmax(0, 1fr);
+    grid-template-columns: minmax(var(--k-space-4xl), 34%) minmax(0, 1fr);
     gap: var(--k-space-xs);
     padding: var(--k-space-3xs) var(--k-space-2xs);
     border-radius: var(--k-radius-xs);
