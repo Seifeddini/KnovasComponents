@@ -493,6 +493,61 @@ select.ask-model:focus-visible { outline: 2px solid var(--k-color-focus); outlin
     color: var(--k-color-text-muted);
 }
 
+/* The Knovas picker (ask.html's .ask-picker, shown by ask.js in place of the <select>): a pill with the chosen
+   model and a chevron; its list opens above it as a small panel of the Platform, the chosen model with a check. */
+.ask-picker { position: relative; min-width: 0; }
+.ask-picker[hidden] { display: none; }
+.ask-picker-button {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--k-space-xs);
+    max-width: 100%;
+    cursor: pointer;
+}
+.ask-picker-button > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ask-picker-button > svg { flex: none; color: var(--k-color-text-muted); transition: transform var(--k-duration-fast) ease; }
+.ask-picker-button[aria-expanded="true"] > svg { transform: rotate(180deg); }
+.ask-picker-button:hover,
+.ask-picker-button[aria-expanded="true"] { background: var(--k-color-surface-hover); }
+.ask-picker-button:focus-visible { outline: 2px solid var(--k-color-focus); outline-offset: 1px; }
+.ask-picker-list {
+    position: absolute;
+    bottom: calc(100% + var(--k-space-2xs));
+    left: 0;
+    z-index: 20;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 100%;
+    width: max-content;
+    max-width: min(calc(var(--k-space-5xl) * 2.5), 80vw);
+    margin: 0;
+    padding: var(--k-space-2xs);
+    list-style: none;
+    border: 1px solid var(--k-color-border);
+    border-radius: var(--k-radius-lg);
+    background: var(--k-color-surface);
+    box-shadow: var(--k-shadow-overlay);
+}
+.ask-picker-list[hidden] { display: none; }
+.ask-picker-list:focus { outline: none; }
+.ask-picker-option {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--k-space-md);
+    padding: var(--k-space-xs) var(--k-space-sm);
+    border-radius: var(--k-radius-md);
+    font-size: var(--k-text-sm);
+    color: var(--k-color-text);
+    cursor: pointer;
+}
+.ask-picker-option > svg { flex: none; color: var(--k-color-accent); visibility: hidden; }
+.ask-picker-option[aria-selected="true"] { font-weight: var(--k-weight-medium); }
+.ask-picker-option[aria-selected="true"] > svg { visibility: visible; }
+.ask-picker-option:hover,
+.ask-picker-option.is-active { background: var(--k-color-surface-hover); }
+
 /* --- the chat start page (GET /fragen, PMVP-27) ----------------------------- */
 /* The title and the box, centred horizontally (the parts' column) and vertically in the main area. */
 .ask-main.ask-start {

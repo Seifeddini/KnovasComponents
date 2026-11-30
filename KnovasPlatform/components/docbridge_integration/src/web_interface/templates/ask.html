@@ -60,6 +60,7 @@
 </head>
 <body>
 {% import "_parts.html" as parts %}
+{% from '_icons.html' import icon %}
 {% macro sources(items) %}
 <ol class="ask-sources">
     {% for p in items %}
@@ -159,6 +160,21 @@
     <div class="ask-box-row">
         {%- if picker %}
         {%- if picker.models|length > 1 %}
+        {#- The Knovas picker (founding engineer, 2026-11-30: "nicht browsernative, sondern in der App"): ask.js shows
+            it and hides the <select>, which stays the form's control and sends the model; without the script the
+            <select> is the picker. #}
+        <div class="ask-picker" data-ask-picker hidden>
+            <button type="button" class="ask-model ask-picker-button" aria-haspopup="listbox" aria-expanded="false"
+                    aria-controls="askModelList" aria-label="Modell"><span data-ask-picker-label>
+                {%- for m in picker.models if m.id == picker.chosen %}{{ m.label }}{% else %}{{ picker.models[0].label }}{% endfor -%}
+            </span>{{ icon('chevron-down', 14) }}</button>
+            <ul class="ask-picker-list" id="askModelList" role="listbox" aria-label="Modell" tabindex="-1" hidden>
+                {%- for m in picker.models %}
+                <li class="ask-picker-option" id="askModelOption{{ loop.index }}" role="option" data-value="{{ m.id }}"
+                    aria-selected="{{ 'true' if m.id == picker.chosen else 'false' }}"><span>{{ m.label }}</span>{{ icon('check', 14) }}</li>
+                {%- endfor %}
+            </ul>
+        </div>
         <label class="ask-sr" for="askModel">Modell</label>
         <select class="ask-model" id="askModel" name="model">
             {%- for m in picker.models %}

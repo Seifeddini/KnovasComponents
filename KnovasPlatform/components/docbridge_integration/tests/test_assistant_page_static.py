@@ -107,8 +107,9 @@ def test_long_words_wrap_anywhere(selector):
 def test_nothing_but_the_tail_is_kept_from_wrapping():
     css = _css_without_comments()
     held = [m.group(1).strip() for m in re.finditer(r"([^{}]+)\{[^}]*white-space:\s*nowrap", css)]
-    # .ask-sr is the screen readers' text, clipped to one pixel: it never takes room.
-    assert sorted(held) == [".ask-sr", ".ask-tail"]
+    # .ask-sr is the screen readers' text, clipped to one pixel: it never takes room. The model picker's button
+    # (PMVP-27) holds a model's name on one line and cuts it with an ellipsis.
+    assert sorted(held) == [".ask-picker-button > span", ".ask-sr", ".ask-tail"]
 
 
 def test_titles_and_quotes_are_isolated():

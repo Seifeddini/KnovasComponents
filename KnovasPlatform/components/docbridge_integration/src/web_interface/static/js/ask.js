@@ -3,7 +3,12 @@
 
    The box (ask.html, ask_box: form.ask-again): the field grows with its text up to a few lines (ask.css caps it);
    Enter sends the form, Shift+Enter breaks the line (while an input method composes, Enter is left to it). Without
-   this script the button sends. The model picker is a plain <select> and needs nothing here.
+   this script the button sends.
+
+   The model picker (ask.html, .ask-picker): this script shows the Knovas picker and hides the <select>, which stays
+   the form's control (it sends the model). The button opens the list above it; a click or Enter/Space on an option
+   chooses it, the arrows, Home and End move, Escape and a click elsewhere close it. Choosing sets the <select>'s
+   value and the button's text (textContent). Without this script the <select> is the picker.
 
    The ask page (ask.html): without this script every quote stands open under its statement. Here each closes,
    and its reference (a button with aria-controls) opens and closes its own quote, in place.
@@ -102,6 +107,89 @@
             if (typeof again.requestSubmit === 'function') again.requestSubmit(button || undefined);
             else if (button) button.click();
         });
+    });
+
+    // --- the model picker ---------------------------------------------------------------------------------
+    Array.prototype.forEach.call(document.querySelectorAll('[data-ask-picker]'), function (picker) {
+        var form = picker.closest('form');
+        var select = form && form.querySelector('select[name="model"]');
+        var button = picker.querySelector('.ask-picker-button');
+        var list = picker.querySelector('[role="listbox"]');
+        var label = picker.querySelector('[data-ask-picker-label]');
+        if (!select || !button || !list || !label) return;
+        var options = Array.prototype.slice.call(list.querySelectorAll('[role="option"]'));
+        var active = -1;
+
+        var chosenIndex = function () {
+            for (var i = 0; i < options.length; i++) {
+                if (options[i].getAttribute('data-value') === select.value) return i;
+            }
+            return 0;
+        };
+        var activate = function (index) {
+            active = Math.max(0, Math.min(options.length - 1, index));
+            options.forEach(function (option, i) { option.classList.toggle('is-active', i === active); });
+            list.setAttribute('aria-activedescendant', options[active].id);
+        };
+        var close = function (focusButton) {
+            list.hidden = true;
+            button.setAttribute('aria-expanded', 'false');
+            if (focusButton) button.focus();
+        };
+        var open = function () {
+            list.hidden = false;
+            button.setAttribute('aria-expanded', 'true');
+            activate(chosenIndex());
+            list.focus();
+        };
+        var show = function (index) {
+            var option = options[index];
+            if (!option) return;
+            select.value = option.getAttribute('data-value');
+            options.forEach(function (o) { o.setAttribute('aria-selected', o === option ? 'true' : 'false'); });
+            label.textContent = option.textContent.trim();
+        };
+        var choose = function (index) {
+            show(index);
+            close(true);
+        };
+
+        // the Knovas picker in place of the browser's
+        picker.hidden = false;
+        select.hidden = true;
+        var selectLabel = form.querySelector('label[for="' + select.id + '"]');
+        if (selectLabel) selectLabel.hidden = true;
+        show(chosenIndex());
+
+        button.addEventListener('click', function () {
+            if (list.hidden) open(); else close(true);
+        });
+        button.addEventListener('keydown', function (event) {
+            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                event.preventDefault();
+                open();
+            }
+        });
+        options.forEach(function (option, i) {
+            option.addEventListener('mousemove', function () { if (active !== i) activate(i); });
+            option.addEventListener('click', function () { choose(i); });
+        });
+        list.addEventListener('keydown', function (event) {
+            var key = event.key;
+            if (key === 'ArrowDown') activate(active + 1);
+            else if (key === 'ArrowUp') activate(active - 1);
+            else if (key === 'Home') activate(0);
+            else if (key === 'End') activate(options.length - 1);
+            else if (key === 'Enter' || key === ' ') choose(active);
+            else if (key === 'Escape') close(true);
+            else if (key === 'Tab') { close(false); return; }
+            else return;
+            event.preventDefault();
+        });
+        document.addEventListener('click', function (event) {
+            if (!list.hidden && !picker.contains(event.target)) close(false);
+        });
+        window.addEventListener('pageshow', function () { show(chosenIndex()); });
     });
 
     // --- the references on the ask page --------------------------------------------------------------------

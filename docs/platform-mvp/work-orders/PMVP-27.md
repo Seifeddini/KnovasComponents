@@ -535,3 +535,9 @@ Merged into `feat/pmvp-13-26`. The founding engineer, seeing it running:
   models, so the picker shows.
 - Then: «+ Neuer Chat» at the top of the sidebar, above the menu; a faint line (the border colour at 55 %) between
   the menu and the chats (same decision note; the frozen test's link test now asks for "above the menu").
+- Then (founding engineer: "den Modell-Chooser nicht browsernative machen, sondern in der App"): ask.html draws a
+  Knovas picker beside the `<select>` (a pill button with the chosen model and a chevron, a listbox that opens above
+  it, the chosen model with a check); `ask.js` shows it and hides the `<select>`, which stays the form's control and
+  sends the model, so the frozen test's reading of the form holds and the page works without the script. Keys:
+  arrows, Home, End, Enter/Space, Escape; a click elsewhere closes it. `test_assistant_page_static.py` allows the
+  button's label on one line (ellipsis).
