@@ -220,7 +220,7 @@ def check_answer_keeping(text: str, passages: Mapping[int, str], *, word_for_wor
     for value in read_answer(text):
         if isinstance(value, dict) and value.get("no_answer") is True:
             continue
-        if is_reply(value) or is_graph_spec(value):
+        if is_reply(value) or is_graph_spec(value) or is_summary(value):
             continue
         statement = check_form(value, passages)
         if statement is None:
@@ -282,6 +282,34 @@ def is_graph_spec(value: Any) -> bool:
     the founder, 2026-11-28): an object with the key ``graph`` and neither ``statement`` nor ``reply``. It is no
     statement: neither shown nor counted here; ``assistant.answer_graph.curate`` reads it."""
     return isinstance(value, dict) and "graph" in value and "statement" not in value and "reply" not in value
+
+
+#: The most characters of the answer's summary (``summary_of``).
+MAX_SUMMARY_CHARS = 700
+
+
+def is_summary(value: Any) -> bool:
+    """Whether a decoded line is the answer's summary (the founder, 2026-11-30: text to read above the findings): an
+    object with the key ``summary`` and neither ``statement`` nor ``reply``. It is no statement: neither shown as
+    one nor counted here; ``summary_of`` reads it."""
+    return isinstance(value, dict) and "summary" in value and "statement" not in value and "reply" not in value
+
+
+def summary_of(text: str, passages: Container[int] = ()) -> str:
+    """The answer's summary: the text of its first summary line (``is_summary``), its passage marks taken out, white
+    space single; "" when there is none, it is longer than ``MAX_SUMMARY_CHARS`` or holds a letter that is not
+    Latin. Shown above the statements as the assistant's own words; the statements below carry the sources."""
+    for value in read_answer(text or ""):
+        if not is_summary(value) or not isinstance(value.get("summary"), str):
+            continue
+        summary = " ".join(shown_text(value["summary"], passages).split())
+        if not summary or len(summary) > MAX_SUMMARY_CHARS or says_no_answer(summary):
+            return ""
+        if not all(char in _LETTERS_TOO or unicodedata.name(char, "").startswith("LATIN")
+                   for char in summary if char.isalpha()):
+            return ""
+        return summary
+    return ""
 
 
 def is_reply(value: Any) -> bool:

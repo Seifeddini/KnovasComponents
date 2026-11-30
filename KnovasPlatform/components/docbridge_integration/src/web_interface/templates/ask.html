@@ -99,6 +99,7 @@
 {% if t.reply %}{{ said(t.reply) }}{% endif %}
 <div class="ask-split">
 <div class="ask-split-main">
+{% if t.summary %}<div class="ask-summary"><p class="ask-eyebrow">Kurz gesagt · Zusammenfassung des Assistenten</p><p class="ask-summary-text" dir="auto">{{ t.summary }}</p></div>{% endif %}
 <div class="ask-answer">
     <ol class="ask-findings">
     {% for s in t.statements %}

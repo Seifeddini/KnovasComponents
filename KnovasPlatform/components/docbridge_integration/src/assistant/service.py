@@ -327,6 +327,9 @@ class Reply:
     #: answer: no chip, no grant, no graph, no history. Left out of equality and repr, so a reply compares and
     #: prints as before.
     unchecked: Tuple["Unchecked", ...] = field(default=(), compare=False, repr=False)
+    #: The assistant's summary above the statements (the founder, 2026-11-30: text to read, not only facts):
+    #: its own words, without a source of its own; the statements below carry the sources (check.summary_of).
+    summary: str = ""
 
 
 #: The most removed statements a reply keeps for <<Ohne Beleg>>, and the most characters of each.

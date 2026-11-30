@@ -139,3 +139,33 @@ def test_running_text_is_shown_around_the_quote():
     assert (view["before"], view["hit"], view["after"]) == (
         "Vorher steht etwas. Die ", "Kuendigungsfrist betraegt drei Monate", ". Nachher steht etwas.")
     assert quote_view(text, "")["hit"] == ""
+
+
+# --- the summary above the findings -------------------------------------------------------------------------------
+
+
+def test_the_summary_line_is_read_and_never_counted_as_a_statement():
+    from assistant.check import summary_of
+
+    answer = "\n".join([json.dumps({"summary": "Ja, einmal als Gegenpartei [1]."}),
+                        st("Die Frist betraegt drei Monate.", 1, "Kuendigungsfrist betraegt drei Monate")])
+    shown, removed = check_answer(answer, P)
+    assert len(shown) == 1 and not any(removed.values())
+    assert summary_of(answer, P) == "Ja, einmal als Gegenpartei."
+
+
+@pytest.mark.parametrize("value", ["x" * 701, "Срок три месяца", "Dazu finde ich nichts in Ihren Quellen."])
+def test_a_summary_too_long_not_latin_or_saying_nothing_is_left_out(value):
+    from assistant.check import summary_of
+
+    assert summary_of(json.dumps({"summary": value}), P) == ""
+
+
+def test_the_summary_is_stored_and_read_back():
+    reply = Reply(status="answered", sentences=[Sentence(text="A.", refs=(1,), quote="q")],
+                  passages=[Passage(number=1, pointer="doc-1", title="Dokument 1", page=None, text="Text")],
+                  summary="Kurz gesagt: einmal.")
+    text, references = stored_answer(reply)
+    assert json.loads(text)["summary"] == "Kurz gesagt: einmal."
+    back = stored_reply(type("Stored", (), {"text": text, "references": references})())
+    assert back.summary == "Kurz gesagt: einmal."

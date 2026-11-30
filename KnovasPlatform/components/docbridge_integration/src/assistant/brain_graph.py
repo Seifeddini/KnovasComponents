@@ -192,7 +192,10 @@ GRAPH_SYSTEM_INSTRUCTION = (
     "list_nodes with without_relation. Join along relations with via.\n"
     "7. A 'no' is a statement too: a count passage with 'Anzahl der Treffer: 0' for exactly the question proves it. "
     "Before you say no, try the reasonable ways the thing could be recorded (other types, a contains filter).\n"
-    "8. Use search_documents for the wording of documents, which the graph does not hold.\n"
+    "8. The company's documents are the best sources: people want to see the document that says it. Once the "
+    "graph has shown you the matter, party or person, call search_documents with their names or key and the "
+    "subject of the question, and cite a document's passage for every fact a document states. Cite a graph "
+    "passage only for a count, a list of things, or a fact no document you found states.\n"
     "9. At most " + str(MAX_TOOL_CALLS) + " tool calls. Write nothing before or between your tool calls. If a tool "
     "says the time is up, answer with what you have.\n"
     "\n"
@@ -217,6 +220,11 @@ GRAPH_SYSTEM_INSTRUCTION = (
     "text, so a quote may run from one line into the next (for example the line 'Anzahl der Treffer: 3' with the "
     "start of the next line). Change, correct or translate nothing, add nothing (not even a full stop), and never "
     "mark left-out words with dots.\n"
+    "\n"
+    "Start your answer with one line {\"summary\": \"...\"}: two to four plain sentences that answer the "
+    "question directly, the way a knowledgeable colleague would, using only what your statements below say "
+    "(no fact, name or number they do not hold). It is shown above the statements as your summary; it needs "
+    "no source and no quote.\n"
     "\n"
     "Or a reply, your own words to the person, shown without a source:\n"
     '{"reply": "...", "kind": "chat"}\n'
@@ -416,6 +424,10 @@ class BrainGraphService:
         reply = finished(sentences, removed_by, said, answered_passages=passages,
                          nearest_passages=closest(book.passages)[:CLOSEST_PASSAGES], make=GraphReply)
         reply = with_unchecked(reply, text, book.passages, word_for_word=self.word_for_word)
+        if reply.status == "answered":
+            summary = check.summary_of(text, book.numbered())
+            if summary:
+                reply = replace(reply, summary=summary)
         specs = answer_graph.graph_specs(text)
         if reply.status != "answered":
             stats.graph_spec_dropped = len(specs)

@@ -512,3 +512,21 @@
 .ask-doc-text mark { background: var(--k-color-accent-soft); color: var(--k-color-text-strong); border-radius: var(--k-radius-xs); padding: 0 2px; }
 .ask-doc-open { align-self: flex-start; }
 .ask-pane .ask-graph { margin: 0; }
+
+/* The assistant's summary above the findings (the founder, 2026-11-30): text to read; the findings carry the sources. */
+.ask-summary {
+    display: flex;
+    flex-direction: column;
+    gap: var(--k-space-2xs);
+    padding: var(--k-space-sm) var(--k-space-md);
+    background: var(--k-color-surface);
+    border: 1px solid var(--k-color-border);
+    border-radius: var(--k-radius-lg);
+}
+.ask-summary-text {
+    margin: 0;
+    font-size: var(--k-text-base);
+    line-height: var(--k-leading-relaxed);
+    color: var(--k-color-text-strong);
+    overflow-wrap: anywhere;
+}

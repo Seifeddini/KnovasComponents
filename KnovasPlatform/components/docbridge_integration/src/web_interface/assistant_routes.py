@@ -268,6 +268,8 @@ class ShownTurn:
     #: none has a place), ``unchecked`` those stored without a place (older answers), listed after the statements.
     unchecked: List[ShownUnchecked] = field(default_factory=list)
     inline: List[List[ShownUnchecked]] = field(default_factory=list)
+    #: The assistant's summary above the findings (the founder, 2026-11-30), plain text.
+    summary: str = ""
 
 
 def _open_href(passage: Passage, pdf_preview: bool) -> str:
@@ -448,7 +450,8 @@ def shown_reply(reply: Reply, pdf_preview: bool, *, turn: Optional[int] = None,
         graph = {**graph, "story": story}
         graph_json = json.dumps(graph, ensure_ascii=False, separators=(",", ":"))
     shown = {"statements": statements, "passages": passages, "removed": removed_line(reply.removed),
-             "reply": getattr(reply, "reply_text", "") or "", "graph": graph, "graph_json": graph_json}
+             "reply": getattr(reply, "reply_text", "") or "", "graph": graph, "graph_json": graph_json,
+             "summary": getattr(reply, "summary", "") or "" if reply.status == "answered" else ""}
     if unchecked:
         kept = clean_unchecked([_unchecked_item(u) for u in getattr(reply, "unchecked", ()) or ()])
         inline: List[List[ShownUnchecked]] = [[] for _ in range(len(statements) + 1)]
@@ -543,6 +546,9 @@ def stored_answer(reply: Reply, *, keep_unchecked: bool = False) -> Tuple[str, L
         graph = clean_graph(reply.graph)
         if graph is not None:
             stored["graph"] = graph
+    summary = _clean(getattr(reply, "summary", "") or "")
+    if reply.status == "answered" and summary:
+        stored["summary"] = summary
     if keep_unchecked:
         kept = clean_unchecked([_unchecked_item(u) for u in getattr(reply, "unchecked", ()) or ()])
         if kept:
@@ -595,10 +601,12 @@ def stored_reply(message: Any) -> Reply:
         graph = clean_graph(data["graph"])  # a graph not in the stored shape draws nothing; the answer stands
     # <<Ohne Beleg>>: an older answer has none; one not in the stored shape is left out, the answer stands.
     unchecked = clean_unchecked(data.get("unchecked"))
+    summary = data.get("summary", "")
+    summary = " ".join(summary.split()) if isinstance(summary, str) and status == "answered" else ""
     return Reply(status=status, sentences=sentences if status == "answered" else [], passages=passages,
                  removed=max(0, _int_value(data.get("removed", 0))), message=message_text,
                  reply_text=said, reply_kind=kind if said and kind in KINDS else "", graph=graph,
-                 unchecked=unchecked)
+                 unchecked=unchecked, summary=summary)
 
 
 def _read_stored(message: Any) -> Optional[Reply]:
