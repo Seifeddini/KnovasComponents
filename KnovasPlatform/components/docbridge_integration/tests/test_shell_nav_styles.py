@@ -22,7 +22,8 @@ SIDEBAR = WEB / "templates" / "_sidebar.html"
 NARROW = "(max-width: 900px)"
 # the classes of the navigation's parts, as the partial writes them
 PARTS = {"app-sidebar", "app-brand", "app-nav", "app-nav-back", "app-nav-group", "app-nav-item", "app-sidebar-foot",
-         "app-areas", "app-user", "app-avatar", "app-user-text", "app-user-name", "app-user-role"}
+         "app-areas", "app-user", "app-avatar", "app-user-text", "app-user-name", "app-user-role",
+         "app-theme", "app-theme-word"}                                  # «Darstellung», PMVP-13
 # a longhand a shorthand of shell.css sets as well
 SHORTHAND = {"flex-basis": "flex", "flex-grow": "flex", "flex-shrink": "flex", "border-right-color": "border-right",
              "background-color": "background", "overflow-x": "overflow", "overflow-y": "overflow"}

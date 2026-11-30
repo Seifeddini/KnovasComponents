@@ -6,6 +6,7 @@
    fails when a colour here differs from the Builder's, so a later change of colour is made in both. Controls are
    4px, surfaces 8px, tags a pill. */
 :root {
+  color-scheme: light;
   --k-color-page: #F5F7FB;
   --k-color-surface: #FFFFFF;
   --k-color-surface-raised: #FFFFFF;
@@ -46,6 +47,11 @@
   /* Buttons are pills (founding engineer, 2026-11-30: "der Button ist jetzt aber eckig"); fields keep 4px. */
   --k-radius-button: var(--k-radius-full);
 
+  /* White on a coloured fill (the sign-in panel's gradient, the graph's numbered dots): the same in both themes. */
+  --k-color-on-fill: #FFFFFF;
+  /* The blue logo on the menu's light column; white on the dark one. */
+  --k-logo-filter: none;
+
   --k-control-height: 32px;
   --k-control-height-lg: 40px;
 
@@ -58,4 +64,87 @@
 
   --k-font-sans: 'Inter Tight', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --k-tracking-tight: 0;
+}
+
+/* Dark (PMVP-13): the Builder's dark values (builder/tokens.css), when the system asks for dark and nothing else is
+   chosen, and when «Dunkel» is chosen. The two blocks are the same and stay the same; the theme test compares both
+   with the Builder's. «Hell» sets data-theme="light" and keeps the values above. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --k-color-page: #0F1420;
+      --k-color-surface: #171D2B;
+      --k-color-surface-raised: #171D2B;
+      --k-color-surface-sunken: #0B0F19;
+      --k-color-surface-hover: #1E2536;
+      --k-color-border: #2B3448;
+      --k-color-border-strong: #4A556E;
+      --k-color-text: #E5E9F1;
+      --k-color-text-strong: #E5E9F1;
+      --k-color-text-muted: #9AA5B9;
+      --k-color-text-disabled: #5F6A80;
+      --k-color-text-inverse: #0B1233;
+      --k-color-accent: #7E9CF6;
+      --k-color-accent-hover: #A3B9FA;
+      --k-color-accent-contrast: #0B1233;
+      --k-color-accent-soft: #1E2A4E;
+      --k-color-accent-soft-text: #BCCBFB;
+      --k-color-accent-ring: rgba(127, 166, 255, 0.45);
+      --k-color-focus: #7FA6FF;
+      --k-color-scrim: rgba(5, 8, 15, 0.56);
+      --k-success: #5FC596;
+      --k-success-bg: #12301F;
+      --k-warning: #E9B24E;
+      --k-warning-bg: #33270E;
+      --k-danger: #F28379;
+      --k-danger-bg: #3A1714;
+      --k-color-success-fg: #5FC596;
+      --k-color-warning-fg: #E9B24E;
+      --k-color-danger-fg: #F28379;
+      --k-shadow-xs: none;
+      --k-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.30);
+      --k-shadow-md: 0 1px 2px rgba(0, 0, 0, 0.30), 0 4px 16px rgba(0, 0, 0, 0.35);
+      --k-shadow-raised: 0 1px 2px rgba(0, 0, 0, 0.30), 0 4px 16px rgba(0, 0, 0, 0.35);
+      --k-shadow-overlay: 0 8px 32px rgba(0, 0, 0, 0.50);
+      --k-logo-filter: brightness(0) invert(1);
+  }
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --k-color-page: #0F1420;
+  --k-color-surface: #171D2B;
+  --k-color-surface-raised: #171D2B;
+  --k-color-surface-sunken: #0B0F19;
+  --k-color-surface-hover: #1E2536;
+  --k-color-border: #2B3448;
+  --k-color-border-strong: #4A556E;
+  --k-color-text: #E5E9F1;
+  --k-color-text-strong: #E5E9F1;
+  --k-color-text-muted: #9AA5B9;
+  --k-color-text-disabled: #5F6A80;
+  --k-color-text-inverse: #0B1233;
+  --k-color-accent: #7E9CF6;
+  --k-color-accent-hover: #A3B9FA;
+  --k-color-accent-contrast: #0B1233;
+  --k-color-accent-soft: #1E2A4E;
+  --k-color-accent-soft-text: #BCCBFB;
+  --k-color-accent-ring: rgba(127, 166, 255, 0.45);
+  --k-color-focus: #7FA6FF;
+  --k-color-scrim: rgba(5, 8, 15, 0.56);
+  --k-success: #5FC596;
+  --k-success-bg: #12301F;
+  --k-warning: #E9B24E;
+  --k-warning-bg: #33270E;
+  --k-danger: #F28379;
+  --k-danger-bg: #3A1714;
+  --k-color-success-fg: #5FC596;
+  --k-color-warning-fg: #E9B24E;
+  --k-color-danger-fg: #F28379;
+  --k-shadow-xs: none;
+  --k-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.30);
+  --k-shadow-md: 0 1px 2px rgba(0, 0, 0, 0.30), 0 4px 16px rgba(0, 0, 0, 0.35);
+  --k-shadow-raised: 0 1px 2px rgba(0, 0, 0, 0.30), 0 4px 16px rgba(0, 0, 0, 0.35);
+  --k-shadow-overlay: 0 8px 32px rgba(0, 0, 0, 0.50);
+  --k-logo-filter: brightness(0) invert(1);
 }

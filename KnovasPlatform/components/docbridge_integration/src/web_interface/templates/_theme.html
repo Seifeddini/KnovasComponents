@@ -1,0 +1,11 @@
+{# Light, dark or the system's (PMVP-13): the stored choice, set on the page before its styles so the first paint
+   has it. One choice for the Platform and the Builder (builder/_base.html reads the same key; the menu's
+   «Darstellung» and the Builder's switch write it). No choice stored: the system decides. #}
+<script>
+(function () {
+    try {
+        var t = localStorage.getItem('knovas.builder.theme');
+        if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t);
+    } catch (e) { /* storage blocked: follow the system */ }
+})();
+</script>

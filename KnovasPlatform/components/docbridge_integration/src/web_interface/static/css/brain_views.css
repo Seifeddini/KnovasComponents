@@ -17,7 +17,7 @@
 .bv-fact { padding: var(--k-space-xs) 0; }
 .bv-fact:first-child { padding-top: 0; }
 .bv-fact:last-child { padding-bottom: 0; }
-.bv-fact + .bv-fact { border-top: 1px solid var(--k-gray-100); }
+.bv-fact + .bv-fact { border-top: 1px solid var(--k-color-border); }
 /* The row inside sets no padding of its own here: the fact line spaces them. */
 .bv-fact .k-rowline { padding: 0; }
 
@@ -120,7 +120,7 @@
     gap: var(--k-space-xs) var(--k-space-md);
     margin-top: var(--k-space-md);
     padding-top: var(--k-space-sm);
-    border-top: 1px solid var(--k-gray-100);
+    border-top: 1px solid var(--k-color-border);
 }
 .bv-pages-links { display: flex; gap: var(--k-space-md); }
 .bv-empty { margin: 0; }
@@ -168,7 +168,7 @@
     top: 15px;
     width: 50%;
     height: 2px;
-    background: var(--k-gray-200);
+    background: var(--k-color-border);
 }
 .bv-step::before { left: 0; }
 .bv-step::after { right: 0; }
@@ -185,14 +185,14 @@
     height: 32px;
     margin: 0 auto var(--k-space-xs);
     box-sizing: border-box;
-    border: 2px solid var(--k-gray-300);
+    border: 2px solid var(--k-color-border-strong);
     border-radius: var(--k-radius-full);
     background: var(--k-color-surface);
     color: var(--k-color-text-muted);
     font-size: var(--k-text-xs);
     font-weight: var(--k-weight-semibold);
 }
-.bv-step--done .bv-step-mark { background: var(--k-success); border-color: var(--k-success); color: var(--k-white); }
+.bv-step--done .bv-step-mark { background: var(--k-success); border-color: var(--k-success); color: var(--k-color-surface); }
 .bv-step--now .bv-step-mark {
     background: var(--k-color-accent);
     border-color: var(--k-color-accent);
@@ -253,7 +253,7 @@
     width: 20px;
     height: 20px;
     box-sizing: border-box;
-    border: 2px dashed var(--k-gray-300);
+    border: 2px dashed var(--k-color-border-strong);
     border-radius: var(--k-radius-full);
     font-size: var(--k-text-2xs);
     font-weight: var(--k-weight-bold);

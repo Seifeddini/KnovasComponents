@@ -289,9 +289,10 @@ def test_every_admin_template_is_in_the_list_above():
     assert sorted(t.name for t in TEMPLATES.glob("admin_*.html")) == sorted(ADMIN_TEMPLATES)
 
 
-def test_the_partial_has_the_one_script_it_had_and_no_event_attribute():
+def test_the_partial_has_its_two_scripts_and_no_event_attribute():
     source = (TEMPLATES / "_sidebar.html").read_text(encoding="utf-8")
-    assert source.count("<script>") == 1 and "<script src" not in source
+    # the menu's and, since PMVP-13, the one of «Darstellung» (it reads the switch before it)
+    assert source.count("<script>") == 2 and "<script src" not in source
     assert not re.search(r"\son[a-z]+=", re.sub(r"<script>.*?</script>", "", source, flags=re.S))
     # the script reads the element before it: the <nav> of either area
     rendered = _sidebar(nav_area="admin", admin_pages=PAGES, admin_tab="people")

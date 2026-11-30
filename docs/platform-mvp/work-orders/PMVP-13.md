@@ -334,3 +334,27 @@ der Tenant angezeigt wird". Buttons are pills again on every page of stage a, th
 (`--k-radius-button` in `knovas-platform-tokens.css`; fields and cards keep 4px and 8px). The firm's name stands
 under the logo on the panel, white, no longer under «Anmelden». Checks: the frozen test, `test_web_login*.py`,
 `test_shell_*`, `test_assistant_page_static.py`, `test_assistant_chats_list.py`: 529 passed, 1 skipped.
+
+### Light, dark and system (2026-11-30)
+
+The founding engineer: "Bitte auch light und dark mode / system switcher aktivieren für die ganze Plattform". A
+second frozen test, `test_pmvp13_theme_acceptance.py` (frozen on his word), pins the Builder's dark values, contrast
+in dark, the stored choice before the first paint on every page with the base styles, the menu's «Darstellung» and
+no theme-fixed token in stage a's stylesheets. Built:
+
+- `knovas-platform-tokens.css`: two dark blocks with the Builder's dark values (the system's dark when nothing is
+  chosen; «Dunkel»), dark shadows, `color-scheme`, `--k-logo-filter` (the menu's logo white in dark) and
+  `--k-color-on-fill` (white on a coloured fill: the sign-in panel, the graph's numbered dots).
+- `templates/_theme.html`: the stored choice set before the styles, included in all 26 pages that load
+  `style.css`. The key is the Builder's (`knovas.builder.theme`), so one choice holds for Platform and Builder.
+- `_sidebar.html`: «Darstellung» (System, Hell, Dunkel) at the foot, as the Builder's segmented switch; in a narrow
+  window only the icons.
+- Sixteen uses of the brand's fixed grey and white in `parts.css`, `shell.css`, `ask.css`, `style.css` and
+  `brain_views.css` take colour tokens instead.
+
+Seen in dark (screenshots with the system set to dark): search, chats, settings, the menu, the sign-in page follow.
+**Not yet:** Verwaltung keeps light islands (`admin.css`'s own colours: the filter bar, fields); Cortex stays light
+(it sets `color-scheme: light` and its own colours); Experimente and the views not looked at. These are stages b, d
+and e. Checks: both frozen tests, `test_shell_*`, navigation, the assistant's pages, sign-in, `test_builder_shell.py`:
+747 passed, 2 skipped. Builder's own tests changed: `test_shell_nav_partial.py` (two scripts),
+`test_shell_nav_styles.py` (the switch's classes, the menu 248px). The demo tool now invents twelve chats per person.

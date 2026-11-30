@@ -739,10 +739,10 @@ mark.context-snippet-match,
     z-index: 1;
     margin: 24px 0 0;
     padding: 4px 12px;
-    border: 1px solid color-mix(in srgb, var(--k-white) 28%, transparent);
+    border: 1px solid color-mix(in srgb, var(--k-color-on-fill) 28%, transparent);
     border-radius: var(--k-radius-full);
-    background: color-mix(in srgb, var(--k-white) 14%, transparent);
-    color: var(--k-white);
+    background: color-mix(in srgb, var(--k-color-on-fill) 14%, transparent);
+    color: var(--k-color-on-fill);
     font-size: var(--k-text-sm);
     font-weight: var(--k-weight-medium);
     overflow-wrap: anywhere;

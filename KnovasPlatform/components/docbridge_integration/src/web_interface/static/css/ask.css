@@ -75,7 +75,7 @@
     margin: var(--k-space-xs) 0 var(--k-space-sm);
     font-size: var(--k-text-sm);
     line-height: var(--k-leading-normal);
-    color: var(--k-gray-700);
+    color: var(--k-color-text);
     overflow-wrap: anywhere;
 }
 
@@ -270,7 +270,7 @@
 .ask-graph-num {
     font-size: var(--k-text-2xs);
     font-weight: var(--k-weight-bold);
-    fill: var(--k-white);
+    fill: var(--k-color-on-fill);
     pointer-events: none;
 }
 .ask-graph-box { fill: var(--k-color-accent-soft); stroke: var(--k-color-accent); stroke-width: 1.5; }

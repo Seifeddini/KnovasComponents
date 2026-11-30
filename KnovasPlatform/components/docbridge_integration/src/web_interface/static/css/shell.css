@@ -35,7 +35,7 @@
     line-height: 0;
     border-radius: var(--k-radius-xs);
 }
-.app-shell .app-sidebar .app-brand img { width: 100px; height: auto; }
+.app-shell .app-sidebar .app-brand img { width: 100px; height: auto; filter: var(--k-logo-filter); }
 
 .app-shell .app-sidebar .app-nav { display: flex; flex-direction: column; gap: 2px; }
 
@@ -267,7 +267,7 @@
         gap: 4px;
         padding: 6px 9px;
         border-radius: var(--k-radius-md);
-        color: var(--k-gray-600);
+        color: var(--k-color-text-muted);
         font-size: 0.84rem;
         line-height: 1.5;
         cursor: pointer;
@@ -284,4 +284,43 @@
     }
     .app-shell .app-sidebar [data-chats] [data-chats-list] { display: none; flex: 1 1 100%; }
     .app-shell .app-sidebar [data-chats] [data-chats-fold]:checked ~ [data-chats-list] { display: flex; }
+}
+
+/* «Darstellung»: System, Hell, Dunkel, as the Builder's segmented switch (builder.css, .b-segmented; PMVP-13). In a
+   narrow window only the icons stand. */
+.app-shell .app-sidebar .app-theme {
+    display: flex;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--k-color-border);
+    border-radius: var(--k-radius-sm);
+    background: var(--k-color-surface-sunken);
+}
+.app-shell .app-sidebar .app-theme label { position: relative; flex: 1 1 0; min-width: 0; }
+.app-shell .app-sidebar .app-theme input { position: absolute; width: 1px; height: 1px; margin: 0; opacity: 0; }
+.app-shell .app-sidebar .app-theme input + span {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    height: calc(var(--k-control-height) - var(--k-space-2xs) - 2px);
+    padding: 0 6px;
+    border-radius: 3px;
+    color: var(--k-color-text-muted);
+    font-size: var(--k-text-xs);
+    font-weight: var(--k-weight-medium);
+    cursor: pointer;
+    white-space: nowrap;
+}
+.app-shell .app-sidebar .app-theme input + span:hover { color: var(--k-color-text); }
+.app-shell .app-sidebar .app-theme input:checked + span {
+    background: var(--k-color-surface);
+    color: var(--k-color-text);
+    box-shadow: var(--k-shadow-raised);
+}
+.app-shell .app-sidebar .app-theme input:focus-visible + span { outline: 2px solid var(--k-color-focus); outline-offset: 1px; }
+.app-shell .app-sidebar .app-theme svg { flex: none; }
+@media (max-width: 900px) {
+    .app-shell .app-sidebar .app-theme { flex: none; }
+    .app-shell .app-sidebar .app-theme-word { display: none; }
 }

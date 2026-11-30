@@ -110,7 +110,7 @@
     gap: var(--k-space-xs) var(--k-space-md);
     padding: var(--k-space-sm) 0;
 }
-.k-rowline + .k-rowline { border-top: 1px solid var(--k-gray-100); }
+.k-rowline + .k-rowline { border-top: 1px solid var(--k-color-border); }
 .k-rowline:first-child { padding-top: 0; }
 .k-rowline:last-child { padding-bottom: 0; }
 /* The end keeps its width; the content takes the rest and wraps. When the
@@ -140,7 +140,7 @@
     flex: none;
     padding: var(--k-space-2xs) var(--k-space-3xs) calc(var(--k-space-xs) + var(--k-space-3xs));
     font-weight: var(--k-weight-medium);
-    color: var(--k-gray-600);
+    color: var(--k-color-text-muted);
     text-decoration: none;
     white-space: nowrap;
 }
@@ -170,7 +170,7 @@
     width: 9px;
     height: 9px;
     border-radius: var(--k-radius-full);
-    background: var(--k-gray-400);
+    background: var(--k-color-border-strong);
 }
 .k-dot--ok { background: var(--k-success); }
 /* The bright yellow alone is faint on white; a darker edge keeps it visible. */
@@ -187,11 +187,11 @@
     max-width: 100%;
     padding: var(--k-space-3xs) var(--k-space-xs);
     border-radius: var(--k-radius-full);
-    background: var(--k-gray-100);
+    background: var(--k-color-surface-sunken);
     font-size: var(--k-text-xs);
     font-weight: var(--k-weight-semibold);
     line-height: var(--k-leading-snug);
-    color: var(--k-gray-600);
+    color: var(--k-color-text-muted);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;

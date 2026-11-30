@@ -99,6 +99,32 @@
     {% endif %}
 
     <div class="app-sidebar-foot">
+        {# Light, dark or the system's (PMVP-13), as the Builder's switch; _theme.html sets the stored choice on
+           every page before its styles. #}
+        <div class="app-theme" role="radiogroup" aria-label="Darstellung">
+            <label><input type="radio" name="app-theme" value="system" data-theme-choice checked><span>{{ icon('monitor', 14) }}<span class="app-theme-word">System</span></span></label>
+            <label><input type="radio" name="app-theme" value="light" data-theme-choice><span>{{ icon('sun', 14) }}<span class="app-theme-word">Hell</span></span></label>
+            <label><input type="radio" name="app-theme" value="dark" data-theme-choice><span>{{ icon('moon', 14) }}<span class="app-theme-word">Dunkel</span></span></label>
+        </div>
+        <script>
+        (function () {
+            var KEY = 'knovas.builder.theme', root = document.documentElement, current = 'system';
+            try { current = localStorage.getItem(KEY) || 'system'; } catch (e) { /* storage blocked */ }
+            var inputs = document.currentScript.previousElementSibling.querySelectorAll('[data-theme-choice]');
+            Array.prototype.forEach.call(inputs, function (input) {
+                input.checked = input.value === current;
+                input.addEventListener('change', function () {
+                    if (!input.checked) return;
+                    if (input.value === 'light' || input.value === 'dark') root.setAttribute('data-theme', input.value);
+                    else root.removeAttribute('data-theme');
+                    try {
+                        if (input.value === 'system') localStorage.removeItem(KEY);
+                        else localStorage.setItem(KEY, input.value);
+                    } catch (e) { /* storage blocked: the choice lasts until the page is left */ }
+                });
+            });
+        })();
+        </script>
         {% if shell_area == 'work' and ((console_url is defined and console_url) or (builder_nav is defined and builder_nav)) %}
         <div class="app-areas">
             {% if console_url is defined and console_url %}
