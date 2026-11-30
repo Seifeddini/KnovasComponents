@@ -12,7 +12,10 @@ request; marks only for exceptions.
 
 ## What a person can do with it
 
-- **Workspace:** the menu holds one entry, "Suche" (where a person also asks the assistant). At its foot the links
+- **Workspace:** the menu holds two entries, «Fragen» (the Knovas Assistent's chat start page) and «Suchen» (the
+  document search), in this order; with the assistant off, «Suchen» alone (PMVP-27, built 30 Nov, not verified; until
+  then the one entry "Suche", where a person also asked the assistant). Under the menu, while the assistant is on,
+  «+ Neue Frage» and the person's chats. At its foot the links
   "Verwaltung" and "Builder", each only for a person who may open a page there, and the person's own block, which leads
   to the settings.
 - **Verwaltung:** "← Arbeitsbereich", then the Admin pages this person may open, the current one marked. The old row of
@@ -23,6 +26,9 @@ request; marks only for exceptions.
 - **Narrow windows** (phones): the menu becomes a header with the entries in a row; it never makes the page scroll
   sideways.
 - **Administrators** have a styleguide page that shows every brand value and every page part in each state.
+- **No browser dialog** (PMVP-27): a question before a change (deleting a chat, a Cortex entry, a Builder component, a
+  source or a mapping) asks in a Knovas dialog, one shared page part with «Abbrechen» and the action's button, never
+  in the browser's own window.
 
 Who sees which link to another area:
 
@@ -52,6 +58,7 @@ Who sees which link to another area:
 | PMVP-10 | brand colours and type on every page; styleguide page | verified 21 Nov (with notes); integrated | Jannik or Siran (routine) |
 | PMVP-11 | one navigation, three areas; links by role | verified 21 Nov (with notes); integrated | Siran (sensitive) |
 | PMVP-12 | ten shared page parts (column, page head, section, card, row, tabs, status dot, tag, numbered reference, link) | verified 21 Nov (with notes); integrated | Jannik or Siran (routine) |
+| PMVP-27 | the Workspace menu «Fragen» then «Suchen» (the assistant off: «Suchen» alone); the shared Knovas confirmation dialog in place of every browser confirmation | built 30 Nov on `feat/pmvp-27`, not verified; PMVP-11's frozen menu test changed by the coordinator for it | sensitive |
 | PMVP-13 | the website's look on every page and component: its colours, Inter Tight, pills, the parts of its product pictures; five stages (a: tokens, type, shared parts; b: Verwaltung; c: Builder; d: Experimente and views; e: Cortex) | test frozen and stage a built 29 Nov, not verified; stages b to e not built | Jannik (routine) |
 
 Verified quality marks: lowest text contrast 4.76 to 1 (the bar is 4.5); a visible focus ring on every control; no
@@ -67,6 +74,7 @@ sideways scrolling at phone width on the new parts (the builder of PMVP-11 measu
 | 20 Nov | coordinator | The rule "the page must not scroll sideways on a phone" applies to new and reworked pages; the five Admin pages leave the known list with PMVP-40 |
 | 21 Nov | coordinator | Each Admin page's gate carries its list of roles, and the menu reads that list |
 | 21 Nov | founder | The hidden views stay (cleanup decision) |
+| 30 Nov | founding engineer | PMVP-27: two Workspace entries, «Fragen» and «Suchen», in this order (it replaces "the menu shows only the search"); no browser dialog anywhere, a Knovas dialog instead |
 
 Open: Olymp's CTO signs off each reference screen before pages are built on it (D-A5, due 24 November); the sources
 record no sign-off yet.

@@ -149,8 +149,9 @@ components:
       Platform's migrations run from there, but they exist only for the assistant's past chats (PMVP-21; since PMVP-23
       also their deletion after 90 days) and only the assistant's pages read them; the rest of identity/ is sign-in, roles and audit. The ask page (PMVP-22a: assistant_routes.py, ask.html,
       ask.css, ask.js; since PMVP-23 also the chat pages and the data of the sidebar's chat block, which the shell's
-      partial draws) is here, though in web_interface/, because it exists only for the assistant; the search page
-      it is reached from (index.html) and the wiring in app.py stay with the web app. knovas_client.py, which the service calls and which imports its error types, stays with the
+      partial draws; since PMVP-27 the chat start page GET /fragen, the model picker and the confirmation page) is
+      here, though in web_interface/, because it exists only for the assistant; the search page (index.html, since
+      PMVP-27 the search alone) and the wiring in app.py stay with the web app. knovas_client.py, which the service calls and which imports its error types, stays with the
       web app, and so does the settings page (settings_routes.py), which shows the assistant's entries, calls its
       connection test and, since PMVP-20 brain-mcp, its warning and its refusal of «Brain-Werkzeuge» (brain_tools.py:
       Claude reads through the Knovas MCP gateway). Since PMVP-26 (the provider «Knovas LLM») also the pseudonym a
@@ -158,7 +159,8 @@ components:
       counts (identity/assistant_usage.py, migration 0029) and the module that hands the settings page its usage
       cards and serves «Pseudonym auflösen» (assistant_usage_routes.py): in identity/ and web_interface/ for the
       reasons above, and they exist only for the assistant. The settings page's template (settings.html), which draws
-      those cards, the two registry entries (platform_settings.py) and the client's request to the hosted model
+      those cards, the registry entries (platform_settings.py; since PMVP-27 also the two lists of models people may
+      choose, checked by providers.models_problem) and the client's request to the hosted model
       (knovas_client.py hosted_llm_request) stay with the web app.
   L2-PLATFORM-BRAIN-VIEWS:
     card: L2-platform-brain-views.card.yaml
@@ -217,13 +219,15 @@ components:
       - KnovasPlatform/components/docbridge_integration/src/web_interface/templates/styleguide.html
       - KnovasPlatform/components/docbridge_integration/src/web_interface/templates/_parts.html
       - KnovasPlatform/components/docbridge_integration/src/web_interface/static/css/parts.css
+      - KnovasPlatform/components/docbridge_integration/src/web_interface/static/js/confirm_dialog.js
     why: >-
       The frame every page shares: the navigation partial and its own stylesheet (shell.css, PMVP-11), the one
       stylesheet every page loads (it also holds the styles of pages no card holds yet), the brand tokens they take
       their values from (PMVP-10), the self-hosted fonts and the logo; the shell's one route file, shell_routes.py,
       with the styleguide page; and the shared page parts every new screen is built from (PMVP-12): the macros of
-      _parts.html and their rules in parts.css. Which links a person gets is still computed in app.py, which stays
-      with the web app.
+      _parts.html and their rules in parts.css, and since PMVP-27 the Knovas confirmation dialog among them, with its
+      one script (confirm_dialog.js), which the Builder's pages and the Cortex page load too. Which links a person
+      gets is still computed in app.py, which stays with the web app.
   L2-PLATFORM-ADMIN:
     card: L2-platform-admin.card.yaml
     paths:
