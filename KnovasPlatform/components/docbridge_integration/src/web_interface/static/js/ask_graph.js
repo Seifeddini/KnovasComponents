@@ -40,14 +40,18 @@
     var ROW_MAX = 5;
     var MAX_DRAWN = ROW1_MAX + 2 * ROW_MAX;
     var STEP_MS = 700;
-    var PAD = 24;
-    var R_NODE = 14;
-    var R_HUB = 17;
-    // Estimated widths of a letter (CSS pixels): a name (15px, 600), a sublabel (13px), a pill's text (13px, 600).
-    var NAME_W = 8.2;
-    var SUB_W = 6.6;
-    var PILL_W = 7.3;
-    var PILL_H = 24;
+    // Sizes 2026-11-30 (the founder: "the items are so large and the box is so small"): about a sixth smaller.
+    var PAD = 18;
+    var R_NODE = 11;
+    var R_HUB = 14;
+    // Estimated widths of a letter (CSS pixels): a name (13px, 600), a sublabel (11.5px), a pill's text (12px, 600).
+    var NAME_W = 7.1;
+    var SUB_W = 5.9;
+    var PILL_W = 6.6;
+    var PILL_H = 21;
+    // The line heights of a node's name and of its sublabel.
+    var NAME_H = 16;
+    var SUB_H = 14;
     var RELATION_CHARS = 24;
     var registry = [];
 
@@ -186,11 +190,11 @@
         if (others.length > ROW_MAX) rows.push(others.slice(ROW_MAX));
 
         var inner = Math.max(width - 2 * PAD, 120);
-        var top = 14 + 2 * 19 + 17 + 12;                 // two lines of name, a sublabel, the gap to the node
+        var top = 12 + 2 * NAME_H + SUB_H + 10;          // two lines of name, a sublabel, the gap to the node
         var y1 = top + R_HUB;
-        var busY = y1 + R_HUB + 26;
-        var y2 = busY + 78;
-        var y3 = y2 + 132;
+        var busY = y1 + R_HUB + 22;
+        var y2 = busY + 66;
+        var y3 = y2 + 112;
         var rowY = [y1, y2, y3];
         var placed = {};
         var out = [];
@@ -208,7 +212,7 @@
         });
         var hub = placed[s.hub];
         var last = rows.length - 1;
-        var height = rowY[last] + (last === 0 ? R_HUB + 16 : R_NODE + 14 + 2 * 19 + 17 + 10);
+        var height = rowY[last] + (last === 0 ? R_HUB + 14 : R_NODE + 12 + 2 * NAME_H + SUB_H + 8);
 
         // The edges: the spine between neighbours on the first row, the bus drops to the second, the rest straight
         // (or an arc under the first row between two of its nodes that are not neighbours).
@@ -251,7 +255,7 @@
                 // no two cover each other (the founder's preview, 2026-11-30).
                 var crowded = inner / rows[1].length < 160;
                 var place = rows[1].indexOf(other.id);
-                item.pill = { x: other.x, y: (crowded ? busY + (place % 2 ? 50 : 20) : busY + 34) + shift };
+                item.pill = { x: other.x, y: (crowded ? busY + (place % 2 ? 42 : 17) : busY + 29) + shift };
             } else if (ia >= 0 && ib >= 0) {
                 // Two nodes of the spine with the hub between them: the spine already joins them; an arc under it
                 // would only cross the labels of the second row (the founder's live test, 2026-11-30).
@@ -271,6 +275,24 @@
                     : null;
             }
             edges.push(item);
+        });
+        // Three or more drops with the same relation and step: one label says it for all of them (the founder,
+        // 2026-11-30: the graph looked overfilled); the one nearest the trunk keeps it.
+        var sameDrops = {};
+        edges.forEach(function (e) {
+            if (e.kind !== 'drop' || !e.pill || e.exclusion) return;
+            var key = e.relation + '' + e.step;
+            (sameDrops[key] = sameDrops[key] || []).push(e);
+        });
+        Object.keys(sameDrops).forEach(function (key) {
+            var group = sameDrops[key];
+            if (group.length < 3 || !hub) return;
+            var near = function (e) { var n = placed[e.from === s.hub ? e.to : e.from]; return Math.abs(n.x - hub.x); };
+            group.sort(function (x, y) { return near(x) - near(y); });
+            group.forEach(function (e, i) {
+                if (i > 0) { e.pill = null; return; }
+                e.pill.y = busY + 29;                     // alone now: no need to step aside
+            });
         });
         var trunk = null;
         if (hub && edges.some(function (e) { return e.kind === 'drop'; })) {
@@ -362,17 +384,17 @@
             var pill = make('g', { 'class': 'ask-graph-pill ' + kind + (e.exclusion ? ' is-excl' : ''),
                 'aria-hidden': 'true' }, pills);
             var words = cut(String(e.relation).replace(/_/g, ' '), RELATION_CHARS);   // gericht_behoerde: gericht behoerde
-            var badge = e.step ? 22 : 0;
-            var w = Math.round(words.length * PILL_W + 20 + badge);
+            var badge = e.step ? 19 : 0;
+            var w = Math.round(words.length * PILL_W + 16 + badge);
             var x0 = e.pill.x - w / 2;
             make('rect', { 'class': 'ask-graph-pill-box', x: x0, y: e.pill.y - PILL_H / 2, width: w, height: PILL_H,
                 rx: PILL_H / 2 }, pill);
             if (e.step) {
-                make('circle', { 'class': 'ask-graph-pill-badge', cx: x0 + 4 + 9, cy: e.pill.y, r: 9 }, pill);
-                say(make('text', { 'class': 'ask-graph-pill-num', x: x0 + 13, y: e.pill.y, 'text-anchor': 'middle',
+                make('circle', { 'class': 'ask-graph-pill-badge', cx: x0 + 3 + 8, cy: e.pill.y, r: 7.5 }, pill);
+                say(make('text', { 'class': 'ask-graph-pill-num', x: x0 + 11, y: e.pill.y, 'text-anchor': 'middle',
                     'dominant-baseline': 'central' }, pill), e.step);
             }
-            say(make('text', { 'class': 'ask-graph-pill-text', x: x0 + 10 + badge + (w - 20 - badge) / 2,
+            say(make('text', { 'class': 'ask-graph-pill-text', x: x0 + 8 + badge + (w - 16 - badge) / 2,
                 y: e.pill.y, 'text-anchor': 'middle', 'dominant-baseline': 'central' }, pill), words);
             items.push({ el: pill, step: e.step, always: false, pill: true });
         });
@@ -391,19 +413,19 @@
             item.setAttribute('transform', 'translate(' + n.x + ',' + n.y + ')');
             say(make('title', {}, item), nameOf(node));
             var tint = colour(node.type);
-            make('circle', { 'class': 'ask-graph-halo', r: n.r + 10, fill: tint }, item);
+            make('circle', { 'class': 'ask-graph-halo', r: n.r + 7, fill: tint }, item);
             make('circle', { 'class': 'ask-graph-dot', r: n.r, fill: tint }, item);
             var unnamed = node.type && node.label === node.type && node.kind !== 'count';
             var lines = wrapWords(node.label, n.chars, 2);
             var sub = unnamed ? '' : cut(node.kind === 'count' ? (node.query || '') : (node.type || ''), n.subChars);
             var above = n.row === 1;
-            var y = above ? -(n.r + 12) - (sub ? 17 : 0) - (lines.length - 1) * 19 : n.r + 22;
+            var y = above ? -(n.r + 10) - (sub ? SUB_H : 0) - (lines.length - 1) * NAME_H : n.r + 18;
             lines.forEach(function (line, i) {
-                say(make('text', { 'class': 'ask-graph-name' + (unnamed ? ' is-unnamed' : ''), x: 0, y: y + i * 19,
+                say(make('text', { 'class': 'ask-graph-name' + (unnamed ? ' is-unnamed' : ''), x: 0, y: y + i * NAME_H,
                     'text-anchor': 'middle' }, item), line);
             });
             if (sub) {
-                say(make('text', { 'class': 'ask-graph-sub', x: 0, y: y + (lines.length - 1) * 19 + 17,
+                say(make('text', { 'class': 'ask-graph-sub', x: 0, y: y + (lines.length - 1) * NAME_H + SUB_H,
                     'text-anchor': 'middle' }, item), sub);
             }
             items.push({ el: item, step: n.step, always: n.always });

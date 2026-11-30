@@ -382,7 +382,7 @@
 .ask-wide .k-page { max-width: 1240px; }
 .ask-split {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);   /* the graph gets the room (2026-11-30) */
     gap: var(--k-space-lg);
     align-items: start;
 }

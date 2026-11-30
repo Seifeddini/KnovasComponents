@@ -68,20 +68,20 @@
 
 /* The edges: the spine thick and blue on a pale underlay, the branches (bus, other edges) lighter, an exclusion
    orange and dashed. */
-.ask-graph-underlay { fill: none; stroke: var(--ag-underlay); stroke-width: 12; stroke-linecap: round; }
+.ask-graph-underlay { fill: none; stroke: var(--ag-underlay); stroke-width: 9; stroke-linecap: round; }
 .ask-graph-wire { fill: none; stroke-linecap: round; stroke-linejoin: round; }
-.ask-graph-wire.is-spine { stroke: var(--ag-blue); stroke-width: 4; }
-.ask-graph-wire.is-branch { stroke: var(--ag-branch); stroke-width: 2.5; }
-.ask-graph-wire.is-excl { stroke: var(--ag-excl-line); stroke-width: 2.5; stroke-dasharray: 7 5; }
-.ask-graph-wire.is-spine.is-excl { stroke-width: 4; }
+.ask-graph-wire.is-spine { stroke: var(--ag-blue); stroke-width: 3; }
+.ask-graph-wire.is-branch { stroke: var(--ag-branch); stroke-width: 2; }
+.ask-graph-wire.is-excl { stroke: var(--ag-excl-line); stroke-width: 2; stroke-dasharray: 7 5; }
+.ask-graph-wire.is-spine.is-excl { stroke-width: 3; }
 
 /* The pills on the edges: the step's number in a round badge, then the relation. */
 .ask-graph-pill-box { fill: #FFFFFF; stroke: var(--ag-pill-border); stroke-width: 1.5; }
-.ask-graph-pill-text { font-size: 13px; font-weight: 600; fill: var(--ag-pill-text); }
+.ask-graph-pill-text { font-size: 12px; font-weight: 600; fill: var(--ag-pill-text); }
 .ask-graph-pill-badge { fill: var(--ag-blue); }
 .ask-graph-pill-num {
     font-family: 'IBM Plex Mono', var(--k-font-mono, monospace);
-    font-size: 11px;
+    font-size: 10px;
     font-weight: 600;
     fill: #FFFFFF;
 }
@@ -99,10 +99,10 @@
 .ask-graph-node { cursor: default; outline: none; }
 .ask-graph-node.is-link { cursor: pointer; }
 .ask-graph-halo { opacity: 0.16; }
-.ask-graph-dot { stroke: #FFFFFF; stroke-width: 3; }
-.ask-graph-name { font-size: 15px; font-weight: 600; fill: var(--ag-name); }
+.ask-graph-dot { stroke: #FFFFFF; stroke-width: 2.5; }
+.ask-graph-name { font-size: 13px; font-weight: 600; fill: var(--ag-name); }
 .ask-graph-name.is-unnamed { font-style: italic; font-weight: 400; fill: var(--ag-sub); }
-.ask-graph-sub { font-size: 13px; fill: var(--ag-sub); }
+.ask-graph-sub { font-size: 11.5px; fill: var(--ag-sub); }
 .ask-graph-node.is-link:hover .ask-graph-name { text-decoration: underline; }
 .ask-graph-node:focus-visible .ask-graph-dot { stroke: var(--ag-blue); stroke-width: 4; }
 .ask-graph-node:focus-visible .ask-graph-halo { opacity: 0.35; }
