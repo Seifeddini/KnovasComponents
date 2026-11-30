@@ -55,6 +55,14 @@ instead of answering from general knowledge. Customers see "Knovas Assistent", n
   Knovas MCP gateway, instead of the person's own search; every statement is still checked word for word against
   what the gateway returned in that answer, and the page and the chats look the same. A warning line stands under the
   mode on the settings page; the page refuses the mode without the provider Anthropic and both keys.
+- **An administrator chooses «Knovas LLM»** (PMVP-26, built 29 Nov, not verified; the other side at Knovas is
+  planned, not built): the provider `knovas_llm`, its key and the model's name on the settings page, with
+  "Verbindung testen". The Platform then calls the language model Knovas hosts itself. Everything else stays: the
+  person's own search, the passages, the check, the page and the chats. «Brain-Werkzeuge» and «Wissensgraph» stay
+  with Anthropic only.
+- **See what she used** (PMVP-26, with «Knovas LLM»): on «Einstellungen» a card «Verbrauch des Knovas Assistenten»
+  shows her own requests and tokens of the running and the last month. An administrator also sees the sum of the
+  installation there, never one person's usage, and can turn a pseudonym back into a person («Pseudonym auflösen»).
 - **Not yet:** the passage opened inside the document (PMVP-22b), renaming or searching
   chats (W-10, 12 January).
 
@@ -126,6 +134,16 @@ encrypted, never shown or logged; an address outside `knovas.ch` is refused. An 
 - **What leaves the installation:** the instruction, the passages search returned (each the text around its hit, up
   to 1,200 characters), the question and the chat so far, to the provider the administrator chose (DEC-0086;
   [data-protection.md](data-protection.md)).
+- **With «Knovas LLM» (PMVP-26), what leaves the installation:** the same instruction, passages, question and chat
+  so far, to the language model Knovas hosts, on the address of the secured API, with the firm's certificate and its
+  key for the model. **In place of the person the model gets a pseudonym**: a fixed 64-character code computed from
+  the person's id with a secret that exists only in this installation. No name, no e-mail address, no id, and no
+  signed claim travel on this call (third-party software stands behind it). The same person always has the same
+  pseudonym, so Knovas can count and limit per person without knowing who it is. Only an administrator of the
+  installation can turn a pseudonym back into a person, and every such look is in the audit log.
+- **Usage (PMVP-26):** for each answer of «Knovas LLM» the Platform counts one request and the tokens in and out,
+  per person and day. Numbers only, no text; the count stays when a chat is deleted and goes when the person is
+  removed.
 - **Logs** hold counts, reasons, durations and error types; no question, statement, quote or passage (tested).
 - **Plain text only** on the page: no formatting, code or links from the model.
 - **Documents open** only for this reply's passages and only for this person; the question is kept out of the page
@@ -166,6 +184,7 @@ default.
 | PMVP-23 | follow-up questions and past chats (list, open, delete; deleted after 90 days); takes up FU-01, FU-02, FU-03, FU-06, FU-07 | built 22 Nov on `feat/pmvp-23` (33 frozen acceptance tests pass); no verification verdict yet; no migration | Siran (sensitive) |
 | PMVP-24 | waiting line, a time limit under the web server's, failure states; takes up FU-08 | built 22 Nov on `feat/pmvp-24` (from `feat/pmvp-23`); no verification verdict yet | Jannik or Siran (routine) |
 | RB-6 | the assistant as a member of roles, answering with its own claim narrowed to the person | built; no verification verdict yet | management (critical: a migration, with RB-7) |
+| PMVP-26 | a third provider «Knovas LLM» (`knovas_llm`): the Platform calls the language model Knovas hosts itself (the secured API's address, the firm's certificate, its key for the model); a pseudonym per person in place of the person; requests and tokens counted per person and day; an administrator resolves a pseudonym, every call audited. **What leaves the installation with it:** the instruction, the passages the person's search returned, the question, the chat so far and the pseudonym; nothing else about the person | built 29 Nov on `feat/pmvp-26`, tested against a fake server only (the other side is planned, not built); not verified; not integrated | critical (a secret, a migration: one new table) |
 
 ## Decisions taken
 
@@ -184,6 +203,7 @@ default.
 | 22 Nov | coordinator | A follow-up searches the chat's last question and the follow-up together (D1); the sidebar shows the newest 20 chats and «Alle Gespräche» (D4) |
 | 22 Nov | coordinator | After the demo tenant's question 4 lost every statement: the model is told to take numbers, dates and file numbers only from a passage's text, never from its title or file name; «ein/eine/einen…» counts as the number 1 only before a unit or quantity word (Tag, Monat, Jahr, Franken, Prozent, Hälfte, Seite, …), otherwise it is the article and not checked; an em dash before a number is no minus sign |
 | 22 Nov | founder | «Brain-Werkzeuge»: the LLM with access to the Brain's MCP tools, as an answer mode now; only without «Ein» |
+| 30 Nov | founding engineer | «Knovas LLM» (PMVP-26): the usage table is `llm_usage` with the columns `input_count` and `output_count`; the audit row of a resolved pseudonym does not name the person; usage stands on «Einstellungen»; no temperature is sent; a changed settings key stops the provider until the old key is back, and no new secret can be started |
 
 ## Known limits and open points
 
@@ -212,6 +232,16 @@ default.
   the subject still carries the last question into the search, and "und im ersten Vertrag?" further back is not
   resolved; a second model call that rewrites the follow-up was not taken (cost, time, a generation slot).
 - **The component card** still says "planned" and names withdrawn test files (FU-18).
+- **«Knovas LLM» (PMVP-26) is built against a fake.** The routes (`/llm/v1/chat/completions`, `/llm/v1/models`) and
+  the meaning of the answers 400 and 403 are the planner's assumptions; so is who sees usage (a person their own, an
+  administrator the sum). Each is kept in one place to change. Decided on 30 November (the founding engineer): the
+  audit row of a resolved pseudonym names the administrator, the pseudonym and the result, **not the person found**;
+  usage stands on «Einstellungen»; no temperature is sent. **If the installation's settings key
+  (`PLATFORM_SETTINGS_KEY`) changes, «Knovas LLM» stops until the old key is back**: the pseudonyms' secret and the
+  key for the model no longer open, the assistant sends nothing and every answer reads "konnte gerade keine Antwort
+  erstellen". There is no way to start a new secret (every pseudonym would change, and those already in Knovas's
+  records could never be turned back). The settings page then marks the key for the model as not readable; for the
+  pseudonyms' secret itself only the log line and «Pseudonym auflösen» say that it does not open.
 - **Decided by the founder on 22 Nov (PMVP-23), built:** a stored chat keeps the text of its passages (owner only,
   deleted with it); chats are deleted automatically 90 days after their last message (the coordinator's reading of
   "90 days").
@@ -219,14 +249,15 @@ default.
 ## Depends on
 
 The Knovas Core's search and its access rules; with «Brain-Werkzeuge», the Knovas MCP gateway (`mcp.knovas.ch`),
-the company's gateway key and Anthropic's MCP connector (a beta); a language model, the Core's generation route or Anthropic's Claude API,
-chosen per installation; the Platform's database (PostgreSQL) for chats and settings; the settings store and the
-installation's settings key; the shell.
+the company's gateway key and Anthropic's MCP connector (a beta); a language model, the Core's generation route, Anthropic's Claude API
+or the language model Knovas hosts (`/llm/v1/...` on the secured API's address; planned at Knovas, PMVP-26),
+chosen per installation; the Platform's database (PostgreSQL) for chats, usage and settings; the settings store and the
+installation's settings key (it also seals the secret of the pseudonyms); the shell.
 
 ## Owner
 
 The engine owner role, proposed on the card; a person has still to confirm it.
 
-**Where the detail is:** `docs/platform-mvp/work-orders/PMVP-20*.md` (the context: `PMVP-20-context.md`; «Brain-Werkzeuge»: `PMVP-20-brain-mcp.md`), `PMVP-21.md`, `PMVP-22a.md`, `PMVP-25.md`
+**Where the detail is:** `docs/platform-mvp/work-orders/PMVP-20*.md` (the context: `PMVP-20-context.md`; «Brain-Werkzeuge»: `PMVP-20-brain-mcp.md`), `PMVP-21.md`, `PMVP-22a.md`, `PMVP-25.md`, `PMVP-26.md` («Knovas LLM», branch `feat/pmvp-26`)
 (builder's notes on `feat/pmvp-22a`, `feat/pmvp-25`); `docs/components/L2-platform-assistant.md`;
 `docs/platform-mvp/follow-ups.md`.

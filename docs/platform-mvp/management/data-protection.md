@@ -10,9 +10,11 @@ for the pilot. It is not one component; each rule lives in the part named beside
 
 ## What a person can do with it
 
-- **An administrator** decides whether the assistant is on and which provider answers (the Knovas Core or Anthropic),
+- **An administrator** decides whether the assistant is on and which provider answers (the Knovas Core, Anthropic or,
+  since PMVP-26, the language model Knovas hosts),
   enters the provider's key, and sets access groups and folder rules; she sees the enforcement position and, alone,
-  switches it after a confirmation (PMVP-42, built; it acts once the Knovas Core offers it).
+  switches it after a confirmation (PMVP-42, built; it acts once the Knovas Core offers it). With «Knovas LLM» she
+  sees the installation's usage as a sum and can turn a pseudonym back into a person; every such look is audited.
 - **An employee** sees, continues and deletes only her own chats; a document opens only if her own search or view
   handed it to her, or, from an old chat, after the Knovas Core confirms she may still read it (PMVP-23).
 - **Who may do what is decided by roles** (RB-1, RB-2, built, not yet verified): a person may do what her roles allow,
@@ -27,6 +29,8 @@ for the pilot. It is not one component; each rule lives in the part named beside
 |---|---|---|
 | The chosen provider: the Knovas Core or Anthropic | the assistant's instruction, the passages this person's search returned (each up to 1,200 characters of the text around the hit, PMVP-20 context), the question and the chat so far (its questions and the statements of its answers; never an earlier passage or quote) (DEC-0086) | every question, only while the assistant is on |
 | Anthropic | one invented passage and question, no customer text | an administrator presses "Verbindung testen" |
+| The language model Knovas hosts («Knovas LLM», `knovas_llm`; on the secured API's address, with the firm's certificate and its key for the model) | the assistant's instruction, the passages this person's search returned, the question and the chat so far (as in the first row), **and the asking person's pseudonym** in place of the person. No name, e-mail address or id; no signed claim, no "the assistant, for this person", no signature | every question, only while the assistant is on and the provider is «Knovas LLM» (PMVP-26, built, not verified; the other side is planned) |
+| The language model Knovas hosts | a request for the list of models with the key; no text, no pseudonym | an administrator presses "Verbindung testen" on that key |
 | Anthropic, with «Brain-Werkzeuge» (`brain_mcp`) | the assistant's instruction, the question and the chat so far (as above), **and the company's gateway key and the gateway's address**: Anthropic uses the key to call the Knovas MCP gateway itself. What the gateway returns (search passages and up to 20,000 characters of each document Claude fetches) is read by Claude at Anthropic, and the passages Claude cites come back to the Platform | every question, only while the assistant is on and the mode is «Brain-Werkzeuge» (off by default; PMVP-20 brain-mcp) |
 | The Knovas MCP gateway (from Anthropic, not from the Platform) | Claude's searches (`search`, a short query) and reads (`fetch`, a grant the search handed out), with the company's gateway key | the same; the gateway reads in the key's tenant **with no access groups and no person**: what a caller without groups may read, whatever the asking person's roles |
 | The Knovas Core | searches and per-thing reads as the signed-in person, over the Platform's certificate (as today) | search, dossier |
@@ -49,6 +53,41 @@ log ("geändert"); a gateway address outside `knovas.ch` or without https is ref
 there. The Platform never grants a document of such an answer: a stored chat opens it only after the Core confirms, as
 the person, that she may read it; an unsaved answer shows the title alone. One log line per answer counts the tool
 calls and results by id and number only.
+
+**«Knovas LLM»: a pseudonym in place of the person** (PMVP-26, built 29 Nov, not verified). Behind the hosted
+model's address stands third-party software (LiteLLM), which keeps its own records per `user`. So that those records
+never name a person, the Platform sends a pseudonym: `HMAC-SHA256` of the person's id under a secret of this
+installation, as 64 hex characters. What that means:
+
+- **One person, one pseudonym; two people, two.** Knovas can count and limit per person and cannot tell who it is.
+- **The secret** is 32 random bytes made once per installation, stored encrypted with the installation's settings
+  key like the provider keys, in the Platform's own database. It is no entry of the settings page: nobody sees or
+  changes it there, it never leaves the Platform, it is never written to a log, and it is not replaced.
+- **If the installation's settings key (`PLATFORM_SETTINGS_KEY`) changes, «Knovas LLM» stops until the old key is
+  back** (the founding engineer, 30 November). The secret then no longer opens (nor does the key for the model,
+  sealed with the same key): no pseudonym can be made, so nothing is sent and every answer fails with the plain
+  message. **There is no way to start a new secret**, by hand or by itself: a new one would change every person's
+  pseudonym, and the pseudonyms already in Knovas's records could never be turned back into people. The settings
+  key therefore has to be kept as carefully as the database. What says so: the settings page marks the key for the
+  model as not readable; for the pseudonyms' secret itself the Platform's log line and «Pseudonym auflösen» say that
+  it does not open (the settings page has no line of its own for it).
+- **The way back is for administrators only**, on «Einstellungen» («Pseudonym auflösen»). The Platform keeps no
+  list of pseudonyms beside people: it computes each person's pseudonym again and compares. **Every call is in the
+  audit log**: who asked, when, which pseudonym, with which result; also "not found", a refusal (not an
+  administrator), an aborted call (an expired form, a text that is no pseudonym) and an error. When the audit row
+  cannot be written, nothing is resolved or shown. **The row does not name the person found** (the founding
+  engineer, 30 November), so the audit log does not become a list of pseudonyms beside people. A person who was
+  removed can no longer be found by her pseudonym.
+- **The key for the model** is the firm's own, stored encrypted like the Claude API key, entered on the settings
+  page only (no environment variable, no file), never shown, logged or put into an error.
+- **Without a signed-in person, a key, a pseudonym or the firm's certificate no request is made.**
+
+**Usage counts** (PMVP-26). For every answer of «Knovas LLM» the Platform adds one request and the tokens in and out
+to a table of its own (`llm_usage`): per person, day, provider and model. **Numbers only**: no question, no
+answer, no passage, no chat and no pseudonym. The count does not hang on the chats (deleting a chat, by hand or
+after 90 days, leaves it) and is removed with the person. A person sees her own two months; an administrator sees
+the installation's sum, **not the usage of single people** (the planner's assumption; no page or function lists it
+per person). An administrator with access to the database could still read the rows.
 
 **Access rights through the Brain's search.** In the passages mode (the default) the assistant finds documents only through the person's search (FU-14).
 Since the founder's decision of 22 November it also reads, for the hits that search returned and only those, the text
@@ -192,6 +231,7 @@ reaches the Core is in the audit log by id (who, from, to, or the Core's reason 
 | The client's errors and the HTTP library's warnings without addresses or Knovas text (RB-FIX-2) | built; no verification verdict yet | Siran (sensitive) |
 | Second log sweep (FU-22, FU-31) | not started; waits for #55 | its web-server part is deployment: sensitive |
 | Key handling (PMVP-25) | built; no verification verdict yet | management (critical) |
+| «Knovas LLM» (PMVP-26): a pseudonym in place of the person towards the hosted model; a new secret (the pseudonyms', sealed, never shown or replaced) and a new key (the firm's for the model, sealed); a new table of usage counts (numbers only, per person and day, removed with the person); the way back for administrators, every call audited | built 29 Nov on `feat/pmvp-26`, against a fake server; not verified; not integrated | critical (a secret, a migration) |
 | «Brain-Werkzeuge»: Claude reads through the Knovas MCP gateway with the company's key (PMVP-20 brain-mcp) | built 22 Nov on `feat/pmvp-20-brain-mcp`; no verification verdict yet; off by default | management (critical: a secret) |
 | Enforcement switch (PMVP-42); pilot rights test (PMVP-43) | PMVP-42 built 22 Nov, verified with notes; a fix round on the notes (every switch attempt recorded before it is sent): one administrator switches after a confirmation, recorded by id; Knovas switches only when its own prerequisites hold (two green rights runs under `brokered` among them); PMVP-43 not started | management (critical); Siran (sensitive) |
 | «Was sieht …?» (PMVP-41): an administrator sees the names of the documents another person, a role or an agent reads, never passage text; every look audited by id | built 22 Nov; no verification verdict yet; names only, every look audited (founder, 22 Nov) | Siran (sensitive) |
@@ -215,6 +255,7 @@ reaches the Core is in the audit log by id (who, from, to, or the Core's reason 
 | 22 Nov | founder | One administrator alone switches enforcement, with a confirmation and an audit row; the gate for «Ein» is the Core's (CR-R7, CR-R8); the Platform keeps no record of rights runs (PMVP-42) |
 | 22 Nov | founder | A chat keeps its passages (owner only, deleted with it); chats are deleted automatically after 90 days, read by the coordinator as 90 days after the last message (PMVP-23) |
 | 22 Nov | founder | «Brain-Werkzeuge»: Claude may answer through the Knovas MCP gateway with the company's key, now; only without «Ein» (PMVP-20 brain-mcp) |
+| 30 Nov | founding engineer | «Knovas LLM» (PMVP-26): the audit row of a resolved pseudonym does not name the person found; a changed settings key stops the provider until the old key is back, and there is no way to start a new pseudonym secret; usage stands on «Einstellungen», in a table of numbers (`llm_usage`) |
 
 ## Known limits and open points
 
@@ -237,7 +278,8 @@ reaches the Core is in the audit log by id (who, from, to, or the Core's reason 
 ## Depends on
 
 The Knovas Core's rights engine and its end-to-end test; the Platform's certificate (it sets the tenant); the
-installation's web secret (fingerprints) and settings key (secrets); Anthropic, if chosen.
+installation's web secret (fingerprints) and settings key (secrets, the pseudonyms' secret among them); Anthropic,
+if chosen; the language model Knovas hosts, if chosen (PMVP-26).
 
 ## Owner
 
@@ -245,6 +287,6 @@ No single card; the rules sit on the assistant's, Admin's and access cards (engi
 is the founder's.
 
 **Where the detail is:** `docs/platform-mvp/follow-ups.md` (FU-09, 14, 22, 25, 31, 33, 36, 37);
-`docs/platform-mvp/work-orders/PMVP-25.md` (branch `feat/pmvp-25`), `PMVP-20-passages.md`, `PMVP-20-context.md`, `RB-6-7.md` (branch
+`docs/platform-mvp/work-orders/PMVP-25.md` (branch `feat/pmvp-25`), `PMVP-26.md` (branch `feat/pmvp-26`), `PMVP-20-passages.md`, `PMVP-20-context.md`, `RB-6-7.md` (branch
 `feat/rb-6-7`); `docs/platform-mvp/core-requests.md` (CR-1c, CR-R1, CR-R5, CR-R6); branch
 `maint/platform-logs-no-customer-text`; KnowledgeBase decision DEC-0082.

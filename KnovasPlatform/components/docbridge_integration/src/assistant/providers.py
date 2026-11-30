@@ -6,8 +6,9 @@ read through its ``Resolver`` per request, so a change applies without a restart
 
 - ``assistant.enabled``: ``an`` or ``aus`` (``aus`` by default; ``ASSISTANT_ENABLED`` pins it). Off,
   ``core.make_service`` returns ``core.OFF`` and nothing is searched or generated.
-- ``assistant.provider``: ``knovas`` (the Core's ``/secured/llm/generate``, ``core.make_generate``, unchanged) or
-  ``anthropic`` (Claude, ``make_anthropic_generate`` here).
+- ``assistant.provider``: ``knovas`` (the Core's ``/secured/llm/generate``, ``core.make_generate``, unchanged),
+  ``anthropic`` (Claude, ``make_anthropic_generate`` here) or ``knovas_llm`` (the language model Knovas hosts,
+  called by the Platform itself, ``make_knovas_llm_generate`` here; PMVP-26, section below).
 - ``assistant.model``: with ``anthropic``, one of ``ANTHROPIC_MODELS`` (``claude-opus-5-5`` by default).
 - ``assistant.anthropic_api_key``: the secret, sealed by the registry's ``SecretBox``.
 
@@ -56,16 +57,33 @@ gateway with it; the gateway reads with the company's key, not as the person.
 ``make_brain_graph_turn`` makes one request of a tool loop with client tools (``assistant.brain_graph`` runs the loop,
 ``assistant.graph_reads`` the reads of the tenant's knowledge graph through the Core): no MCP server, no second key.
 
+The language model Knovas hosts (PMVP-26): with ``assistant.provider`` ``knovas_llm``,
+``make_knovas_llm_generate`` sends one OpenAI-style request to ``POST /llm/v1/chat/completions`` on the secured API's
+own host, through ``KnovasAPIClient.hosted_llm_request``: the tenant's client certificate (the client's, renewed by
+the client) and the tenant's key for the language model (``assistant.knovas_llm_api_key``, a secret) as
+``Authorization: Bearer``, **no principal assertion, no actor, no signature header**. The body holds ``model``
+(``assistant.knovas_llm_model``, ``knovas-llm-v1`` by default), the system instruction and the messages,
+``max_tokens``, ``user`` (the asking person's pseudonym, ``identity.pseudonyms``; without one nothing is sent) and
+``chat_template_kwargs: {"enable_thinking": false}``; no ``stream``, no ``cache_salt``. The answer is
+``choices[0].message.content`` with every ``<think>...</think>`` block removed (``strip_thinking``); its ``usage`` is
+handed to ``record_usage`` (``identity.assistant_usage``). 429 -> ``CoreBusy``; everything else -> ``CoreFailed``
+with a reason code and the status, never the answer's text; never retried; one log line per call (the model, the
+tokens, the milliseconds, the kind of outcome). ``knovas_llm_connection_test`` is its "Verbindung testen"
+(``GET /llm/v1/models``). The modes <<Brain-Werkzeuge>> and <<Wissensgraph>> stay with ``anthropic`` only.
+
 The SDK is imported when a call is made, not when this module is imported: the settings page imports this module.
 This module is ASCII-only: umlauts are ``\\u`` escapes.
 """
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import re
 import time
 from typing import Any, Callable, Dict, List, Optional, Union
+
+import requests
 
 from assistant.errors import CoreBusy, CoreError, CoreFailed
 
@@ -95,7 +113,13 @@ MODES = (MODE_PASSAGES, MODE_BRAIN_MCP, MODE_BRAIN_GRAPH)
 
 PROVIDER_KNOVAS = "knovas"
 PROVIDER_ANTHROPIC = "anthropic"
-PROVIDERS = (PROVIDER_KNOVAS, PROVIDER_ANTHROPIC)
+#: The language model Knovas hosts, called by the Platform itself (PMVP-26).
+PROVIDER_KNOVAS_LLM = "knovas_llm"
+PROVIDERS = (PROVIDER_KNOVAS, PROVIDER_ANTHROPIC, PROVIDER_KNOVAS_LLM)
+#: The settings of ``knovas_llm``: the tenant's key for the language model (a secret) and the model's name.
+SETTING_KNOVAS_LLM_KEY = "assistant.knovas_llm_api_key"
+SETTING_KNOVAS_LLM_MODEL = "assistant.knovas_llm_model"
+DEFAULT_KNOVAS_LLM_MODEL = "knovas-llm-v1"
 
 #: The models the customer may choose. ``claude-haiku-4-5`` (previous generation, still served) is offered as an
 #: approximate stand-in for a smaller, self-hosted open model (the founder, 2026-11-28): it is asked without the
@@ -627,6 +651,299 @@ def unavailable_turn(reason: str) -> TurnFn:
 
 
 # ---------------------------------------------------------------------------
+# The language model Knovas hosts: the Platform calls it itself (PMVP-26)
+# ---------------------------------------------------------------------------
+
+#: The two routes, on the secured API's host (``KnovasAPIClient.hosted_llm_request`` sends no other). Planned on the
+#: other side, not final: the client's constants are the one place to change.
+KNOVAS_LLM_CHAT_PATH = "/llm/v1/chat/completions"
+KNOVAS_LLM_MODELS_PATH = "/llm/v1/models"
+#: How long one generation may take: the Core's own time for a generation (``api.llm_generate_timeout``). Inside an
+#: answer's deadline it is at most the time left (``KnovasAPIClient.within_time``, PMVP-24).
+KNOVAS_LLM_TIMEOUT_SECONDS = 120.0
+#: "Verbindung testen" waits this long for the list of models.
+KNOVAS_LLM_TEST_TIMEOUT_SECONDS = 15.0
+#: The one HTTP answer that means "busy, ask again later" (the order: 429; every other status fails).
+KNOVAS_LLM_BUSY_STATUSES = frozenset({429})
+
+#: A model's name as the setting and the request take it.
+_KNOVAS_LLM_MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}")
+#: A pseudonym as ``identity.pseudonyms`` makes it: 64 lower-case hex characters. Anything else is never sent.
+_PSEUDONYM = re.compile(r"[0-9a-f]{64}")
+_THINK_OPEN, _THINK_CLOSE = "<think>", "</think>"
+
+PseudonymFn = Callable[[], Optional[str]]
+UsageFn = Callable[..., None]
+
+
+def knovas_llm_model_problem(value: Any) -> Optional[str]:
+    """Why ``value`` cannot be the model's name (a German text for the settings page), or None when it can."""
+    if isinstance(value, str) and _KNOVAS_LLM_MODEL.fullmatch(value.strip()):
+        return None
+    return ("Der Name des Modells besteht aus Buchstaben, Ziffern und . _ : / - (h\u00f6chstens 100 Zeichen), "
+            "zum Beispiel knovas-llm-v1.")
+
+
+def strip_thinking(text: str) -> str:
+    """``text`` without the model's thinking: every ``<think>...</think>`` block is removed, and a block that was
+    opened but not closed (an answer cut off inside it) is removed to the end. The rest is trimmed.
+
+    The Core does this for the provider ``knovas`` (its ``llm_service``); this provider goes past the Core. A plain
+    scan, so its time grows with the length of the text only.
+    """
+    kept: List[str] = []
+    position = 0
+    while True:
+        start = text.find(_THINK_OPEN, position)
+        if start < 0:
+            kept.append(text[position:])
+            break
+        kept.append(text[position:start])
+        end = text.find(_THINK_CLOSE, start + len(_THINK_OPEN))
+        if end < 0:
+            break
+        position = end + len(_THINK_CLOSE)
+    return "".join(kept).strip()
+
+
+def _usable_key(value: Any) -> str:
+    """The key as a header may carry it, or "": printable ASCII without white space. (A key the HTTP library
+    refuses would raise an error whose text holds the key.)"""
+    key = _text(value)
+    if key and key.isascii() and key.isprintable() and not any(char.isspace() for char in key):
+        return key
+    return ""
+
+
+def _within_time(client: Any, time_left: Optional[Callable[[], float]]):
+    """``client.within_time(time_left)`` (PMVP-24: the request ends by the wall clock, ``core.call_within``), or
+    nothing without a deadline or on a client that has no such bound."""
+    bound = getattr(client, "within_time", None)
+    if time_left is None or not callable(bound):
+        return contextlib.nullcontext()
+    return bound(time_left)
+
+
+def _secured(client: Any) -> bool:
+    probe = getattr(client, "secured_mode", None)
+    try:
+        return bool(probe()) if callable(probe) else False
+    except Exception:  # noqa: BLE001 - unknown means not secured
+        return False
+
+
+def _tokens(value: Any) -> Optional[int]:
+    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
+
+
+def _knovas_llm_failure(status: int) -> "tuple[str, CoreError]":
+    """A status other than 200 as ``(kind of outcome, the service's error)``: 429 busy, everything else failed."""
+    if status in KNOVAS_LLM_BUSY_STATUSES:
+        return "busy", CoreBusy("knovas_llm_busy", status=status)
+    if status == 401:
+        return "key_refused", CoreFailed("knovas_llm_key_refused", status=status)
+    if status == 403:
+        return "forbidden", CoreFailed("knovas_llm_forbidden", status=status)
+    return "http_error", CoreFailed("knovas_llm_http_error", status=status)
+
+
+def _hosted_llm_call(client: Any, method: str, path: str, *, key: str, body: Optional[Dict[str, Any]],
+                     timeout: float, time_left: Optional[Callable[[], float]] = None) -> "tuple[Any, str, Any]":
+    """One request through the client: ``(response, "", None)``, or ``(None, kind of outcome, the error)`` when no
+    answer came. Nothing of an exception is kept: its text or its request may hold the key."""
+    try:
+        with _within_time(client, time_left):
+            return client.hosted_llm_request(method, path, bearer=key, body=body, timeout=timeout), "", None
+    except requests.exceptions.Timeout:
+        return None, "timeout", CoreFailed("knovas_llm_timeout")
+    except requests.exceptions.RequestException:
+        return None, "no_connection", CoreFailed("knovas_llm_no_connection")
+    except Exception:  # noqa: BLE001 - anything else (a header the HTTP library refuses): no text of it travels on
+        return None, "error", CoreFailed("knovas_llm_error")
+
+
+def make_knovas_llm_generate(client: Any, *, api_key: Value, model: Value = DEFAULT_KNOVAS_LLM_MODEL,
+                             pseudonym: Optional[PseudonymFn] = None, record_usage: Optional[UsageFn] = None,
+                             time_left: Optional[Callable[[], float]] = None) -> GenerateFn:
+    """``generate(*, system_instruction, messages, max_tokens) -> str`` through the language model Knovas hosts.
+
+    ``client`` is the app's ``KnovasAPIClient``: the request presents its certificate (and the client renews it).
+    ``api_key`` and ``model`` are values or callables giving them, asked on every call (the settings, read through
+    the Resolver). ``pseudonym()`` gives the asking person's pseudonym (``identity.pseudonyms.pseudonym_for``) or
+    None when nobody is signed in: without a pseudonym of the right form nothing is sent. ``record_usage(provider=,
+    model=, input_tokens=, output_tokens=)`` is called once for every answer of the model (HTTP 200 with a JSON
+    object), with the tokens its ``usage`` names (0 for a count it does not name); a failure of it is logged by
+    its type and does not take the answer. ``time_left`` (PMVP-24): the seconds the answer's deadline leaves; the
+    request then ends by the wall clock within the smaller of ``KNOVAS_LLM_TIMEOUT_SECONDS`` and that
+    (``KnovasAPIClient.within_time``, which runs it through ``core.call_within``).
+
+    Never retried. Errors (each with a reason code and the status, never the answer's text): 429 ``CoreBusy``;
+    401, 403, every other status, a timeout, no connection, an answer that is not the expected shape, no key, no
+    pseudonym, no certificate (the secured API is not configured) ``CoreFailed``. One log line per call: the
+    model, the tokens, the milliseconds and the kind of outcome. Never the key, the question, a passage, the answer
+    or the pseudonym.
+    """
+
+    def generate(*, system_instruction: str, messages: List[Dict[str, str]], max_tokens: int) -> str:
+        started = time.monotonic()
+        name = _text(_read(model)) or DEFAULT_KNOVAS_LLM_MODEL
+        key = _usable_key(_read(api_key))
+        status: Optional[int] = None
+        tokens_in: Optional[int] = None
+        tokens_out: Optional[int] = None
+        answer: Optional[str] = None
+        outcome = "not_sent"
+        failure: Optional[CoreError] = None
+        person: Optional[str] = None
+        if not key:
+            failure = CoreFailed("knovas_llm_key_missing")
+        elif not _KNOVAS_LLM_MODEL.fullmatch(name):
+            failure = CoreFailed("knovas_llm_model_unknown")
+        elif not _secured(client):
+            failure = CoreFailed("secured_api_required")
+        else:
+            try:
+                person = pseudonym() if callable(pseudonym) else None
+            except Exception:  # noqa: BLE001 - no pseudonym, no request; its error is the pseudonym module's to log
+                person = None
+            if not isinstance(person, str) or not _PSEUDONYM.fullmatch(person):
+                failure = CoreFailed("knovas_llm_no_pseudonym")
+        if failure is None:
+            body: Dict[str, Any] = {
+                "model": name,
+                "messages": ([{"role": "system", "content": system_instruction}] if system_instruction else [])
+                + [{"role": m["role"], "content": m["content"]} for m in messages],
+                "max_tokens": int(max_tokens),
+                "user": person,
+                "chat_template_kwargs": {"enable_thinking": False},
+            }
+            response, outcome, failure = _hosted_llm_call(
+                client, "POST", KNOVAS_LLM_CHAT_PATH, key=key, body=body, timeout=KNOVAS_LLM_TIMEOUT_SECONDS,
+                time_left=time_left)
+            if response is not None:
+                raw_status = getattr(response, "status_code", None)
+                status = raw_status if isinstance(raw_status, int) and not isinstance(raw_status, bool) else 0
+                if status != 200:
+                    outcome, failure = _knovas_llm_failure(status)
+                else:
+                    try:
+                        payload = response.json()
+                    except ValueError:
+                        payload = None
+                    if isinstance(payload, dict):
+                        usage = payload.get("usage") if isinstance(payload.get("usage"), dict) else {}
+                        tokens_in, tokens_out = _tokens(usage.get("prompt_tokens")), _tokens(
+                            usage.get("completion_tokens"))
+                        _count_usage(record_usage, name, tokens_in, tokens_out)
+                        answer = _chat_content(payload)
+                    if answer is None:
+                        outcome, failure = "malformed", CoreFailed("knovas_llm_malformed", status=status)
+                    else:
+                        outcome = "ok"
+        logger.log(logging.INFO if failure is None else logging.WARNING,
+                   "Knovas Assistent: knovas_llm model=%s outcome=%s reason=%s status=%s prompt_tokens=%s "
+                   "completion_tokens=%s ms=%d", _safe_name(name), outcome,
+                   failure.reason if failure is not None else "-", _count(status), _count(tokens_in),
+                   _count(tokens_out), _ms(started))
+        if failure is not None:
+            # Raised here, outside every handler: no exception that may hold the key is its cause or its context.
+            raise failure
+        return strip_thinking(answer or "")
+
+    return generate
+
+
+def _chat_content(payload: Dict[str, Any]) -> Optional[str]:
+    """``choices[0].message.content`` of an OpenAI-style answer when it is text, else None."""
+    choices = payload.get("choices")
+    first = choices[0] if isinstance(choices, list) and choices else None
+    message = first.get("message") if isinstance(first, dict) else None
+    content = message.get("content") if isinstance(message, dict) else None
+    return content if isinstance(content, str) else None
+
+
+def _count_usage(record_usage: Optional[UsageFn], model: str, tokens_in: Optional[int],
+                 tokens_out: Optional[int]) -> None:
+    if record_usage is None:
+        return
+    try:
+        record_usage(provider=PROVIDER_KNOVAS_LLM, model=model, input_tokens=tokens_in or 0,
+                     output_tokens=tokens_out or 0)
+    except Exception as exc:  # noqa: BLE001 - the answer stands; the missing count is reported, by its type only
+        logger.error("Knovas Assistent: knovas_llm usage not recorded (%s)", type(exc).__name__)
+
+
+#: What the page shows for each outcome of this provider's connection test: today's words (``TEST_TEXTS``) where
+#: there are any.
+KNOVAS_LLM_TEST_ERROR_TEXT = "Fehler des Knovas LLM"
+KNOVAS_LLM_NO_CERTIFICATE_TEXT = "kein Zertifikat eingerichtet (gesicherte Knovas-API)"
+
+
+def knovas_llm_connection_test(client: Any, api_key: Optional[str], model: Any = None) -> Dict[str, Any]:
+    """The settings page's "Verbindung testen" for ``knovas_llm``: one ``GET /llm/v1/models`` with the key typed
+    or saved, through ``client`` (its certificate). No question, no passage and no pseudonym is sent.
+
+    ``{"ok": True, "message": "funktioniert", "model": ...}`` or ``{"ok": False, "error": <plain text>, "outcome":
+    <code>}``, in the words of ``connection_test``. When the answer is a list of models in the OpenAI shape and the
+    chosen model is not in it, the outcome is ``model_unknown``; an answer of another shape counts as working.
+    Never echoes the key; logs the outcome code only.
+    """
+    name = _text(model) or DEFAULT_KNOVAS_LLM_MODEL
+    outcome = "ok"
+    status: Optional[int] = None
+    key = _usable_key(api_key)
+    if not key:
+        outcome = "no_key"
+    elif client is None or not _secured(client):
+        outcome = "no_certificate"
+    else:
+        response, kind, _failure = _hosted_llm_call(client, "GET", KNOVAS_LLM_MODELS_PATH, key=key, body=None,
+                                                    timeout=KNOVAS_LLM_TEST_TIMEOUT_SECONDS)
+        if response is None:
+            outcome = "no_connection" if kind in ("timeout", "no_connection") else "error"
+        else:
+            raw_status = getattr(response, "status_code", None)
+            status = raw_status if isinstance(raw_status, int) and not isinstance(raw_status, bool) else 0
+            if status == 200:
+                if not _offers_model(response, name):
+                    outcome = "model_unknown"
+            elif status in KNOVAS_LLM_BUSY_STATUSES:
+                outcome = "busy"
+            elif status in (401, 403):
+                outcome = "key_refused"
+            else:
+                outcome = "error"
+    logger.info("Knovas Assistent: connection test knovas_llm %s", outcome)
+    if outcome == "ok":
+        return {"ok": True, "message": TEST_TEXTS["ok"], "model": name}
+    if outcome == "no_certificate":
+        text = KNOVAS_LLM_NO_CERTIFICATE_TEXT
+    elif outcome == "error":
+        text = KNOVAS_LLM_TEST_ERROR_TEXT + (f" (HTTP {status})" if status else "")
+    else:
+        text = TEST_TEXTS[outcome]
+        if outcome == "key_refused" and status == 403:
+            text += " (HTTP 403)"
+    return {"ok": False, "error": text, "outcome": outcome}
+
+
+def _offers_model(response: Any, name: str) -> bool:
+    """False only when the answer is a list of models in the OpenAI shape (``{"data": [{"id": ...}]}``) that does
+    not name ``name``. Any other answer says nothing about the model and counts as offering it."""
+    try:
+        payload = response.json()
+    except ValueError:
+        return True
+    data = payload.get("data") if isinstance(payload, dict) else None
+    if not isinstance(data, list) or not data:
+        return True
+    ids = [item.get("id") for item in data if isinstance(item, dict)]
+    if len(ids) != len(data) or not all(isinstance(i, str) for i in ids):
+        return True
+    return name in ids
+
+
+# ---------------------------------------------------------------------------
 # The settings page: "Verbindung testen" and what is missing
 # ---------------------------------------------------------------------------
 
@@ -659,6 +976,16 @@ _OUTCOME_BY_REASON = {
 KEY_MISSING_TEXT = (
     "Anbieter anthropic ist gew\u00e4hlt, aber es ist kein lesbarer Schl\u00fcssel gesetzt: "
     "So kann der Knovas Assistent nicht antworten."
+)
+#: The same for the language model Knovas hosts (PMVP-26).
+KNOVAS_LLM_KEY_MISSING_TEXT = (
+    "Anbieter knovas_llm ist gew\u00e4hlt, aber es ist kein lesbarer Schl\u00fcssel gesetzt: "
+    "So kann der Knovas Assistent nicht antworten."
+)
+#: ``knovas_llm`` sends a pseudonym, whose secret is sealed with the installation's settings key.
+KNOVAS_LLM_NEEDS_SETTINGS_KEY_TEXT = (
+    "Anbieter knovas_llm braucht den Schl\u00fcssel der Installation f\u00fcr Geheimnisse (PLATFORM_SETTINGS_KEY): "
+    "Ohne ihn gibt es kein Pseudonym, und der Knovas Assistent schickt nichts."
 )
 
 
@@ -707,14 +1034,21 @@ BRAIN_MCP_KEY_MISSING_TEXT = (
 
 
 def settings_problems(settings: Any) -> Dict[str, str]:
-    """What the settings page says next to a setting: the key is missing while anthropic is chosen; and, with
-    \u00abBrain-Werkzeuge\u00bb chosen (a deployment may pin them past the page's refusal), another provider, no gateway
-    key or an address that is refused."""
+    """What the settings page says next to a setting: the key is missing while anthropic is chosen (or the key of
+    the language model Knovas hosts while knovas_llm is, PMVP-26, which also needs the installation's settings key
+    for its pseudonyms); and, with \u00abBrain-Werkzeuge\u00bb chosen (a deployment may pin them past the page's refusal),
+    another provider, no gateway key or an address that is refused."""
     problems: Dict[str, str] = {}
     try:
         provider = chosen_provider(settings.value(SETTING_PROVIDER))
         if provider == PROVIDER_ANTHROPIC and not _text(settings.secret(SETTING_API_KEY)):
             problems[SETTING_API_KEY] = KEY_MISSING_TEXT
+        if provider == PROVIDER_KNOVAS_LLM:
+            if not _text(settings.secret(SETTING_KNOVAS_LLM_KEY)):
+                problems[SETTING_KNOVAS_LLM_KEY] = KNOVAS_LLM_KEY_MISSING_TEXT
+            box = getattr(settings, "box", None)
+            if box is not None and not getattr(box, "available", True):
+                problems[SETTING_PROVIDER] = KNOVAS_LLM_NEEDS_SETTINGS_KEY_TEXT
         mode = chosen_mode(settings.value(SETTING_MODE))
         if mode == MODE_BRAIN_GRAPH and provider != PROVIDER_ANTHROPIC:
             problems[SETTING_MODE] = BRAIN_GRAPH_NEEDS_ANTHROPIC

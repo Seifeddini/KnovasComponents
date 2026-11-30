@@ -58,6 +58,7 @@ _ROUTE_ID = '{id}'
 #: The Core's routes this client calls, with ``{id}`` where the path carries an id.
 _ROUTE_TEMPLATES = (
     '/secured/health', '/secured/query', '/secured/llm/generate', '/secured/sign_certificate',
+    '/llm/v1/chat/completions', '/llm/v1/models',
     '/secured/init_document_transmission', '/secured/transmit_document_part',
     '/secured/delete_information_object', '/secured/delete_all_documents',
     '/secured/agents/{id}/claims',
@@ -105,6 +106,12 @@ def _code_or_none(value: Any) -> Optional[str]:
     """An error code the client's own errors may carry: a short identifier, else None (RB-FIX-2)."""
     return value if isinstance(value, str) and _SHORT_CODE.fullmatch(value) else None
 
+
+#: The routes of the language model Knovas hosts (PMVP-26), as ``(method, path)``: the only ones
+#: ``KnovasAPIClient.hosted_llm_request`` sends. Planned on the Core's side, not final: one place to change.
+HOSTED_LLM_CHAT_PATH = '/llm/v1/chat/completions'
+HOSTED_LLM_MODELS_PATH = '/llm/v1/models'
+HOSTED_LLM_PATHS = frozenset({('POST', HOSTED_LLM_CHAT_PATH), ('GET', HOSTED_LLM_MODELS_PATH)})
 
 #: Inside ``KnovasAPIClient.within_time`` a retry is made only when at least this many seconds remain after its wait
 #: (PMVP-24): an attempt with less would only use up the answer's deadline.
@@ -2876,6 +2883,58 @@ class KnovasAPIClient:
                     response.status_code, elapsed_ms(),
                     result['prompt_tokens'], result['completion_tokens'])
         return result
+
+    def hosted_llm_request(
+        self,
+        method: str,
+        path: str,
+        *,
+        bearer: str,
+        body: Optional[Dict[str, Any]] = None,
+        timeout: Optional[float] = None,
+    ) -> requests.Response:
+        """One request to the language model Knovas hosts (PMVP-26): ``POST /llm/v1/chat/completions`` or
+        ``GET /llm/v1/models``, on the secured API's own host and port (``api.base_url``).
+
+        For the Knovas Assistent's provider ``knovas_llm`` only (``assistant.providers``). The request goes through
+        this client's session, so it presents the tenant's client certificate exactly as a ``/secured/*`` call
+        does, and the certificate's renewal is this client's (``_ensure_certificate_freshness``): there is no
+        second place for certificates. ``bearer`` is the tenant's key for the language model, sent as
+        ``Authorization: Bearer``; this client's own ``api.api_key`` is not sent.
+
+        Behind these paths stands third-party software, so nothing about the person travels: **no principal
+        assertion, no declared actor and no signature header**, whoever is signed in and whatever
+        ``asserting_for`` names. The body is sent exactly as given (the caller puts the person's pseudonym in it).
+
+        One request, never retried. The answer is returned whatever its status (the caller maps it; nothing of its
+        body is logged here). Inside ``within_time`` it ends by the wall clock like every request of this client
+        (PMVP-24). ``timeout`` replaces ``http_read_timeout``.
+
+        Raises:
+            ValueError: ``path`` is not one of ``HOSTED_LLM_PATHS`` or ``method`` does not fit it (nothing sent).
+            RuntimeError: the secured API is not configured, so there is no certificate to present (nothing sent).
+            requests.exceptions.RequestException: no answer (a timeout, no connection), naming the route only.
+        """
+        if (str(method).upper(), path) not in HOSTED_LLM_PATHS:
+            raise ValueError("not a route of the hosted language model")
+        if not self.mtls_enabled:
+            raise RuntimeError("mTLS cert paths are not configured; the hosted language model is reached with the "
+                               "tenant's certificate only")
+        self._rate_limit()
+        self._ensure_certificate_freshness()
+        headers = {
+            'Content-Type': 'application/json',
+            'User-Agent': 'DocBridge-Integration/1.0',
+            'Authorization': f'Bearer {bearer}',
+        }
+        return self._send(
+            str(method).upper(), path,
+            url=f"{self.base_url}{path}",
+            json=body,
+            headers=headers,
+            timeout=self.http_read_timeout if timeout is None else timeout,
+            allow_redirects=False,
+        )
 
     def document_text(
         self,

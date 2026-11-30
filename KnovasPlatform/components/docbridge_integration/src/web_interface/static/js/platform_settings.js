@@ -3,8 +3,9 @@
  * Each setting shows its current value and where it comes from (Installation, Seite, Standard).
  * A value the installation pins is read-only. A secret is a write-only field: the page only says
  * whether it is set. Save sends the changed values with the CSRF token; "Zurücksetzen" removes
- * the page's value. The bundle source and the token each have a Test; the Knovas Assistent's key has
- * "Verbindung testen" (PMVP-25), and the page says when anthropic is chosen without a key. Under the answer mode
+ * the page's value. The bundle source and the token each have a Test; the Knovas Assistent's keys (Claude's and
+ * the hosted language model's, PMVP-26) have "Verbindung testen" (PMVP-25), and the page says when a provider is
+ * chosen without its key. Under the answer mode
  * stands one warning line (state.warnings, PMVP-20 brain-mcp); a refused save shows the server's own words.
  */
 (function () {
@@ -16,6 +17,8 @@
     const csrf = box.dataset.csrf || '';
     const pending = {};                    // key -> new value (null: remove the page's value)
     let state = null;
+    // The secrets whose Test is a connection test of the Knovas Assistent's provider.
+    const CONNECTION_TESTS = ['assistant.anthropic_api_key', 'assistant.knovas_llm_api_key'];
 
     function el(tag, attrs, children) {
         const node = document.createElement(tag);
@@ -79,7 +82,7 @@
                 oninput: (e) => { if (e.target.value) pending[s.key] = e.target.value; else delete pending[s.key]; } });
             const said = !s.set ? 'nicht gesetzt' : (s.readable === false ? 'gesetzt, aber mit diesem Schlüssel nicht lesbar – neu eingeben' : 'gesetzt');
             const parts = [input, el('span', { class: 'platform-settings-state', text: said }),
-                ...testButton(s, () => input.value || null, s.key === 'assistant.anthropic_api_key' ? 'Verbindung testen' : null)];
+                ...testButton(s, () => input.value || null, CONNECTION_TESTS.includes(s.key) ? 'Verbindung testen' : null)];
             if (!s.secrets) parts.push(el('p', { class: 'platform-settings-error', text: s.secrets_reason }));
             return parts;
         }

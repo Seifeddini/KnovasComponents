@@ -3,7 +3,8 @@
 Admins only, as the admin console: anyone else gets 403 here and does not see the section. Every
 POST passes the app's X-CSRF-Token gate. A secret never appears in a response: the page shows
 whether it is set, and a Test proves it works. The Knovas Assistent's key has "Verbindung testen"
-(PMVP-25): one call to Claude with an invented passage and question, never a customer's text. Under the answer mode
+(PMVP-25): one call to Claude with an invented passage and question, never a customer's text; the key of the
+language model Knovas hosts has it too (PMVP-26): one request for the list of models, no text at all. Under the answer mode
 the page always shows one warning line, and a save that would leave \u00abBrain-Werkzeuge\u00bb (``assistant.mode``
 ``brain_mcp``) without the provider anthropic, the Claude API key or the gateway key is refused with its own words
 (PMVP-20 brain-mcp).
@@ -27,6 +28,8 @@ BUNDLE_KEY = "views.config_source"
 TOKEN_KEY = "views.change_requests.github_token"
 ASSISTANT_KEY = "assistant.anthropic_api_key"        # the Knovas Assistent's key: "Verbindung testen"
 ASSISTANT_MODEL = "assistant.model"
+KNOVAS_LLM_KEY = "assistant.knovas_llm_api_key"      # the hosted language model's key: "Verbindung testen" (PMVP-26)
+KNOVAS_LLM_MODEL = "assistant.knovas_llm_model"
 
 
 def create_settings_blueprint(resolver: ps.Resolver, *, gate: Any,
@@ -35,7 +38,8 @@ def create_settings_blueprint(resolver: ps.Resolver, *, gate: Any,
                               bundle_github: Callable[[str], Any],
                               repository: Callable[[], str],
                               make_repo: Callable[[str, str], Any],
-                              anthropic_client: Optional[Callable[..., Any]] = None) -> Blueprint:
+                              anthropic_client: Optional[Callable[..., Any]] = None,
+                              knovas_client: Optional[Callable[[], Any]] = None) -> Blueprint:
     """Build the blueprint.
 
     Args:
@@ -47,6 +51,8 @@ def create_settings_blueprint(resolver: ps.Resolver, *, gate: Any,
         repository: the knowledge-base repository the token is for.
         make_repo: (repository, token) -> GitHub client, for testing a token.
         anthropic_client: the Claude client factory for "Verbindung testen" (tests); None: the SDK's.
+        knovas_client: gives the app's Knovas client, whose certificate "Verbindung testen" of the hosted language
+            model presents (PMVP-26); None: that test says there is no certificate.
     """
     bp = Blueprint("platform_settings", __name__)
 
@@ -131,6 +137,12 @@ def create_settings_blueprint(resolver: ps.Resolver, *, gate: Any,
             api_key = str(value).strip() if value not in (None, "") else resolver.secret(ASSISTANT_KEY)
             return jsonify(assistant_providers.connection_test(
                 api_key, resolver.value(ASSISTANT_MODEL), client_factory=anthropic_client))
+        if key == KNOVAS_LLM_KEY:
+            # As above: the typed key, else the saved one; never echoed. One GET for the list of models.
+            api_key = str(value).strip() if value not in (None, "") else resolver.secret(KNOVAS_LLM_KEY)
+            return jsonify(assistant_providers.knovas_llm_connection_test(
+                knovas_client() if knovas_client is not None else None, api_key,
+                resolver.value(KNOVAS_LLM_MODEL)))
         return jsonify({"ok": False, "error": f"Für {key} gibt es keinen Test."}), 404
 
     return bp

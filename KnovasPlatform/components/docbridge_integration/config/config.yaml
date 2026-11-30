@@ -398,12 +398,16 @@ builder:
 
 # The Knovas Assistent (PMVP-25), editable on the settings page (settings registry assistant.*): the switch (aus by
 # default; an or aus, the environment also takes true or false), the provider of its language model (knovas: the
-# Core's /secured/llm/generate; anthropic: Claude, called by the Platform itself) and, with anthropic, the model. Its
+# Core's /secured/llm/generate; anthropic: Claude, called by the Platform itself; knovas_llm: the language model
+# Knovas hosts, called by the Platform itself, PMVP-26) and, with anthropic, the model. Its
 # API key is a secret of the registry (assistant.anthropic_api_key), never a value here.
 assistant:
   enabled: "${ASSISTANT_ENABLED:-aus}"
   provider: "${ASSISTANT_PROVIDER:-knovas}"
   model: "${ASSISTANT_MODEL:-claude-opus-5-5}"
+  # With knovas_llm (PMVP-26): the model's name. The tenant's key for it is a secret of the registry
+  # (assistant.knovas_llm_api_key), never a value here and never an environment variable.
+  knovas_llm_model: "${ASSISTANT_KNOVAS_LLM_MODEL:-knovas-llm-v1}"
   # «Brain-Werkzeuge» (PMVP-20 brain-mcp): passages (the default), brain_mcp, or brain_graph («Wissensgraph»,
   # PMVP-20 brain-graph: Claude reads the knowledge graph with tools the Platform runs), and the Knovas MCP gateway
   # Claude calls for brain_mcp.

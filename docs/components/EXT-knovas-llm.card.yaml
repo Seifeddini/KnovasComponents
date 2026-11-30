@@ -1,0 +1,98 @@
+# Component card (format 2) of EXT-KNOVAS-LLM; written for PMVP-26 of BET-2026-11-platform-mvp: the Knovas Assistent
+# gets a third provider, the language model Knovas hosts, which the Platform calls itself. What the Knovas Assistent
+# (L2-PLATFORM-ASSISTANT) relies on at that address. The other side is planned, not built: every line here is what the
+# work order (docs/platform-mvp/work-orders/PMVP-26.md) says of it, shown against a fake server only. Edit this file,
+# then `brain-runner card render`; the page beside it is generated.
+card: 2
+id: EXT-KNOVAS-LLM
+name: The language model Knovas hosts (external, planned)
+kind: external
+owner: ROLE-ENGINE-OWNER
+purpose: The language model Knovas hosts for a tenant, reached on the secured API's own host under the path prefix
+  /llm, as far as this repository asks it for one whole answer in the OpenAI format with the tenant's certificate and
+  the tenant's key for the model.
+not_responsible_for:
+- Knowing who asks; third-party software stands behind the route, and the caller sends a pseudonym in place of the
+  person (never a principal assertion, an actor or a signature header on these paths).
+- Deciding what the model reads; the caller sends it (for the Knovas Assistent, only the passages the person's own
+  search returned, the question and its history).
+- Checking the answer; the Knovas Assistent's check does (statements with a source and a quote).
+- Turning a pseudonym back into a person; only the installation that made it can.
+terms:
+- pseudonym (HMAC-SHA256 of a person's id under a secret of the Platform's installation, 64 lower-case hex
+  characters; the request's user field)
+- tenant's key (a key Knovas issues a tenant for the language model; not the MCP gateway's key)
+operations:
+- id: chat_completions
+  name: POST /llm/v1/chat/completions - one whole answer in the OpenAI format, not streamed, thinking switched off
+  entrance: http
+  ref: /llm/v1/chat/completions
+- id: models
+  name: GET /llm/v1/models - the models the key may ask
+  entrance: http
+  ref: /llm/v1/models
+contract:
+  chat_completions:
+    needs:
+    - id: EXT-KNOVAS-LLM/chat_completions/N-1
+      statement: The connection presents the tenant's client certificate, as on /secured/*, and the request carries
+        the tenant's key for the model as Authorization Bearer and a user field (the pseudonym).
+      risk_class: critical
+      evidence:
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_assistant_knovas_llm.py
+        checks:
+        - test_the_request_carries_the_certificate_and_the_key
+        - test_without_the_client_certificate_the_host_is_not_reached
+        - test_the_request_is_the_ordered_shape_and_nothing_else
+    promises:
+    - id: EXT-KNOVAS-LLM/chat_completions/P-1
+      statement: 'A request with model (knovas-llm-v1 by default), messages (roles system, user, assistant),
+        max_tokens, user and chat_template_kwargs {enable_thinking: false}, without stream and without cache_salt, is
+        answered whole in the OpenAI format: choices[0].message.content is the text, usage names prompt_tokens and
+        completion_tokens, model the model that answered.'
+      risk_class: standard
+      evidence:
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_assistant_knovas_llm.py
+        checks:
+        - test_the_request_is_the_ordered_shape_and_nothing_else
+        - test_the_answer_is_the_content
+        - test_the_usage_of_an_answer_is_counted_once
+    - id: EXT-KNOVAS-LLM/chat_completions/P-2
+      statement: 'An error is an HTTP status: 429 busy (ask again later), 401 the key refused, 403 the key does not
+        belong to the certificate''s tenant, 400 a request without user, 5xx a failure; no answer is no connection or
+        a timeout. The caller treats only 429 as busy and every other status as failed, so it does not depend on what
+        400 and 403 mean.'
+      risk_class: standard
+      evidence:
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_assistant_knovas_llm.py
+        checks:
+        - test_only_429_is_busy_and_every_error_is_a_code_and_a_status
+        - test_a_timeout_fails_as_a_timeout_within_the_time_left
+        - test_no_connection_fails_without_a_retry
+  models:
+    promises:
+    - id: EXT-KNOVAS-LLM/models/P-1
+      statement: With the certificate and the key it answers 200; a refused key answers 401 or 403. The caller reads
+        the list only when it has the OpenAI shape (data with an id per model).
+      risk_class: standard
+      evidence:
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_settings_knovas_llm.py
+        checks:
+        - test_the_typed_key_is_tested_with_one_request_for_the_models_and_never_echoed
+        - test_a_refusal_is_said_in_the_pages_words_and_nothing_of_the_answer_is_shown
+        - test_a_list_of_another_shape_says_nothing_against_the_model
+review:
+- at: /contract
+  why: 'The other side is planned, not built (PMVP-26''s work order: "Gegenseite (geplant, noch nicht gebaut: gegen
+    einen Fake testen)"). The evidence runs the Platform''s real client against tests/fake_knovas_llm.py, an HTTPS
+    server on 127.0.0.1 that requires a client certificate and answers what the work order describes: it shows what is
+    relied on, not that Knovas keeps it. The two paths and the statuses 400 and 403 are the planner''s assumptions.'
+- at: /owner
+  why: Proposed owner of this card (what this repository relies on); confirmed by a person (Software Map K4).
+- at: /purpose
+  why: The provider knovas of the Knovas Assistent reaches a language model through the Core's /secured/llm/generate
+    (EXT-BRAIN-API); this card is the direct route past the Core, which the Platform calls itself.

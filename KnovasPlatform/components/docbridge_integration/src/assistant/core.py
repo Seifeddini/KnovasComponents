@@ -63,8 +63,10 @@ a deadline says which step ran out of time and the durations, nothing else.
 **make_service** (PMVP-25) is the switch and the provider the customer chose:
 ``OFF`` while ``assistant.enabled`` is off, else the service with ``make_search``
 and the generate of ``assistant.provider`` (``knovas``: ``make_generate``;
-``anthropic``: ``assistant.providers.make_anthropic_generate``), all read
-through the settings' Resolver::
+``anthropic``: ``assistant.providers.make_anthropic_generate``; ``knovas_llm``,
+PMVP-26: ``assistant.providers.make_knovas_llm_generate``, the language model
+Knovas hosts, called through this client with the asking person's pseudonym),
+all read through the settings' Resolver::
 
     service = make_service(app.extensions["platform_settings"], api_client,
                            split=app.extensions["experiments"]["search"].split,
@@ -103,9 +105,9 @@ logger = logging.getLogger(__name__)
 ANSWER_DEADLINE_SECONDS = 150.0
 #: The generation is not started with less than this many seconds left: it would only run out of time.
 MIN_GENERATE_SECONDS = 30.0
-#: The reasons of a ``CoreFailed`` that are a timeout: the Core's generation (``knovas_client.llm_generate``) and
-#: Claude's (``providers``). They are read as busy (D1).
-TIMEOUT_REASONS = frozenset({"timeout", "anthropic_timeout"})
+#: The reasons of a ``CoreFailed`` that are a timeout: the Core's generation (``knovas_client.llm_generate``),
+#: Claude's and the hosted language model's (``providers``; PMVP-26). They are read as busy (D1).
+TIMEOUT_REASONS = frozenset({"timeout", "anthropic_timeout", "knovas_llm_timeout"})
 
 
 T = TypeVar("T")
@@ -356,7 +358,9 @@ OFF = "off"
 
 def make_service(settings: Any, client: Any, *, split: SplitFn, user_key: UserKey = None,
                  anthropic_client: Optional[Callable[..., Any]] = None,
-                 deadline: Optional[Deadline] = None) -> Any:
+                 deadline: Optional[Deadline] = None,
+                 pseudonym: Optional[Callable[[], Optional[str]]] = None,
+                 usage: Optional[Callable[..., None]] = None) -> Any:
     """The assistant as the settings say now (PMVP-25): ``OFF``, or an ``AssistantService``.
 
     ``settings`` is the installation's ``platform_settings.Resolver`` (``app.extensions["platform_settings"]``);
@@ -365,7 +369,11 @@ def make_service(settings: Any, client: Any, *, split: SplitFn, user_key: UserKe
     the provider (POST-02), with ``make_read_text``'s reader for the context around each hit (PMVP-20 context),
     and ``assistant.provider`` chooses the generate: ``knovas`` is ``make_generate``, the
     Core's call exactly as before; ``anthropic`` is ``providers.make_anthropic_generate`` on the key and the model
-    of the settings, read on every call. A provider that is not offered fails every answer (``failed``).
+    of the settings, read on every call; ``knovas_llm`` (PMVP-26) is ``providers.make_knovas_llm_generate`` on
+    ``client`` (its certificate), the key and the model of the settings, ``pseudonym`` (a callable giving the asking
+    person's pseudonym, or None for nobody; without it every answer of this provider fails and nothing is sent) and
+    ``usage`` (a callable that counts an answer's tokens for that person). The two are used by ``knovas_llm`` only.
+    A provider that is not offered fails every answer (``failed``).
     ``anthropic_client`` replaces the SDK's client factory (tests). ``deadline`` (PMVP-24) is the answer's, started
     by the route; without one the search and the generation wait as long as before, and a timeout is busy all the
     same.
@@ -390,6 +398,15 @@ def make_service(settings: Any, client: Any, *, split: SplitFn, user_key: UserKe
             api_key=lambda: settings.secret(providers.SETTING_API_KEY),
             model=lambda: settings.value(providers.SETTING_MODEL),
             client_factory=anthropic_client,
+            time_left=deadline.left if deadline is not None else None,
+        ), deadline)
+    elif provider == providers.PROVIDER_KNOVAS_LLM:
+        generate = in_time(providers.make_knovas_llm_generate(
+            client,
+            api_key=lambda: settings.secret(providers.SETTING_KNOVAS_LLM_KEY),
+            model=lambda: settings.value(providers.SETTING_KNOVAS_LLM_MODEL),
+            pseudonym=pseudonym,
+            record_usage=usage,
             time_left=deadline.left if deadline is not None else None,
         ), deadline)
     else:

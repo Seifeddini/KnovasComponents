@@ -992,7 +992,10 @@ def install_assistant(app: Flask, *, client: Any, identity_gate: Any, split: Cal
     The service is built per request, inside it, by PMVP-25's ``make_service`` on the settings' Resolver: so the
     switch and the provider apply without a restart (``assistant/README.md``, "Wiring"). It answers as the Knovas
     Assistent for the signed-in person (``AsTheAssistant``, RB-6): the client signs every call with the assistant's
-    claim narrowed to that person. A test replaces ``app.extensions["assistant"]["service"]``.
+    claim narrowed to that person. A test replaces ``app.extensions["assistant"]["service"]``. With the provider
+    ``knovas_llm`` (PMVP-26) the model is called with the signed-in person's pseudonym (``identity.pseudonyms``; that
+    call carries no claim at all) and each answer's tokens are counted for that person
+    (``identity.assistant_usage``); the other providers use neither.
 
     With personal accounts on (an identity gate), ``ChatRetentionJob`` runs in this worker whatever the switch says
     (chats stored earlier still expire, D3): its first tick is an hour after the start; it does not start for an
@@ -1001,13 +1004,40 @@ def install_assistant(app: Flask, *, client: Any, identity_gate: Any, split: Cal
     """
     from identity.chats import ChatRetentionJob
 
+    def pseudonym() -> Optional[str]:
+        """The signed-in person's pseudonym towards the language model Knovas hosts (PMVP-26), or None: nobody is
+        signed in, or no pseudonym can be made now (then the provider ``knovas_llm`` sends nothing)."""
+        from identity import pseudonyms
+
+        person = identity_gate.current_user() if identity_gate is not None else None
+        if person is None:
+            return None
+        try:
+            return pseudonyms.pseudonym_for(identity_gate.connection(), app.extensions["platform_settings"].box,
+                                            person.id)
+        except Exception as exc:  # noqa: BLE001 - no pseudonym, no request; the reason by its code or type only
+            reason = exc.reason if isinstance(exc, pseudonyms.PseudonymUnavailable) else type(exc).__name__
+            logger.warning("Fragen: no pseudonym for the hosted language model (%s)", reason)
+            return None
+
+    def count_usage(*, provider: str, model: str, input_tokens: int, output_tokens: int) -> None:
+        """One answer of a provider and its tokens, counted for the signed-in person (PMVP-26): numbers only."""
+        from identity.assistant_usage import UsageStore
+
+        person = identity_gate.current_user() if identity_gate is not None else None
+        if person is None:
+            raise LookupError("nobody is signed in")
+        UsageStore(identity_gate.connection()).add(person.id, provider=provider, model=model,
+                                                   input_tokens=input_tokens, output_tokens=output_tokens)
+
     def build_service():
         from assistant.core import OFF, make_service
         from web_interface import doc_fields_routes
 
         service = make_service(app.extensions["platform_settings"], client, split=split,
                                user_key=lambda: doc_fields_routes.user_key_for(identity_gate),
-                               deadline=g.get("assistant_deadline"))
+                               deadline=g.get("assistant_deadline"),
+                               pseudonym=pseudonym, usage=count_usage)
         if service is OFF:
             return OFF
         return AsTheAssistant(service, client=client, identity_gate=identity_gate)
