@@ -12,14 +12,14 @@ one that fails is left out. Where a turn makes no claim about the documents (a g
 question back when a request is too vague, or "nothing fits, ask me like this"), it may answer in its own words: a
 short **reply** without a source, which the Platform checks too (PMVP-20 conversation, below). Only when neither a
 statement nor a reply is left does it say "Dazu finde ich nichts in Ihren Quellen" and list the nearest passages
-instead of answering from general knowledge. Answers are signed «Knovas Assistent», never with a model's name; on «Fragen» the model picker names the models an administrator allowed («Claude Opus 5.5», a Knovas LLM model by its name), so a person sees which model she asks (the founding engineer, 30 November, PMVP-27).
+instead of answering from general knowledge. Answers are signed «Knovas Assistent», never with a model's name; on «Assistent» the model picker names the models an administrator allowed («Claude Opus 5.5», a Knovas LLM model by its name), so a person sees which model she asks (the founding engineer, 30 November, PMVP-27).
 
 ## What a person can do with it
 
-- **Ask under «Fragen»** (PMVP-27, built 30 Nov, not verified): the Workspace's menu has two entries, «Fragen» and
-  «Suchen». «Fragen» opens a chat start page: «Was möchten Sie wissen?» in the middle, one large box under it, the
+- **Ask under «Assistent»** (PMVP-27, built 30 Nov, not verified): the Workspace's menu has two entries, «Assistent» and
+  «Dokumentensuche». «Assistent» opens a chat start page: «Was möchten Sie wissen?» in the middle, one large box under it, the
   model picker at its bottom left and the send button at its right; Enter sends, Shift+Enter starts a new line.
-  «Suchen» is the document search and nothing else. (Until PMVP-27 one box on the search page asked or searched,
+  «Dokumentensuche» is the document search and nothing else. (Until PMVP-27 one box on the search page asked or searched,
   with a switch "Fragen / Suchen", PMVP-22a.)
 - **Choose the model** (PMVP-27): the picker lists the models an administrator allowed («Claude Opus 5.5», «Claude
   Sonnet 5.5», «Claude Haiku 5.5», «Claude Haiku 4.5» with Anthropic; a Knovas LLM model by its name), the default
@@ -54,7 +54,7 @@ instead of answering from general knowledge. Answers are signed «Knovas Assiste
   chat («Nachfragen oder etwas Neues fragen …», the same box as on the start page, with the picker) asks a follow-up
   there. «Und wer hat unterschrieben?» after a question on
   a contract is searched together with that question, so it finds the same contract.
-- **Find her chats again** (PMVP-23): the sidebar shows «+ Neue Frage» (to the start page) and her newest 20 chats
+- **Find her chats again** (PMVP-23): the sidebar shows «+ Neuer Chat» (to the start page) and her newest 20 chats
   under «Heute», «Diese Woche» and «Früher», the open one marked; «Alle Gespräche» lists every chat, 50 a page. She
   opens one and reads it as it was answered, asks on in it, or deletes it: «Gespräch löschen» asks in a Knovas dialog
   («Abbrechen» or «Löschen»; Escape cancels), never in the browser's own; without JavaScript a page asks the same
@@ -221,6 +221,7 @@ default.
 | 22 Nov | founder | «Brain-Werkzeuge»: the LLM with access to the Brain's MCP tools, as an answer mode now; only without «Ein» |
 | 30 Nov | founding engineer | «Knovas LLM» (PMVP-26): the usage table is `llm_usage` with the columns `input_count` and `output_count`; the audit row of a resolved pseudonym does not name the person; usage stands on «Einstellungen»; no temperature is sent; a changed settings key stops the provider until the old key is back, and no new secret can be started |
 | 30 Nov | founding engineer | PMVP-27: «Fragen» and «Suchen» apart, a chat start page («Was möchten Sie wissen?»), an administrator allows the models people may choose (Anthropic: `assistant.models`; Knovas LLM: `assistant.knovas_llm_models`, not checked against the gateway; Knovas (the Core): no picker); the server answers with the chosen allowed model and refuses any other; the default is preselected and nothing about the model is stored; the picker names models, answers stay «Knovas Assistent»; a Knovas dialog instead of the browser's for every confirmation |
+| 30 Nov | founding engineer | After seeing PMVP-27's build: the two entries are named «Assistent» (the chat) and «Dokumentensuche» (the classic search), so it is clear which is which; «+ Neue Frage» becomes «+ Neuer Chat». Addresses, order and icons stay; the coordinator changed PMVP-27's and PMVP-11's frozen tests for it (`decisions/PMVP-27-menu-names.md`) |
 
 ## Known limits and open points
 

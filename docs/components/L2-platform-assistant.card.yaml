@@ -98,7 +98,7 @@ not_responsible_for:
   plan § 5.2, step 2, POST-02 as amended).
 - Deciding who may see a document; the Brain's search does, as the signed-in person.
 - The search page and the document view; they belong to the Platform's web app (since PMVP-27 the search page draws
-  the search box only, whatever the switch; asking is the Workspace's entry «Fragen»).
+  the search box only, whatever the switch; asking is the Workspace's entry «Assistent»).
 - Opening a document from a reference; the web app's file routes serve what retrieval handed the person.
 terms:
 - reference (a number in an answer that points to a passage retrieved for this person in this chat)
@@ -957,7 +957,7 @@ contract:
     needs:
     - id: L2-PLATFORM-ASSISTANT/http.GET.fragen/N-1
       statement: 'The caller is signed in (else the login gate sends them to sign in), the assistant is switched on and
-        personal accounts are on (else 404, and the Workspace menu has no «Fragen»).'
+        personal accounts are on (else 404, and the Workspace menu has no «Assistent»).'
       risk_class: standard
       evidence:
       - kind: test

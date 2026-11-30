@@ -194,8 +194,7 @@
     .app-shell .app-sidebar .app-nav-group { flex: none; margin: 0 6px 0 7px; }
 }
 
-/* The person's chats under the menu (PMVP-23, _sidebar.html's block <nav data-chats>): "+ Neue Frage" as the one
-   filled button, then the chats by their last change ("Heute", "Diese Woche", "Frueher") as entries of the menu,
+/* The person's chats under the menu (PMVP-23, _sidebar.html's block <nav data-chats>), after a faint line: the chats by their last change ("Heute", "Diese Woche", "Frueher") as entries of the menu,
    the open one marked as the current entry, "Alle Gespraeche" when there are more. The block is hooked on
    its data attributes, so the menu's own rules stay as they are. A title is one line, cut with an ellipsis. */
 .app-shell .app-sidebar [data-chats] {
@@ -204,17 +203,20 @@
     gap: 2px;
     min-width: 0;
     margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid color-mix(in srgb, var(--k-color-border) 55%, transparent);
 }
-.app-shell .app-sidebar [data-chats] [data-chats-new] {
+/* «+ Neuer Chat», the one filled button, at the top above the menu (founding engineer, 2026-11-30). */
+.app-shell .app-sidebar [data-chats-new] {
     justify-content: center;
     min-height: var(--k-control-height);
-    margin-bottom: 8px;
+    margin-bottom: 12px;
     border-radius: var(--k-radius-button);
     background: var(--k-color-accent);
     color: var(--k-color-text-inverse);
     font-weight: var(--k-weight-medium);
 }
-.app-shell .app-sidebar [data-chats] [data-chats-new]:hover {
+.app-shell .app-sidebar [data-chats-new]:hover {
     background: var(--k-color-accent-hover);
     color: var(--k-color-text-inverse);
 }
@@ -237,7 +239,8 @@
 }
 .app-shell .app-sidebar [data-chats] [data-chats-all] { color: var(--k-color-accent); }
 
-/* Narrow windows: the block is a row of its own under the menu's row: "+ Neue Frage" and "Gespraeche". The list
+/* Narrow windows: "+ Neuer Chat" stands in the top row beside the logo; the block is a row of its own under the
+   menu's row: "Gespraeche". The list
    is folded behind "Gespraeche" (the checkbox before it, out of sight but in the keys' reach) and opens under the
    row as a column as wide as the head, so nothing scrolls sideways. */
 @media (max-width: 900px) {
@@ -251,7 +254,8 @@
         margin-top: 0;
         padding: 0 2px 4px;
     }
-    .app-shell .app-sidebar [data-chats] [data-chats-new] { flex: 0 0 auto; margin-bottom: 0; }
+    .app-shell .app-sidebar [data-chats] { border-top: 0; padding-top: 0; }
+    .app-shell .app-sidebar [data-chats-new] { order: 2; flex: 0 0 auto; margin-bottom: 0; }
     .app-shell .app-sidebar [data-chats] [data-chats-fold] {
         display: block;
         position: absolute;

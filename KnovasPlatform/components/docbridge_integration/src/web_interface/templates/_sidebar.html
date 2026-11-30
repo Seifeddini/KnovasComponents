@@ -6,10 +6,10 @@
    Expects: app_title, company_name. Everything else is optional, and what is missing draws nothing:
    - nav_area ('work' | 'admin'): the area. The web app sets it from the address (a page under /admin is
      'admin'). Without it, a page that names its Admin page (admin_tab) is 'admin', every other one 'work'.
-   - Workspace: the menu «Fragen» (/fragen, the Knovas Assistent's chat start page) then «Suchen» (/, the
-     document search; PMVP-27). «Fragen» is drawn only while assistant_menu_on() says the start page answers
+   - Workspace: the menu «Assistent» (/fragen, the Knovas Assistent's chat start page) then «Dokumentensuche»
+     (/, the document search; PMVP-27). «Assistent» is drawn only while assistant_menu_on() says the start page answers
      (web_interface/assistant_routes.py: the switch assistant.enabled and personal accounts). active_nav ('fragen'
-     marks «Fragen», set by the start page, a chat and the page of all chats; 'suche' marks «Suchen»);
+     marks «Assistent», set by the start page, a chat and the page of all chats; 'suche' marks «Dokumentensuche»);
      console_url (the first Admin page the person may open) and builder_nav (the person may open the Builder)
      draw the two area links.
    - Verwaltung: admin_pages (the Admin pages the person may open, each with key, label, url and
@@ -23,7 +23,7 @@
    them (founder, 2026-11-20); their addresses answer as before.
 
    The person's chats (PMVP-23, Workspace only): assistant_chats(open_chat) (web_interface/assistant_routes.py)
-   hands in «+ Neue Frage» (to the start page, PMVP-27), the newest 20 chats grouped by their last change, and «Alle Gespräche» when there are
+   hands in «+ Neuer Chat» (to the start page, PMVP-27; drawn at the top, above the menu), the newest 20 chats grouped by their last change, and «Alle Gespräche» when there are
    more; None (the assistant off, nobody signed in, the list unreadable) draws nothing. open_chat, set by a chat's
    page, marks that chat. The block stands after the menu and after the script that follows it (the script finds
    the menu as its previous sibling), in a <nav> of its own: the first <nav> stays the menu. Titles are the
@@ -57,13 +57,19 @@
     </nav>
     {% else %}
     {% set nav_now = active_nav if active_nav is defined else '' %}
+    {% set chat_list = assistant_chats(open_chat if open_chat is defined else none) if shell_area == 'work' and assistant_chats is defined else none %}
+    {# «+ Neuer Chat» stands at the top, above the menu (founding engineer, 2026-11-30); outside any <nav>, so the
+       first <nav> stays the menu. #}
+    {% if chat_list %}
+    <a href="{{ chat_list.new_href }}" class="app-nav-item" data-chats-new>+ Neuer Chat</a>
+    {% endif %}
     <nav class="app-nav" aria-label="Hauptnavigation">
         {% if assistant_menu_on is defined and assistant_menu_on() %}
         <a href="{{ url_for('assistant.start') }}" class="app-nav-item{% if nav_now == 'fragen' %} active{% endif %}"
-           {% if nav_now == 'fragen' %}aria-current="page"{% endif %}>Fragen{{ icon('chat') }}</a>
+           {% if nav_now == 'fragen' %}aria-current="page"{% endif %}>Assistent{{ icon('chat') }}</a>
         {% endif %}
         <a href="{{ url_for('index') }}" class="app-nav-item{% if nav_now == 'suche' %} active{% endif %}"
-           {% if nav_now == 'suche' %}aria-current="page"{% endif %}>Suchen{{ icon('search') }}</a>
+           {% if nav_now == 'suche' %}aria-current="page"{% endif %}>Dokumentensuche{{ icon('search') }}</a>
     </nav>
     {% endif %}
     {# Narrow windows: the entries stand in a row that scrolls in itself (shell.css). Move the current entry to
@@ -84,12 +90,8 @@
     })();
     </script>
 
-    {% if shell_area == 'work' and assistant_chats is defined %}
-    {% set chat_list = assistant_chats(open_chat if open_chat is defined else none) %}
-    {% if chat_list %}
+    {% if shell_area == 'work' and chat_list and chat_list.groups %}
     <nav aria-label="Gespräche" data-chats>
-        <a href="{{ chat_list.new_href }}" class="app-nav-item" data-chats-new>+ Neue Frage</a>
-        {% if chat_list.groups %}
         <input type="checkbox" id="app-chats-fold" data-chats-fold>
         <label for="app-chats-fold" data-chats-toggle>Gespräche</label>
         <div data-chats-list>
@@ -104,9 +106,7 @@
             <a href="{{ chat_list.more_href }}" class="app-nav-item" data-chats-all>Alle Gespräche</a>
             {% endif %}
         </div>
-        {% endif %}
     </nav>
-    {% endif %}
     {% endif %}
 
     <div class="app-sidebar-foot">

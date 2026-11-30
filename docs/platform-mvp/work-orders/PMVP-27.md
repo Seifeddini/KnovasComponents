@@ -521,3 +521,17 @@ Each keeps what it checked; only what the founding engineer's decisions changed 
    `need_added` lines (`http.GET.fragen/N-1`, `http.POST.fragen/N-3`): new on purpose; the coordinator decides
    whether they are marked compatible.
 7. **`data-protection.md`** is unchanged on purpose (nothing new leaves the installation); please confirm.
+
+## After the build (coordinator, 2026-11-30)
+
+Merged into `feat/pmvp-13-26`. The founding engineer, seeing it running:
+
+- The menu's names did not say which is which. He chose «Assistent» and «Dokumentensuche», the link «+ Neuer Chat»
+  (`decisions/PMVP-27-menu-names.md`); the coordinator changed this file's frozen test and PMVP-11's for it.
+- The model picker's arrow sat oddly. `select.ask-model` now draws its own chevron (two small triangles in the muted
+  text colour, 12px from the right edge, no image) and takes the width of the chosen model (`field-sizing: content`,
+  where the browser has it).
+- The demo tool (`.worktrees/show_auto.py`, not in the repository) sets the provider to anthropic with three released
+  models, so the picker shows.
+- Then: «+ Neuer Chat» at the top of the sidebar, above the menu; a faint line (the border colour at 55 %) between
+  the menu and the chats (same decision note; the frozen test's link test now asks for "above the menu").

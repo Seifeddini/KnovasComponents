@@ -12,10 +12,10 @@ request; marks only for exceptions.
 
 ## What a person can do with it
 
-- **Workspace:** the menu holds two entries, «Fragen» (the Knovas Assistent's chat start page) and «Suchen» (the
-  document search), in this order; with the assistant off, «Suchen» alone (PMVP-27, built 30 Nov, not verified; until
+- **Workspace:** the menu holds two entries, «Assistent» (the Knovas Assistent's chat start page) and «Dokumentensuche» (the
+  document search), in this order; with the assistant off, «Dokumentensuche» alone (PMVP-27, built 30 Nov, not verified; until
   then the one entry "Suche", where a person also asked the assistant). Under the menu, while the assistant is on,
-  «+ Neue Frage» and the person's chats. At its foot the links
+  «+ Neuer Chat» and the person's chats. At its foot the links
   "Verwaltung" and "Builder", each only for a person who may open a page there, and the person's own block, which leads
   to the settings.
 - **Verwaltung:** "← Arbeitsbereich", then the Admin pages this person may open, the current one marked. The old row of
@@ -75,6 +75,7 @@ sideways scrolling at phone width on the new parts (the builder of PMVP-11 measu
 | 21 Nov | coordinator | Each Admin page's gate carries its list of roles, and the menu reads that list |
 | 21 Nov | founder | The hidden views stay (cleanup decision) |
 | 30 Nov | founding engineer | PMVP-27: two Workspace entries, «Fragen» and «Suchen», in this order (it replaces "the menu shows only the search"); no browser dialog anywhere, a Knovas dialog instead |
+| 30 Nov | founding engineer | After seeing PMVP-27's build: the two entries are named «Assistent» (the chat) and «Dokumentensuche» (the classic search), so it is clear which is which; «+ Neue Frage» becomes «+ Neuer Chat». Addresses, order and icons stay; the coordinator changed PMVP-27's and PMVP-11's frozen tests for it (`decisions/PMVP-27-menu-names.md`) |
 
 Open: Olymp's CTO signs off each reference screen before pages are built on it (D-A5, due 24 November); the sources
 record no sign-off yet.

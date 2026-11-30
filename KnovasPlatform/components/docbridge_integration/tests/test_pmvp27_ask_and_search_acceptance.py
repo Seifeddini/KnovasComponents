@@ -3,14 +3,17 @@
 FROZEN on 2026-11-30 by the coordinator, written by a drafting session for him; a builder never edits this file.
 Its git blob id is in docs/platform-mvp/frozen-tests.txt. Work order: docs/platform-mvp/work-orders/PMVP-27.md (item PMVP-27, bet
 BET-2026-11-platform-mvp; the founding engineer's decisions of 2026-11-30, his answers to the order's open
-questions O-1 to O-10 included).
+questions O-1 to O-10 included). Changed by the coordinator on 2026-11-30 on the founding engineer's decision after
+seeing the build: the entries are named «Assistent» and «Dokumentensuche», the link «+ Neuer Chat»; addresses,
+order, icons and the current entry stay (docs/platform-mvp/decisions/PMVP-27-menu-names.md); and «+ Neuer Chat»
+stands at the top, above the menu (the same decision note).
 
 What is pinned (the outcome, not the implementation):
 
-1. The Workspace menu (the first <nav> of the sidebar): "Fragen" (href /fragen, the icon chat) and "Suchen"
-   (href /, the icon search), in this order, for a member and an administrator. The current entry: "Fragen" on
-   /fragen, /fragen/<chat id> and /fragen/verlauf; "Suchen" on /. With the assistant off: "Suchen" alone, and
-   GET /fragen answers 404. "+ Neue Frage" stands after the menu and leads to /fragen.
+1. The Workspace menu (the first <nav> of the sidebar): "Assistent" (href /fragen, the icon chat) and
+   "Dokumentensuche" (href /, the icon search), in this order, for a member and an administrator. The current entry:
+   "Assistent" on /fragen, /fragen/<chat id> and /fragen/verlauf; "Dokumentensuche" on /. With the assistant off:
+   "Dokumentensuche" alone, and GET /fragen answers 404. "+ Neuer Chat" stands above the menu and leads to /fragen.
 2. The search page is only the search: no switch "Fragen / Suchen", no ask form; its search box is the same with
    the assistant on and off.
 3. GET /fragen, the chat start page: in the Workspace, its title as the page's <h1>, one form posting to /fragen
@@ -422,7 +425,7 @@ def test_the_workspace_menu_holds_fragen_then_suchen(who, on, request):
     assert _area(page) == "work"
     menu = _menu(page)
     assert _hrefs(menu) == ["/fragen", "/"]
-    assert [_text(entry) for entry in _entries(menu)] == ["Fragen", "Suchen"]
+    assert [_text(entry) for entry in _entries(menu)] == ["Assistent", "Dokumentensuche"]
     for word in HIDDEN_WORDS:
         assert word not in _text(menu), f"{word} has an entry"
 
@@ -431,9 +434,9 @@ def test_each_entry_carries_its_icon(workbench_app, member_client, on):
     entries = _entries(_menu(_page(member_client, "/")))
     assert len(entries) == 2
     fragen, suchen = (" ".join(entry.split()) for entry in entries)
-    assert _icon(workbench_app, "chat") in fragen, "Fragen carries the icon chat"
-    assert _icon(workbench_app, "search") in suchen, "Suchen carries the icon search"
-    for entry, name in ((fragen, "Fragen"), (suchen, "Suchen")):
+    assert _icon(workbench_app, "chat") in fragen, "Assistent carries the icon chat"
+    assert _icon(workbench_app, "search") in suchen, "Dokumentensuche carries the icon search"
+    for entry, name in ((fragen, "Assistent"), (suchen, "Dokumentensuche")):
         assert entry.index(name) < entry.index("<svg"), f"{name} stands before its icon in the markup"
 
 
@@ -456,17 +459,17 @@ def test_switched_off_the_menu_holds_suchen_alone_and_there_is_no_start_page(who
     client = request.getfixturevalue(who)
     menu = _menu(_page(client, "/"))
     assert _hrefs(menu) == ["/"]
-    assert _text(menu) == "Suchen"
+    assert _text(menu) == "Dokumentensuche"
     assert client.get("/fragen").status_code == 404
 
 
 @pytest.mark.parametrize("url", ["/", "/fragen"])
-def test_neue_frage_stands_after_the_menu_and_leads_to_the_start_page(url, member_client, on):
+def test_neuer_chat_stands_above_the_menu_and_leads_to_the_start_page(url, member_client, on):
     sidebar = _sidebar(_page(member_client, url))
-    links = re.findall(r'<a\b[^>]*>(?:(?!</a>).)*Neue Frage(?:(?!</a>).)*</a>', sidebar, flags=re.S)
-    assert len(links) == 1, "one link + Neue Frage"
+    links = re.findall(r'<a\b[^>]*>(?:(?!</a>).)*Neuer Chat(?:(?!</a>).)*</a>', sidebar, flags=re.S)
+    assert len(links) == 1, "one link + Neuer Chat"
     assert _hrefs(links[0]) == ["/fragen"]
-    assert sidebar.index(links[0]) > sidebar.index(_menu(sidebar)) + len(_menu(sidebar)) - 1
+    assert sidebar.index(links[0]) + len(links[0]) <= sidebar.index(_menu(sidebar))
 
 
 # === 2. the search page is only the search ===========================================================================

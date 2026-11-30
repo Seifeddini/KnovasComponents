@@ -22,7 +22,7 @@ source_paths:
 purpose: The frame every Platform page shares - the one navigation, which shows the area a person is in and links to the areas they may enter, and the Knovas look of fonts, logo, shared styles and page parts.
 responsible_for:
 - id: L2-PLATFORM-SHELL/R-1
-  statement: 'The navigation: one partial every page includes, which shows only the area the page is in and marks the current page. In the Workspace that is «Fragen» (the assistant''s chat start page, drawn only while the assistant answers it) then «Suchen» (the search), each name before its icon in the markup (PMVP-27), with the links to Verwaltung and to the Builder at the foot for a person who may open a page there, and, while the assistant is on, the person''s chats under the menu (PMVP-23: «+ Neue Frage», the newest 20 grouped by their last change, the open one marked, «Alle Gespräche»), in a <nav> of its own after the menu; in Verwaltung it is the way back to the Workspace and the Admin pages the person may open. Its style rules are a stylesheet of their own.'
+  statement: 'The navigation: one partial every page includes, which shows only the area the page is in and marks the current page. In the Workspace that is «Assistent» (the assistant''s chat start page, drawn only while the assistant answers it) then «Dokumentensuche» (the search), each name before its icon in the markup (PMVP-27), with the links to Verwaltung and to the Builder at the foot for a person who may open a page there, and, while the assistant is on, «+ Neuer Chat» at the top above the menu (outside any <nav>) and the person''s chats under the menu after a faint line (PMVP-23: the newest 20 grouped by their last change, the open one marked, «Alle Gespräche»), in a <nav> of its own after the menu; in Verwaltung it is the way back to the Workspace and the Admin pages the person may open. Its style rules are a stylesheet of their own.'
   code:
   - KnovasPlatform/components/docbridge_integration/src/web_interface/templates/_sidebar.html
   - KnovasPlatform/components/docbridge_integration/src/web_interface/static/css/shell.css
@@ -136,8 +136,8 @@ uses:
   expects:
   - L2-PLATFORM-ASSISTANT/http.GET.fragen/N-1
   - L2-PLATFORM-ASSISTANT/http.GET.fragen._chat_id/N-1
-  method: 'the Workspace''s menu entry «Fragen» (PMVP-27: url_for(''assistant.start''), drawn while the assistant''s
-    assistant_menu_on() says the start page answers) and its chat block (PMVP-23): «+ Neue Frage», the links to the
+  method: 'the Workspace''s menu entry «Assistent» (PMVP-27: url_for(''assistant.start''), drawn while the assistant''s
+    assistant_menu_on() says the start page answers) and its chat block (PMVP-23): «+ Neuer Chat», the links to the
     person''s chats and to «Alle Gespräche», built by the assistant''s route with url_for and handed in through
     assistant_chats(open_chat); nothing is drawn when it hands in nothing (the assistant off, nobody signed in, the
     list unreadable)'
@@ -177,8 +177,9 @@ review:
     order; it replaces "the menu holds only the search" (the coordinator changed PMVP-11''s frozen test for it).
     «Fragen» reads the assistant''s own context function (assistant_menu_on: the switch and personal accounts), no
     second copy of the switch. active_nav ''fragen'' (the start page, a chat, the page of all chats) marks it,
-    ''suche'' marks «Suchen». «+ Neue Frage» leads to the start page. Evidence: test_pmvp27_ask_and_search_acceptance.py
-    (group 1) and test_pmvp11_navigation_acceptance.py.'
+    ''suche'' marks «Suchen». «+ Neue Frage» leads to the start page. The same day, after seeing the build, he named
+    them «Assistent» and «Dokumentensuche» and the link «+ Neuer Chat» (decisions/PMVP-27-menu-names.md). Evidence:
+    test_pmvp27_ask_and_search_acceptance.py (group 1) and test_pmvp11_navigation_acceptance.py.'
 - at: L2-PLATFORM-SHELL/R-4
   why: 'The confirmation dialog (PMVP-27) is a macro of _parts.html (confirm_dialog) with its rules in parts.css (the
     Builder''s .b-dialog in tokens) and a script of its own (static/js/confirm_dialog.js), the first script of the

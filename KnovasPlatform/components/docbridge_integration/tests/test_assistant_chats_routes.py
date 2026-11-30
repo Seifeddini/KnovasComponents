@@ -169,7 +169,7 @@ def test_switched_off_no_address_answers_and_no_list_is_drawn(alice_client, serv
             url, data={**data, "csrf_token": alice_client._token})
         assert sent.status_code == 404, url
     page = _page(alice_client, "/")
-    assert "data-chats" not in page and not UUID_PATH.search(page) and "Neue Frage" not in page
+    assert "data-chats" not in page and not UUID_PATH.search(page) and "Neuer Chat" not in page
 
 
 def test_without_personal_accounts_the_addresses_do_not_exist(docbridge_app, monkeypatch):

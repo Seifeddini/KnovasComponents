@@ -105,8 +105,8 @@ def _current(fragment: str) -> list[str]:
 def test_the_partial_draws_the_workspace_from_the_title_and_the_firms_name_alone():
     html = _sidebar()
     assert _area(html) == "work"
-    # PMVP-27: the search's entry is "Suchen"; "Fragen" needs the assistant's word (assistant_menu_on), not given here.
-    assert _hrefs(_nav(html)) == ["/"] and _text(_nav(html)) == "Suchen"
+    # PMVP-27: the search's entry is "Dokumentensuche"; "Assistent" needs the assistant's word (assistant_menu_on), not given here.
+    assert _hrefs(_nav(html)) == ["/"] and _text(_nav(html)) == "Dokumentensuche"
     assert _current(html) == []                                  # no page said it is the search
     assert _hrefs(html) == ["/", "/", "/settings"]               # the logo, the search, the person
 
@@ -146,9 +146,9 @@ def test_the_search_is_the_current_page_only_when_the_page_says_so(active_nav, m
     assert ('class="app-nav-item active"' in html) == bool(marked)
 
 
-@pytest.mark.parametrize("on, hrefs, text", [(True, ["/fragen", "/"], "Fragen Suchen"), (False, ["/"], "Suchen")])
+@pytest.mark.parametrize("on, hrefs, text", [(True, ["/fragen", "/"], "Assistent Dokumentensuche"), (False, ["/"], "Dokumentensuche")])
 def test_fragen_is_drawn_before_suchen_only_when_the_assistant_says_so(on, hrefs, text):
-    """PMVP-27: the Workspace menu holds "Fragen" (the assistant's start page) then "Suchen"; the partial asks the
+    """PMVP-27: the Workspace menu holds "Assistent" (the assistant's start page) then "Dokumentensuche"; the partial asks the
     assistant's own context function (assistant_menu_on), never a copy of the switch."""
     html = _sidebar(assistant_menu_on=lambda: on)
     assert _hrefs(_nav(html)) == hrefs and _text(_nav(html)) == text

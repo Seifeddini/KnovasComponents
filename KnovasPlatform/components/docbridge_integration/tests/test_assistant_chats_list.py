@@ -1,6 +1,6 @@
 """PMVP-23: the person's chats in the Workspace's sidebar and on /fragen/verlauf (W-07, SPEC-06, D4, FU-03).
 
-The sidebar: "+ Neue Frage" and the newest 20 chats grouped by their last change, the open one marked; "Alle
+The sidebar: "+ Neuer Chat" and the newest 20 chats grouped by their last change, the open one marked; "Alle
 Gespraeche" only when there are more. The block stands after the menu and its script in a <nav> of its own, so the
 first <nav> stays "Suche" alone (PMVP-11). /fragen/verlauf: every chat of the person, 50 a page. A list that cannot
 be read draws no block and never breaks the page. At 390 pixels nothing scrolls sideways (headless Chrome; skipped
@@ -65,11 +65,13 @@ def test_the_sidebar_lists_her_chats_newest_first_and_marks_only_the_open_one(al
     block = _block(search)
     assert _listed(block) == ids[::-1]
     assert "aria-current" not in block                                    # nothing is current on the search page
-    # PMVP-27: "+ Neue Frage" leads to the chat start page.
-    assert re.search(r'<a href="/fragen" class="app-nav-item" data-chats-new>\+ Neue Frage</a>', block)
+    # PMVP-27: "+ Neuer Chat" leads to the chat start page.
+    # «+ Neuer Chat» stands above the menu, not in the chat block (founding engineer, 2026-11-30).
+    assert re.search(r'<a href="/fragen" class="app-nav-item" data-chats-new>\+ Neuer Chat</a>', _sidebar(search))
+    assert "data-chats-new" not in block
     chat = _page(alice_client, f"/fragen/{ids[1]}")
     marked = re.findall(r'<a href="([^"]+)" class="app-nav-item active"\s*aria-current="page">', _sidebar(chat))
-    # PMVP-27: the menu's "Fragen" is the current entry on a chat page; in the chat block only the open chat.
+    # PMVP-27: the menu's "Assistent" is the current entry on a chat page; in the chat block only the open chat.
     assert marked == ["/fragen", f"/fragen/{ids[1]}"]
     assert re.findall(r'<a href="([^"]+)" class="app-nav-item active"\s*aria-current="page">', _block(chat)) == [
         f"/fragen/{ids[1]}"]
@@ -109,8 +111,8 @@ def test_the_day_is_the_installations_not_utcs():
 
 
 def test_a_person_without_chats_is_offered_a_new_question_only(alice_client, service):
-    block = _block(_page(alice_client, "/"))
-    assert "Neue Frage" in block and "data-chats-list" not in block and "data-chats-fold" not in block
+    sidebar = _sidebar(_page(alice_client, "/"))
+    assert "Neuer Chat" in sidebar and "data-chats>" not in sidebar and "data-chats-list" not in sidebar
 
 
 def test_the_search_pages_first_nav_is_still_the_menu_alone(alice, alice_client, platform_db, service):
@@ -118,10 +120,10 @@ def test_the_search_pages_first_nav_is_still_the_menu_alone(alice, alice_client,
     sidebar = _sidebar(_page(alice_client, "/"))
     navs = re.findall(r"<nav\b[^>]*>.*?</nav>", sidebar, flags=re.S)
     assert len(navs) == 2
-    # PMVP-27: the menu holds "Fragen" then "Suchen" while the assistant is on.
-    assert re.findall(r'href="([^"]+)"', navs[0]) == ["/fragen", "/"] and _text(navs[0]) == "Fragen Suchen"
+    # PMVP-27: the menu holds "Assistent" then "Dokumentensuche" while the assistant is on.
+    assert re.findall(r'href="([^"]+)"', navs[0]) == ["/fragen", "/"] and _text(navs[0]) == "Assistent Dokumentensuche"
     # the block stands after the menu's script, which finds the menu as its previous sibling
-    assert sidebar.index("</nav>") < sidebar.index("<script>") < sidebar.index("data-chats") < sidebar.index(
+    assert sidebar.index("</nav>") < sidebar.index("<script>") < sidebar.index("data-chats>") < sidebar.index(
         "app-sidebar-foot")
 
 

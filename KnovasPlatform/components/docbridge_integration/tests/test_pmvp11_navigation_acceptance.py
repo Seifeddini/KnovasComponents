@@ -4,15 +4,17 @@ L2-PLATFORM-SHELL POST-01, plan section 5.1 rule 3, Jira SS-730).
 
 FROZEN. Written by the coordinator before the build; a builder never edits this file. Its git blob id is in
 docs/platform-mvp/frozen-tests.txt. Changed by the coordinator on 2026-11-30 for PMVP-27 (the founding engineer's
-decision: the Workspace menu holds Fragen and Suchen); point 2 and two tests below.
+decision: the Workspace menu holds Fragen and Suchen); point 2 and two tests below. Changed again the same day:
+the two entries are named Assistent and Dokumentensuche (docs/platform-mvp/decisions/PMVP-27-menu-names.md).
 
 What is pinned:
 
 1. The navigation is the element `<aside class="app-sidebar" data-area="work|admin|builder">`; its `<nav>` holds
    the entries of the area the page belongs to and nothing else (rule 3: "the navigation shows only the area you
    are in").
-2. Workspace (`work`): "Fragen" (/fragen, the Knovas Assistent) and "Suchen" (/), in this order; with the assistant
-   off, "Suchen" alone (founding engineer, 2026-11-30, PMVP-27; it replaces "the one entry is the search").
+2. Workspace (`work`): "Assistent" (/fragen, the Knovas Assistent) and "Dokumentensuche" (/), in this order; with
+   the assistant off, "Dokumentensuche" alone (founding engineer, 2026-11-30, PMVP-27; it replaces "the one entry is
+   the search").
    Founder, 2026-11-20: Cortex, Experimente, Eigene Ansichten, Einstellungen and Feedback get no entry until a
    later item places them; their addresses answer as before.
 3. SHELL POST-01: the links to Verwaltung and to the Builder are shown only to a person who may open a page
@@ -105,8 +107,8 @@ def test_the_workspace_menu_holds_fragen_and_suchen_and_nothing_else(who, on, as
     html = _page(request.getfixturevalue(who), urls["index"])
     assert _area(html) == "work"
     assert _hrefs(_nav(html)) == (["/fragen", urls["index"]] if on else [urls["index"]])
-    assert "Suchen" in _text(_nav(html))
-    assert ("Fragen" in _text(_nav(html))) is on
+    assert "Dokumentensuche" in _text(_nav(html))
+    assert ("Assistent" in _text(_nav(html))) is on
     for word in HIDDEN_WORDS:
         assert word not in _text(_nav(html)), f"{word} has an entry"
 
