@@ -12,7 +12,7 @@
    looks the same on every page. */
 
 .app-shell aside.app-sidebar {
-    flex: 0 0 212px;
+    flex: 0 0 248px;
     align-self: stretch;
     position: sticky;
     top: 0;
@@ -226,7 +226,8 @@
     gap: 2px;
     min-width: 0;
 }
-.app-shell .app-sidebar [data-chats] [data-chats-list] .app-nav-item { min-width: 0; }
+.app-shell .app-sidebar [data-chats] [data-chats-list] .app-nav-item { min-width: 0; font-weight: var(--k-weight-normal); }
+.app-shell .app-sidebar [data-chats] [data-chats-list] .app-nav-item.active { font-weight: var(--k-weight-medium); }
 .app-shell .app-sidebar [data-chats] [data-chats-list] .app-nav-item > span {
     min-width: 0;
     overflow: hidden;

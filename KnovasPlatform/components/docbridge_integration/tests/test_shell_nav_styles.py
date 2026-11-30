@@ -166,7 +166,7 @@ def test_the_navigation_is_a_white_column_with_a_line_as_the_builders_rail():
     column = _declared(".app-sidebar")
     assert column["background"] == "var(--k-color-surface)"   # PMVP-13: the Builder's rail
     assert column["border-right"] == "1px solid var(--k-color-border)"
-    assert column["flex"] == "0 0 212px" and column["flex-direction"] == "column"
+    assert column["flex"] == "0 0 248px" and column["flex-direction"] == "column"   # PMVP-13: near the Builder's rail
     assert column["position"] == "sticky" and column["height"] == "100vh"
 
 

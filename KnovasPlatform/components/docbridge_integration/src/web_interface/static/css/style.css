@@ -692,8 +692,10 @@ mark.context-snippet-match,
     display: flex;
     flex-direction: column;
     align-items: center;
-    justify-content: center;
-    gap: 14px;
+    justify-content: flex-end;
+    gap: 0;
+    padding: 0 32px 56px;
+    text-align: center;
     border-radius: var(--radius-lg);
     background: var(--k-login-gradient);
 }
@@ -711,7 +713,7 @@ mark.context-snippet-match,
 .login-panel-logo {
     position: relative;
     z-index: 1;
-    width: clamp(160px, 32%, 240px);
+    width: clamp(140px, 26%, 200px);
     height: auto;
     filter: brightness(0) invert(1);
 }
@@ -735,11 +737,14 @@ mark.context-snippet-match,
 .login-tenant {
     position: relative;
     z-index: 1;
-    margin: 0;
+    margin: 24px 0 0;
+    padding: 4px 12px;
+    border: 1px solid color-mix(in srgb, var(--k-white) 28%, transparent);
+    border-radius: var(--k-radius-full);
+    background: color-mix(in srgb, var(--k-white) 14%, transparent);
     color: var(--k-white);
-    font-size: var(--k-text-lg);
+    font-size: var(--k-text-sm);
     font-weight: var(--k-weight-medium);
-    text-align: center;
     overflow-wrap: anywhere;
 }
 
@@ -752,7 +757,9 @@ mark.context-snippet-match,
 @media (max-width: 900px) {
     .login-shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: 160px auto; align-content: start; }
     .login-shell .login-card { align-self: start; padding-top: 24px; }
-    .login-panel-logo { width: 160px; }
+    .login-panel { justify-content: center; padding: 0 24px; }
+    .login-panel-logo { width: 140px; }
+    .login-tenant { margin-top: 12px; }
 }
 
 .login-form {
