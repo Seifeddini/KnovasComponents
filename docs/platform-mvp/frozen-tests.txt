@@ -3,7 +3,7 @@
 #   while read id path; do [ "$(git hash-object "$path")" = "$id" ] && echo "OK $path" || echo "CHANGED $path"; done < <(grep -v '^#' docs/platform-mvp/frozen-tests.txt)
 0d9eac30180603cbd21e2ba071d30cbdc47ccbf8 KnovasPlatform/components/docbridge_integration/tests/test_pmvp21_chats_acceptance.py
 3e6e27a4ee5bcb62407a2dd26b093cb17f6bb0be KnovasPlatform/components/docbridge_integration/tests/test_pmvp03_harness_acceptance.py
-6fd5629861a1110cba761ceb254b3891d0f59989 KnovasPlatform/components/docbridge_integration/tests/test_pmvp13_brand_acceptance.py
+49bc8a7e8b444a53c3fe77162a6ce89782fe8fa3 KnovasPlatform/components/docbridge_integration/tests/test_pmvp13_brand_acceptance.py
 f141db6f22160985a060f239c5e4b9c15c0909f3 KnovasPlatform/components/docbridge_integration/tests/test_pmvp20_statements_acceptance.py
 ba3707d2e7f6181f9b7613ee1b7bc5d2e1fd6161 KnovasPlatform/components/docbridge_integration/tests/test_pmvp11_navigation_acceptance.py
 c889574deae8614fac0c41368c92f7102465a4fb KnovasPlatform/components/docbridge_integration/tests/test_rb12_roles_acceptance.py
