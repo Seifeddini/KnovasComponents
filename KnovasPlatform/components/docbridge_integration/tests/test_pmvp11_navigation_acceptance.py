@@ -3,15 +3,18 @@ person's role, and the server refuses the pages whatever the links show (FEAT-20
 L2-PLATFORM-SHELL POST-01, plan section 5.1 rule 3, Jira SS-730).
 
 FROZEN. Written by the coordinator before the build; a builder never edits this file. Its git blob id is in
-docs/platform-mvp/frozen-tests.txt.
+docs/platform-mvp/frozen-tests.txt. Changed by the coordinator on 2026-11-30 for PMVP-27 (the founding engineer's
+decision: the Workspace menu holds Fragen and Suchen); point 2 and two tests below.
 
 What is pinned:
 
 1. The navigation is the element `<aside class="app-sidebar" data-area="work|admin|builder">`; its `<nav>` holds
    the entries of the area the page belongs to and nothing else (rule 3: "the navigation shows only the area you
    are in").
-2. Workspace (`work`): the one entry is the search. Founder, 2026-11-20: Cortex, Experimente, Eigene Ansichten,
-   Einstellungen and Feedback get no entry until a later item places them; their addresses answer as before.
+2. Workspace (`work`): "Fragen" (/fragen, the Knovas Assistent) and "Suchen" (/), in this order; with the assistant
+   off, "Suchen" alone (founding engineer, 2026-11-30, PMVP-27; it replaces "the one entry is the search").
+   Founder, 2026-11-20: Cortex, Experimente, Eigene Ansichten, Einstellungen and Feedback get no entry until a
+   later item places them; their addresses answer as before.
 3. SHELL POST-01: the links to Verwaltung and to the Builder are shown only to a person who may open a page
    there, and the pages answer 403 to everybody else, link or no link.
 4. Verwaltung (`admin`): a way back to the Workspace, then the Admin pages the person may open; the row of tabs
@@ -42,6 +45,16 @@ def urls(workbench_app):
              "admin.access_groups", "admin.system", "admin.approvals"]
     with workbench_app.test_request_context():
         return {name: url_for(name) for name in names}
+
+
+@pytest.fixture
+def assistant(monkeypatch):
+    """The Knovas Assistent's switch, pinned by the deployment's variable (PMVP-25): assistant(True) or (False)."""
+
+    def switch(on):
+        monkeypatch.setenv("ASSISTANT_ENABLED", "true" if on else "false")
+
+    return switch
 
 
 def _page(client, url):
@@ -85,12 +98,15 @@ def _current(fragment):
 # --- the Workspace shows the search and nothing else ----------------------------------------------------
 
 
+@pytest.mark.parametrize("on", [False, True])
 @pytest.mark.parametrize("who", ["member_client", "approver_client", "admin_client"])
-def test_the_workspace_menu_holds_only_the_search(who, urls, request):
+def test_the_workspace_menu_holds_fragen_and_suchen_and_nothing_else(who, on, assistant, urls, request):
+    assistant(on)
     html = _page(request.getfixturevalue(who), urls["index"])
     assert _area(html) == "work"
-    assert _hrefs(_nav(html)) == [urls["index"]]
-    assert "Suche" in _text(_nav(html))
+    assert _hrefs(_nav(html)) == (["/fragen", urls["index"]] if on else [urls["index"]])
+    assert "Suchen" in _text(_nav(html))
+    assert ("Fragen" in _text(_nav(html))) is on
     for word in HIDDEN_WORDS:
         assert word not in _text(_nav(html)), f"{word} has an entry"
 
@@ -111,10 +127,12 @@ def test_a_page_without_an_entry_still_opens(address, member_client, urls):
     _page(member_client, urls[address])
 
 
-def test_a_page_without_an_entry_shows_the_workspace_menu(member_client, urls):
+@pytest.mark.parametrize("on", [False, True])
+def test_a_page_without_an_entry_shows_the_workspace_menu(on, assistant, member_client, urls):
+    assistant(on)
     html = _page(member_client, urls["settings_page"])
     assert _area(html) == "work"
-    assert _hrefs(_nav(html)) == [urls["index"]]
+    assert _hrefs(_nav(html)) == (["/fragen", urls["index"]] if on else [urls["index"]])
 
 
 # --- SHELL POST-01: the links follow the role ---------------------------------------------------------------

@@ -1,8 +1,7 @@
 """PMVP-27 acceptance tests: asking and searching apart, a chat start page, and a real model picker.
 
-DRAFT, NOT FROZEN. Written on 2026-11-30 by a drafting session for the coordinator, who reviews it, changes what
-needs changing and freezes it (its git blob id then goes into docs/platform-mvp/frozen-tests.txt). Until then a
-builder does not build against it. Work order: docs/platform-mvp/work-orders/PMVP-27.md (item PMVP-27, bet
+FROZEN on 2026-11-30 by the coordinator, written by a drafting session for him; a builder never edits this file.
+Its git blob id is in docs/platform-mvp/frozen-tests.txt. Work order: docs/platform-mvp/work-orders/PMVP-27.md (item PMVP-27, bet
 BET-2026-11-platform-mvp; the founding engineer's decisions of 2026-11-30, his answers to the order's open
 questions O-1 to O-10 included).
 
