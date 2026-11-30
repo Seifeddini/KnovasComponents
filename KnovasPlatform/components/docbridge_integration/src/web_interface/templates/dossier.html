@@ -11,7 +11,10 @@
    and page links) for a kind's list and for «Dokumente»; `near_failed` when the related things could not be read.
    PMVP-32a: `running` (the step the thing is in, its process and the address of its line) for the card «Läuft
    gerade» on the Überblick. The marks of PMVP-34: data-bv-node on what is drawn (the thing, the card that stands for
-   its step), data-bv-row on each row of a list. #}
+   its step), data-bv-row on each row of a list.
+   2026-11-30 (the founder: "the dossier looks terrible"): the Überblick from `view` (brain_views.overview:
+   readable facts, key figures, people, steps, documents), `summary_href` (the card «Kurz gesagt», filled by
+   dossier.js), `thing_href`, `file_href` (a document opens as the file), `documents_href`, `ablauf_href`. #}
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -27,7 +30,7 @@
     {% include '_sidebar.html' %}
 
     <div class="app-content">
-        <main class="bv-main">
+        <main class="bv-main{% if dossier and view is defined and tab == 'ueberblick' %} bv-wide{% endif %}">
         {% call parts.page() %}
             {% if not dossier %}
             {{ parts.page_head(message_title or "Akte nicht geladen", lede=message or "Der Brain hat gerade nicht geantwortet. Bitte versuchen Sie es in einem Moment noch einmal.") }}
@@ -83,28 +86,117 @@
                 {% endif %}
             {% endcall %}
             {% else %}
-            {% if running %}
-            {% call parts.card(now=True) %}
-            <div class="bv-running" data-bv-node>
-                <div>
-                    <h2 class="bv-running-head k-section-title">Läuft gerade</h2>
-                    {{ parts.link(running.step, running.href) }}{% if running.process %}<span class="k-muted k-small"> · Ablauf «{{ running.process }}»</span>{% endif %}
-                </div>
-                <span class="k-muted" aria-hidden="true">→</span>
-            </div>
-            {% endcall %}
+            {# The Überblick (the founder, 2026-11-30: "the dossier looks terrible"): the assistant's summary, the key
+               figures, who is involved, what is running, the documents (each opens the file itself), then the facts,
+               readable (brain_views.overview). #}
+            <div class="bv-ov">
+            {% if summary_href %}
+            <section class="bv-summary" data-bv-summary="{{ summary_href }}" aria-live="polite">
+                <p class="bv-eyebrow">Kurz gesagt · Zusammenfassung des Assistenten</p>
+                <p class="bv-summary-text"><span class="bv-summary-wait">Der Assistent fasst zusammen …</span></p>
+            </section>
             {% endif %}
-            {% call parts.section("Angaben") %}
-                {% if dossier.facts %}
-                <div class="bv-facts">
-                    {% for fact in dossier.facts %}
+
+            {% if view.figures %}
+            <div class="bv-figures">
+                {% for figure in view.figures %}
+                <div class="bv-figure">
+                    <span class="bv-figure-value">{{ figure.value }}</span>
+                    <span class="bv-figure-label">{{ figure.label }}</span>
+                </div>
+                {% endfor %}
+            </div>
+            {% endif %}
+
+            <div class="bv-ov-grid">
+                <div class="bv-ov-col">
+                    {% if view.people %}
+                    <section class="bv-block">
+                        <h2 class="bv-eyebrow">Beteiligte</h2>
+                        <ul class="bv-people">
+                            {% for person in view.people %}
+                            <li class="bv-person{% if person.warn %} is-warn{% endif %}" data-bv-row>
+                                <span class="bv-person-role">{{ person.relation }}</span>
+                                {{ parts.link(person.name, thing_href[person.id], dotted=True) }}
+                                {% if person.warn %}{{ parts.tag("Informationsschranke", kind="warn") }}{% endif %}
+                            </li>
+                            {% endfor %}
+                        </ul>
+                    </section>
+                    {% endif %}
+
+                    {% if view.documents %}
+                    <section class="bv-block">
+                        <h2 class="bv-eyebrow">Dokumente</h2>
+                        <ul class="bv-docs">
+                            {% for document in view.documents %}
+                            <li class="bv-doc-row" data-bv-row>
+                                <a class="bv-doc-open" href="{{ file_href[document.id] }}" target="_blank" rel="noopener">
+                                    <span class="bv-doc-icon" aria-hidden="true"></span>
+                                    <span class="bv-doc-title">{{ document.name }}</span>
+                                    <span class="bv-doc-go k-small">Öffnen <span aria-hidden="true">↗</span></span>
+                                </a>
+                            </li>
+                            {% endfor %}
+                        </ul>
+                        {% if documents_href and view.documents_total > view.documents|length %}
+                        <a class="k-link k-small bv-more" href="{{ documents_href }}">Alle {{ view.documents_total }} Dokumente <span aria-hidden="true">→</span></a>
+                        {% endif %}
+                    </section>
+                    {% endif %}
+                </div>
+
+                <div class="bv-ov-col">
+                    {% if running %}
+                    {% call parts.card(now=True) %}
+                    <div class="bv-running" data-bv-node>
+                        <div>
+                            <h2 class="bv-running-head k-section-title">Läuft gerade</h2>
+                            {{ parts.link(running.step, running.href) }}{% if running.process %}<span class="k-muted k-small"> · Ablauf «{{ running.process }}»</span>{% endif %}
+                        </div>
+                        <span class="k-muted" aria-hidden="true">→</span>
+                    </div>
+                    {% endcall %}
+                    {% elif view.steps %}
+                    <section class="bv-block bv-now" data-bv-node>
+                        <h2 class="bv-eyebrow">Läuft gerade</h2>
+                        <ul class="bv-runs">
+                            {% for step in view.steps %}
+                            <li class="bv-run" data-bv-row>
+                                <span class="bv-run-process">{{ step.process }}</span>
+                                {% if step.state %}<span class="bv-run-state">{{ step.state }}</span>{% endif %}
+                            </li>
+                            {% endfor %}
+                        </ul>
+                        {% if ablauf_href %}<a class="k-link k-small bv-more" href="{{ ablauf_href }}">Zum Ablauf <span aria-hidden="true">→</span></a>{% endif %}
+                    </section>
+                    {% endif %}
+
+                    {% if view.attached %}
+                    <section class="bv-block">
+                        <h2 class="bv-eyebrow">Dazu erfasst</h2>
+                        <ul class="bv-attached">
+                            {% for thing in view.attached %}
+                            <li data-bv-row><span class="bv-person-role">{{ thing.relation }}</span>{{ parts.link(thing.name, thing_href[thing.id], dotted=True) }}</li>
+                            {% endfor %}
+                        </ul>
+                    </section>
+                    {% endif %}
+                </div>
+            </div>
+            <section class="bv-block">
+                <h2 class="bv-eyebrow">Angaben</h2>
+                {% if view.facts %}
+                <div class="bv-facts bv-facts--two">
+                    {% for item in view.facts if not item.figure %}
+                    {% set fact = item.fact %}
                     {% if fact.source %}
                     <details class="bv-fact" data-fact="{{ fact.id }}">
                         <summary class="bv-fact-summary">
                             {% call parts.rowline() %}
                             <div class="bv-fact-line" data-bv-row>
-                                <span class="bv-fact-label">{{ fact.label }}</span>
-                                <span class="bv-fact-value">{{ fact.value }}</span>
+                                <span class="bv-fact-label">{{ item.label }}</span>
+                                <span class="bv-fact-value">{{ item.value }}</span>
                             </div>
                             <span class="bv-fact-open" aria-hidden="true">›</span>
                             {% endcall %}
@@ -121,26 +213,30 @@
                     <div class="bv-fact" data-fact="{{ fact.id }}">
                         {% call parts.rowline() %}
                         <div class="bv-fact-line" data-bv-row>
-                            <span class="bv-fact-label">{{ fact.label }}</span>
-                            <span class="bv-fact-value">{% if fact.ref_node_id %}{{ parts.link(fact.value, ref_href[fact.ref_node_id], dotted=True) }}{% else %}{{ fact.value }}{% endif %}</span>
+                            <span class="bv-fact-label">{{ item.label }}</span>
+                            <span class="bv-fact-value{% if item.value|length > 120 %} is-long" title="{{ item.value }}{% endif %}">{% if fact.ref_node_id %}{{ parts.link(item.value, ref_href[fact.ref_node_id], dotted=True) }}{% else %}{{ item.value }}{% endif %}</span>
                         </div>
-                        {{ parts.tag("ohne Beleg", kind="warn") }}
+                        {# A fact meant to have a document whose document the person cannot open is marked; the facts of a
+                           record loaded from another system (view.record_source) have none by design. #}
+                        {% if not view.record_source %}{{ parts.tag("ohne Beleg", kind="warn") }}{% endif %}
                         {% endcall %}
                     </div>
                     {% endif %}
                     {% endfor %}
                 </div>
-                <p class="bv-note k-muted k-small">Ein Klick auf eine Angabe zeigt das Dokument, aus dem sie stammt.
-                    «ohne Beleg» heisst: Zu dieser Angabe ist hier keine Stelle in einem Dokument hinterlegt, die Sie öffnen können.</p>
+                <p class="bv-note k-muted k-small">{% if view.record_source %}Aus {{ view.record_source }}. {% endif %}Eine Angabe mit › zeigt beim Klick das Dokument, aus dem sie stammt.{% if not view.record_source %}
+                    «ohne Beleg» heisst: Zu dieser Angabe ist hier keine Stelle in einem Dokument hinterlegt, die Sie öffnen können.{% endif %}</p>
                 {% else %}
                 <p class="k-muted k-small">Zu diesem Eintrag sind keine Angaben hinterlegt.</p>
                 {% endif %}
-            {% endcall %}
+            </section>
+            </div>
             {% endif %}
             {% endif %}
         {% endcall %}
         </main>
     </div>
 </div>
+{% if summary_href is defined and summary_href and tab == 'ueberblick' %}<script src="{{ url_for('static', filename='js/dossier.js') }}?v={{ asset_version }}" defer></script>{% endif %}
 </body>
 </html>

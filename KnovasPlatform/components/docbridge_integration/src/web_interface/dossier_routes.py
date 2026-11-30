@@ -7,19 +7,30 @@
   checked with ``document_readable`` as the person, then granted to that person alone (``grant``) and opened where a
   search hit opens it (``open_target``: OneDrive, the browser's PDF viewer, the download); else the same 404.
 
+- ``GET /dossier/<node_id>/datei``: the file a thing stands for (a fact of it that reads as a document's path,
+  ``overview.file_pointers``), checked, granted and opened like the n-th document above; without one the
+  person may read, the thing's dossier (the founder, 2026-11-30: "sources should mainly be documents").
+- ``GET /dossier/<node_id>/kurz``: the card "Kurz gesagt" of the Ueberblick as JSON ``{"summary": ...}``: Claude's
+  two to four sentences on what the page shows (``overview.summary_request``), "" when the assistant is off or
+  the answer is not shown; kept ``SUMMARY_CACHE_SECONDS`` by the text it was asked about, so a person only ever
+  gets a summary of what they may read themselves.
+
 Every address is built with url_for; the routes log no name, value or pointer, only the type of a failed read.
 """
 from __future__ import annotations
 
+import hashlib
 import logging
 import re
+import time
 from typing import Any, Callable, Dict, List, Mapping, Optional
 
-from flask import Blueprint, abort, redirect, render_template, request, url_for
+from flask import Blueprint, abort, jsonify, redirect, render_template, request, url_for
 
 from brain_views import related as related_views
 from brain_views.dossier import Document, Dossier, NotFound, Unavailable, node_documents, read_dossier
 from brain_views.lists import listing
+from brain_views.overview import file_pointers, overview, summary_from, summary_request
 from brain_views.related import NOTHING, Related, read_related
 
 logger = logging.getLogger(__name__)
@@ -28,6 +39,9 @@ _HTTP = re.compile(r"^https?://", re.IGNORECASE)
 TAB_DOCUMENTS = "dokumente"
 TAB_OVERVIEW = "ueberblick"
 TAB_KIND = "art-"
+SUMMARY_CACHE_SECONDS = 600
+SUMMARY_CACHE_SIZE = 256
+_SUMMARIES: Dict[str, Any] = {}
 
 
 def _row(document: Document) -> Dict[str, Any]:
@@ -54,9 +68,11 @@ def open_target(row: Mapping[str, Any], *, pdf_inline: bool, download_allowed: b
 def attach_dossier_routes(bp: Blueprint, *, refuse_unless_open: Callable[[], None], client: Callable[[], Any],
                           listable: Callable[[str], bool], grant: Callable[[List[Dict[str, Any]]], Any],
                           enhance: Callable[[Dict[str, Any]], Dict[str, Any]], pdf_inline: bool,
-                          download_allowed: Callable[[], bool], page_context: Callable[[], Mapping[str, Any]]) -> None:
-    """The dossier's two routes, on the Brain views' blueprint, each behind ``refuse_unless_open`` (the switch and the
-    gate). The other arguments are create_brain_views_blueprint's."""
+                          download_allowed: Callable[[], bool], page_context: Callable[[], Mapping[str, Any]],
+                          summarise: Callable[[], Optional[Callable[..., str]]] = lambda: None) -> None:
+    """The dossier's routes, on the Brain views' blueprint, each behind ``refuse_unless_open`` (the switch and the
+    gate). ``summarise()``: the assistant's ``generate`` while it is on with Claude, else None (no card "Kurz
+    gesagt"). The other arguments are create_brain_views_blueprint's."""
 
     @bp.route("/dossier/<node_id>")
     def dossier(node_id: str):
@@ -75,8 +91,55 @@ def attach_dossier_routes(bp: Blueprint, *, refuse_unless_open: Callable[[], Non
             logger.warning("Dossier: the neighbours read failed (%s)", exc)
             near, near_failed = NOTHING, True
         logger.debug("Dossier: %d related things in %d kinds", near.total, len(near.kinds))
+        summary_href = url_for("brain_views.summary", node_id=found.node_id) if summarise() is not None else ""
         return render_template("dossier.html", **dict(page_context()),
-                               **_page(found, near, near_failed, request.args))
+                               **_page(found, near, near_failed, request.args, summary_href=summary_href))
+
+    @bp.route("/dossier/<node_id>/kurz")
+    def summary(node_id: str):
+        refuse_unless_open()
+        generate = summarise()
+        if generate is None:
+            return jsonify({"summary": ""})
+        knovas = client()
+        try:
+            found = read_dossier(knovas, node_id, listable=listable)
+            near = read_related(knovas, found.node_id)
+        except NotFound:
+            abort(404)
+        except (Unavailable, related_views.Unavailable) as exc:
+            logger.warning("Dossier: the read for the summary failed (%s)", type(exc).__name__)
+            return jsonify({"summary": ""})
+        asked = summary_request(found, overview(found, near))
+        key = hashlib.sha256(asked["messages"][0]["content"].encode("utf-8")).hexdigest()
+        kept = _SUMMARIES.get(key)
+        if kept is not None and time.monotonic() - kept[0] < SUMMARY_CACHE_SECONDS:
+            return jsonify({"summary": kept[1]})
+        try:
+            text = summary_from(generate(**asked))
+        except Exception as exc:  # noqa: BLE001 - the page simply shows no card
+            logger.warning("Dossier: the summary failed (%s)", type(exc).__name__)
+            return jsonify({"summary": ""})
+        if len(_SUMMARIES) >= SUMMARY_CACHE_SIZE:
+            _SUMMARIES.clear()
+        _SUMMARIES[key] = (time.monotonic(), text)
+        return jsonify({"summary": text})
+
+    @bp.route("/dossier/<node_id>/datei")
+    def file(node_id: str):
+        refuse_unless_open()
+        knovas = client()
+        try:
+            found = read_dossier(knovas, node_id, listable=listable)
+        except NotFound:
+            abort(404)
+        except Unavailable as exc:
+            logger.warning("Dossier: the node read for its file failed (%s)", exc)
+            abort(404)
+        for pointer in file_pointers(found):
+            if listable(pointer) and _readable(knovas, pointer):
+                return _open(Document(pointer=pointer, name=found.name, folder=""))
+        return redirect(url_for("brain_views.dossier", node_id=found.node_id))
 
     @bp.route("/dossier/<node_id>/dokument/<int:position>")
     def document(node_id: str, position: int):
@@ -91,13 +154,18 @@ def attach_dossier_routes(bp: Blueprint, *, refuse_unless_open: Callable[[], Non
         if not 1 <= position <= len(documents):
             abort(404)
         chosen = documents[position - 1]
+        if not _readable(knovas, chosen.pointer):
+            abort(404)
+        return _open(chosen)
+
+    def _readable(knovas: Any, pointer: str) -> bool:
         try:
-            readable = knovas.document_readable(chosen.pointer) is True
+            return knovas.document_readable(pointer) is True
         except Exception as exc:  # noqa: BLE001 - the client never raises here; if it did, the door stays shut
             logger.warning("Dossier: the readability check failed (%s)", type(exc).__name__)
-            readable = False
-        if not readable:
-            abort(404)
+            return False
+
+    def _open(chosen: Document):
         row = _row(chosen)
         try:
             enriched = (enhance({"results": [dict(row)]}) or {}).get("results") or [row]
@@ -115,7 +183,8 @@ def attach_dossier_routes(bp: Blueprint, *, refuse_unless_open: Callable[[], Non
         return redirect(target)
 
 
-def _page(found: Dossier, near: Related, near_failed: bool, args: Mapping[str, Any]) -> Dict[str, Any]:
+def _page(found: Dossier, near: Related, near_failed: bool, args: Mapping[str, Any], *,
+          summary_href: str = "") -> Dict[str, Any]:
     """What the template draws, with every address built here. A document opens through its position in the whole
     list by name, whatever the list's sort, filter and page.
 
@@ -134,8 +203,12 @@ def _page(found: Dossier, near: Related, near_failed: bool, args: Mapping[str, A
     tabs = [{"key": TAB_OVERVIEW, "label": "Überblick", "href": url_for("brain_views.dossier", **here)}]
     tabs += [{"key": TAB_KIND + k.key, "label": k.name, "count": k.count,
               "href": url_for("brain_views.dossier", art=k.key, **here)} for k in near.kinds]
-    tabs.append({"key": TAB_DOCUMENTS, "label": "Dokumente", "count": len(found.documents),
-                 "href": url_for("brain_views.dossier", tab=TAB_DOCUMENTS, **here)})
+    view = overview(found, near)
+    if found.documents or not view["documents_total"] or documents_tab:   # no second, empty tab beside the kind
+        tabs.append({"key": TAB_DOCUMENTS, "label": "Dokumente", "count": len(found.documents),
+                     "href": url_for("brain_views.dossier", tab=TAB_DOCUMENTS, **here)})
+    shown = {d["id"] for d in view["documents"]}
+    document_kind = next((k for k in near.kinds if any(t.id in shown for t in k.things)), None)
     page: Dict[str, Any] = {
         "dossier": found,
         "tab": tab,
@@ -147,6 +220,14 @@ def _page(found: Dossier, near: Related, near_failed: bool, args: Mapping[str, A
         "kind": kind,
         "listing": None,
         "running": _running(found, near),
+        "view": view,
+        "summary_href": summary_href,
+        "thing_href": {thing["id"]: url_for("brain_views.dossier", node_id=thing["id"])
+                       for thing in view["people"] + view["steps"] + view["attached"]},
+        "file_href": {d["id"]: url_for("brain_views.file", node_id=d["id"]) for d in view["documents"]},
+        "documents_href": (url_for("brain_views.dossier", art=document_kind.key, **here)
+                           if document_kind is not None else ""),
+        "ablauf_href": url_for("brain_views.ablauf", node_id=found.node_id) if view["steps"] else "",
     }
 
     def href(**query: Any) -> str:
