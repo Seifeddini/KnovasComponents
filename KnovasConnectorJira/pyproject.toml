@@ -23,6 +23,10 @@ knovas-connector-jira = "knovas_connector_jira.__main__:main"
 where = ["src"]
 include = ["knovas_connector_jira*"]
 
+[tool.setuptools.package-data]
+# The conformance report the declaration names; without it the connector claims no property.
+knovas_connector_jira = ["conformance-report.json"]
+
 [tool.pytest.ini_options]
 pythonpath = ["src", "tests", "../KnovasConnectorKit/src"]
 testpaths = ["tests"]

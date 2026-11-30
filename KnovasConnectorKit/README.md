@@ -53,6 +53,13 @@ Give the suite a harness (`knovas_connector_kit/conformance/harness.py` says wha
 python -m knovas_connector_kit.conformance my_connector.harness:make_harness
 ```
 
+A package keeps that report beside its code as `conformance-report.json` (`> <package>/conformance-report.json`), and
+its declaration takes `passed` and `report_sha256` from it with `knovas_connector_kit.conformance.stamp.read`, never
+from a constant: only from a report that is intact, of this suite, without a failure, and made for exactly this
+package (`connector.package_sha256`, `stamp.package_digest` over its Python files with LF line endings). Anything else
+gives no property and a zero hash. The package's tests hold the committed report to a fresh run, and its image build
+reads it, so a stale report or a zero hash does not ship.
+
 The report lists the properties passed; the declaration's `conformance` names them and the report's SHA-256. The
 Builder offers a source for reading only with `replay_changes_nothing`, `deletion_guard` and
 `no_credential_leaves_site`, for writing only with `preview_equals_receipt`, `exactly_once`, `permit_refusals` and

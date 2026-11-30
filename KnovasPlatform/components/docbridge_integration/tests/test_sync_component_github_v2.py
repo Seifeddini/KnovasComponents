@@ -145,6 +145,23 @@ def test_the_github_connector_passes_the_conformance_suite():
     assert report["not_applicable"] == ["replay_changes_nothing", "deletion_guard"], "reading stays 1.x's for now"
 
 
+def test_the_committed_report_is_a_fresh_run_on_this_package():
+    """The declaration names the report committed beside github_v2.py; regenerate it after any change of the sync
+    component (github_v2.conformance_stamp says how). A stale report fails here and stops the image build."""
+    import json
+    committed = json.loads((github_v2.PACKAGE_ROOT / "conformance-report.json").read_text(encoding="utf-8"))
+    assert committed == run(make_harness), "conformance-report.json is stale: regenerate it"
+    assert committed["connector"]["package_sha256"] == github_v2.package_sha256()
+
+
+def test_the_running_declaration_names_the_report_and_the_package_never_a_zero_hash():
+    from knovas_connector_kit.conformance.stamp import ZERO
+    d = make_harness().connector.declaration()
+    assert d["conformance"]["report_sha256"] == run(make_harness)["report_sha256"] != ZERO
+    assert d["connector"]["package_sha256"] == github_v2.package_sha256() != ZERO
+    assert sorted(d["conformance"]["passed"]) == sorted(github_v2.CONFORMANCE_PASSED)
+
+
 def test_the_declaration_is_generic_and_names_the_writable_facts():
     h = make_harness()
     d = h.connector.declaration()

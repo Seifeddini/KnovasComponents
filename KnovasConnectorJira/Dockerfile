@@ -22,10 +22,13 @@ RUN pip install --no-cache-dir --no-deps --no-build-isolation /tmp/knovas-connec
 
 COPY KnovasConnectorJira/src/ ./src/
 ENV PYTHONPATH=/app/src PYTHONUNBUFFERED=1
+# The image ships the package's committed conformance report and is not built when the report is not this package's
+#: the declaration names that report's hash and the package's, never a zero.
 # The command line under its own name, also for `docker compose run --rm <service> dump-stream ...`.
 RUN printf '#!/bin/sh\nexec python -m knovas_connector_jira "$@"\n' > /usr/local/bin/knovas-connector-jira \
     && chmod 755 /usr/local/bin/knovas-connector-jira \
-    && python -c "import knovas_connector_jira.connector as c; print('jira-connector', c.VERSION, 'kit', c.PROTOCOL)"
+    && python -c "import knovas_connector_jira.connector as c; print('jira-connector', c.VERSION, 'kit', c.PROTOCOL)" \
+    && python -c "import sys, knovas_connector_jira.connector as c; s = c.conformance_stamp(); print('conformance', s.report_sha256, s.problem or 'ok'); sys.exit(1 if s.problem else 0)"
 
 RUN useradd --system --uid 10003 --no-create-home connector
 USER connector

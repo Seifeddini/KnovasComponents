@@ -194,6 +194,9 @@ cd KnovasConnectorJira && pip install -r requirements.txt "pytest>=7.4,<9" PyYAM
 `tests/fake_jira.py` is an in-process Jira written from Atlassian's REST API v3 document, `tests/fake_link.py` an
 in-process Knovas Link local API; `tests/harness.py` is the conformance harness
 (`python -m knovas_connector_kit.conformance harness:make_harness` from `tests/` with both `src` folders on the path).
+Its report is committed as `src/knovas_connector_jira/conformance-report.json` and is what the declaration names;
+after any change of the package, regenerate it (the command is in `connector.conformance_stamp`), or
+`test_conformance.py` fails and the image is not built.
 `test_site.py` runs the component behind Link, `test_dump.py` the dump, `test_image.py` the image, its build context,
 the kit it installs and both compose files. The tests take the kit from `../KnovasConnectorKit/src` (`pythonpath` in
 `pyproject.toml`), as the image installs it.

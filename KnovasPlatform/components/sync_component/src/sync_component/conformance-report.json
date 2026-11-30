@@ -1,0 +1,22 @@
+{
+  "connector": {
+    "name": "github",
+    "package_sha256": "cc3efa34004a97f95fe8fb27b4bccff6e073637bec430c43d3403de18ee32719",
+    "version": "0.1.0"
+  },
+  "failed": {},
+  "not_applicable": [
+    "replay_changes_nothing",
+    "deletion_guard"
+  ],
+  "passed": [
+    "preview_equals_receipt",
+    "exactly_once",
+    "permit_refusals",
+    "no_credential_leaves_site",
+    "review_outcome"
+  ],
+  "report_sha256": "954102206a3c5031fbdd88dd9db319fa32e8400c3f3670ce603f51102a25ef80",
+  "source_kind": "github",
+  "suite": "2.0.0"
+}
