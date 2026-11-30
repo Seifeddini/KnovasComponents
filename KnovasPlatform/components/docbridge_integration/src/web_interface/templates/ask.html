@@ -107,7 +107,7 @@
             {%- if s.passage.page %}<span class="k-muted">Seite {{ s.passage.page }}</span>{% endif %}
         </div>
         {% endif %}
-        <p class="ask-quote-text">«<span dir="auto">{{ s.quote }}</span>»</p>
+        {% if s.quote %}<p class="ask-quote-text">«<span dir="auto">{{ s.quote }}</span>»</p>{% endif %}
         {% if s.passage and s.passage.href %}
         <a class="k-link k-small" href="{{ s.passage.href }}" target="_blank" rel="noopener">Im Dokument zeigen <span aria-hidden="true">→</span></a>
         {% endif %}

@@ -15,14 +15,13 @@ and counted under the first check it failed:
 4. ``check_numbers``  every number stands in that passage   ``number_not_found``
 5. ``check_length``   at most ``MAX_STATEMENT_CHARS``       ``too_long``
 
-Check 3 is word for word only when asked (``word_for_word=True``). By
-default a quote that does not stand word for word in its passage passes when
-a piece of that passage is like it (``closest_quote``, at least
-``LOOSE_QUOTE_LIKENESS``): the statement is shown with its source and that
-piece as its quote (the founder, 2026-11-30: such statements were shown as
-without a source). A quote like nothing in the passage it names is still
-``quote_not_found``. Checks 4 and 5 apply as before: the numbers are read in
-the whole passage, not in the quote.
+Checks 3 to 5 remove a statement only when asked (``word_for_word=True``,
+the strict check). By default (the founder, 2026-11-30: "Everything that has
+some source should show as if there is a source") a statement that passes
+checks 1 and 2, so names a passage of this answer, is shown with that source:
+its quote is the piece of the passage it copies word for word, else the piece
+most like it (``closest_quote``), else empty (the page then shows the source
+without a quote). Numbers and length are not checked in this mode.
 
 One function per check, called in ``check_answer``; a further check (a judge
 model, follow-up FU-27) is one more function and one more line there.
@@ -228,10 +227,11 @@ def check_answer_keeping(text: str, passages: Mapping[int, str], *, word_for_wor
             removed.append(Removed(text=statement.text, reason=UNKNOWN_SOURCE, at=len(shown)))
             continue
         found = check_quote(statement, passages)
-        if found is None and not word_for_word:
-            closest = closest_quote(statement.quote, passages[statement.source])
-            if closest:
-                found = replace(statement, quote=closest)
+        if not word_for_word:  # it names a passage of this answer: shown with that source (the founder, 2026-11-30)
+            if found is None:
+                found = replace(statement, quote=closest_quote(statement.quote, passages[statement.source]))
+            shown.append(found)
+            continue
         reason = None
         if found is None:
             reason = QUOTE_NOT_FOUND
