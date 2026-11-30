@@ -65,6 +65,9 @@ RUN pip install --no-cache-dir --no-deps --no-build-isolation /tmp/knovas-connec
     && python -c "from importlib.metadata import version; from knovas_connector_kit import connector, contracts; contracts.schemas(); print('kit', version('knovas-connector-kit'))"
 
 COPY KnovasPlatform/components/sync_component/src/ ./src/
+# The GitHub connector's declaration names the conformance report committed beside it; the image is not built when the
+# report is not this package's (connector protocol 2.0: never a zero hash in a running declaration).
+RUN PYTHONPATH=/app/src python -c "import sys; from sync_component import github_v2 as g; s = g.conformance_stamp(); print('conformance', s.report_sha256, s.problem or 'ok'); sys.exit(1 if s.problem else 0)"
 ENV PYTHONPATH=/app/src PYTHONUNBUFFERED=1 SYNC_DATA_DIR=/data
 
 RUN useradd --system --uid 10001 component && mkdir -p /data && chown component /data

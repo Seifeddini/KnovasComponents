@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import base64
 import difflib
+import functools
 import json
 import logging
 import re
@@ -43,6 +44,8 @@ from urllib.parse import quote
 import yaml
 
 from knovas_connector_kit import PROTOCOL, SUITE_VERSION
+from knovas_connector_kit.conformance.stamp import REPORT_FILE, Stamp, package_digest
+from knovas_connector_kit.conformance.stamp import read as read_report
 from knovas_connector_kit.connector import Connector, outcome
 from sync_component import front_matter_edit
 from sync_component.github_jobs import MAX_BYTES, GitHub, Outcome, _repository, valid_path
@@ -61,11 +64,36 @@ _PULL = re.compile(r"/pull/([0-9]{1,9})$")
 #: pages (10 000 commits on one file). Past that the act fails (failed internal, logged) rather than write again.
 COMMITS_PER_PAGE = 100
 MAX_COMMIT_PAGES = 100
-#: The conformance properties this connector's suite run passed (tests/test_sync_component_github_v2.py runs it).
+#: The conformance properties this connector's suite run is expected to pass (tests/test_sync_component_github_v2.py
+#: runs it). The declaration names what its committed report says passed (``conformance_stamp``).
 #: Reading stays protocol 1.x's for now (brain-runner reads the repository, GI-CONN-01/02 hold there), so the
 #: connector declares no stream and the read properties are not applicable.
 CONFORMANCE_PASSED = ["preview_equals_receipt", "exactly_once", "permit_refusals", "no_credential_leaves_site",
                       "review_outcome"]
+
+
+PACKAGE_ROOT = Path(__file__).resolve().parent
+
+
+@functools.lru_cache(maxsize=None)
+def package_sha256() -> str:
+    """SHA-256 over the sync component's Python files (the package this connector is part of), the digest its
+    conformance report is made for."""
+    return package_digest(PACKAGE_ROOT)
+
+
+@functools.lru_cache(maxsize=None)
+def conformance_stamp() -> Stamp:
+    """What the declaration takes from the committed conformance report (``conformance-report.json`` beside this
+    file): the properties passed and the report's hash, only when the report is intact, of this suite and made for
+    exactly this package; else no property and a zero hash. Regenerate it after any change of the package, from
+    KnovasPlatform/components/docbridge_integration: ``PYTHONPATH=tests:../sync_component/src:../../../KnovasConnectorKit/src
+    python -m knovas_connector_kit.conformance test_sync_component_github_v2:make_harness
+    > ../sync_component/src/sync_component/conformance-report.json``."""
+    stamp = read_report(PACKAGE_ROOT / REPORT_FILE, package_sha256=package_sha256())
+    if stamp.problem:
+        log.warning("conformance.report_unusable %s: the declaration names no property", stamp.problem)
+    return stamp
 
 
 def writable_facts(package: Mapping[str, Any]) -> list[str]:
@@ -97,7 +125,7 @@ class GitHubConnector(Connector):
 
     def __init__(self, *, source: Callable[[str], Optional[dict]], credential: Callable[[Mapping], Optional[str]],
                  compile: Callable[[Mapping], Callable[[Mapping], tuple[str, Any]]], facts: Callable[[], list],
-                 data_dir: Path, session: Any = None, report_sha256: str = "0" * 64, api_base: Optional[str] = None):
+                 data_dir: Path, session: Any = None, report_sha256: Optional[str] = None, api_base: Optional[str] = None):
         self._source, self._credential, self._compile, self._facts = source, credential, compile, facts
         self.data_dir = Path(data_dir)
         self.session = session
@@ -111,14 +139,14 @@ class GitHubConnector(Connector):
         params += [{"name": f, "kind": "string", "required": False, "max_length": 4096} for f in self._facts()][:49]
         return {
             "protocol": PROTOCOL,
-            "connector": {"name": "github", "version": VERSION, "package_sha256": "0" * 64},
+            "connector": {"name": "github", "version": VERSION, "package_sha256": package_sha256()},
             "source_kind": SOURCE_KIND,
             "streams": [],
             "fetch": True,
             "actions": [{"name": ACTION, "target_kind": "file", "params": params, "preview": "exact",
                          "staging": ["direct", "native_review"], "grouping": "none", "inverse": None}],
-            "conformance": {"suite": SUITE_VERSION, "passed": list(CONFORMANCE_PASSED),
-                            "report_sha256": self.report_sha256},
+            "conformance": {"suite": SUITE_VERSION, "passed": list(conformance_stamp().passed),
+                            "report_sha256": self.report_sha256 or conformance_stamp().report_sha256},
         }
 
     # ------------------------------------------------------------------ helpers

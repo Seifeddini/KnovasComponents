@@ -1,0 +1,22 @@
+{
+  "connector": {
+    "name": "jira",
+    "package_sha256": "d288dc499e4c236670e3824c6c0e8fd60583e63c59c28c664a2b6c89cd6c9964",
+    "version": "0.1.0"
+  },
+  "failed": {},
+  "not_applicable": [
+    "review_outcome"
+  ],
+  "passed": [
+    "replay_changes_nothing",
+    "deletion_guard",
+    "preview_equals_receipt",
+    "exactly_once",
+    "permit_refusals",
+    "no_credential_leaves_site"
+  ],
+  "report_sha256": "9270dc12e787d0a0696ac987207648423b85340c453ff6640e176412b7baaa50",
+  "source_kind": "jira",
+  "suite": "2.0.0"
+}

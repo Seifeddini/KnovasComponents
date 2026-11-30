@@ -26,3 +26,38 @@ def test_the_declaration_names_exactly_what_passed():
 
 def test_the_report_is_reproducible():
     assert run(make_harness)["report_sha256"] == run(make_harness)["report_sha256"]
+
+
+# ------------------------------------------------------------------ the report the declaration names (SS-1185)
+
+def test_the_committed_report_is_a_fresh_run_on_this_package():
+    """Regenerate after a change of the package (connector.conformance_stamp says how); a stale report fails here
+    and stops the image build."""
+    from pathlib import Path
+    import json
+    import knovas_connector_jira.connector as c
+    committed = json.loads((Path(c.__file__).parent / "conformance-report.json").read_text(encoding="utf-8"))
+    assert committed == run(make_harness), "conformance-report.json is stale: regenerate it"
+    assert committed["connector"]["package_sha256"] == c.package_sha256()
+
+
+def test_the_running_declaration_names_the_report_and_the_package_never_a_zero_hash():
+    from knovas_connector_jira.connector import package_sha256
+    from knovas_connector_kit.conformance.stamp import ZERO
+    declaration = make_harness().connector.declaration()
+    assert declaration["conformance"]["report_sha256"] == run(make_harness)["report_sha256"] != ZERO
+    assert declaration["connector"]["package_sha256"] == package_sha256() != ZERO
+
+
+def test_a_report_made_for_another_package_backs_no_property(tmp_path):
+    import json
+    from knovas_connector_kit.conformance.stamp import ZERO, read, write
+    report = run(make_harness)
+    write(report, tmp_path / "r.json")
+    assert read(tmp_path / "r.json", package_sha256=report["connector"]["package_sha256"]).report_sha256 != ZERO
+    other = read(tmp_path / "r.json", package_sha256="1" * 64)
+    assert (other.passed, other.report_sha256, other.problem) == ([], ZERO, "report_of_another_package")
+    altered = dict(report, passed=report["passed"] + ["review_outcome"])
+    (tmp_path / "a.json").write_text(json.dumps(altered), encoding="utf-8")
+    assert read(tmp_path / "a.json", package_sha256=report["connector"]["package_sha256"]).problem == "report_altered"
+    assert read(tmp_path / "missing.json", package_sha256="1" * 64).problem == "report_missing"
