@@ -1,0 +1,257 @@
+# Component card (format 2) of L3-KNOVAS-CONNECTOR; written 2026-11-30 for SS-1184 and SS-1189 (epic SS-953; DEC-0068:
+# the map grows per project). The contract covers the deletion path only, which this project changed; the rest of the
+# component waits for the project that changes it (review entry below). Edit this file, then `brain-runner card
+# render`; the page beside it is generated.
+card: 2
+id: L3-KNOVAS-CONNECTOR
+name: Knovas Connector
+kind: code
+owner: ROLE-ENGINE-OWNER
+status: live
+level: 3
+parent: L2-CONNECTION
+source_paths:
+- KnovasConnector/src
+- KnovasConnector/pyproject.toml
+- KnovasConnector/Dockerfile
+- KnovasConnector/contracts
+purpose: The program at a firm's site that reads its file shares or Microsoft 365, extracts the text and keeps the
+  tenant's Brain in step with it - uploads what is new or changed and removes what the source no longer holds, under
+  the deletion guard - standalone or run by the Platform.
+responsible_for:
+- id: L3-KNOVAS-CONNECTOR/R-1
+  statement: The sync cycle - scan the sources, upload what is new or changed, and remove from the Brain what a
+    complete scan no longer found, under the deletion guard.
+  code:
+  - KnovasConnector/src/sync/sync_executor.py
+  - KnovasConnector/src/sync/deletion_guard.py
+  - KnovasConnector/src/sync/knovas_uploader.py
+- id: L3-KNOVAS-CONNECTOR/R-2
+  statement: The local HTTP API an operator or the Platform's console uses to start, stop and inspect the sync, and to
+    approve held removals.
+  code:
+  - KnovasConnector/src/routes
+  - KnovasConnector/src/app.py
+- id: L3-KNOVAS-CONNECTOR/R-3
+  statement: Being run by the Platform under connector protocol v1 - enrolment, heartbeat, dry run, apply, held plans.
+  code:
+  - KnovasConnector/src/platform_link
+not_responsible_for:
+- The Brain's own deletion of a document; the Brain removes what it is asked to (EXT-BRAIN-API).
+- Approving a held plan in the Platform; a person does, in the Builder (L2-BRAIN-BUILDER component-plan).
+- Moving behind Knovas Link; until SS-580 it talks to the Brain with a tenant certificate of its own.
+terms:
+- tracked document (a file the connector uploaded and keeps a row for in its state store)
+- removal (a tracked document a complete scan no longer found, to be removed from the Brain)
+- deletion guard (more than RC_DELETE_GUARD_MAX_SHARE and at least RC_DELETE_GUARD_MIN of the tracked documents, or a
+  source that came back empty, hold every removal of the cycle for a person)
+- held removals (a set the guard held; a person approves it by its count, or rejects it)
+operations:
+- id: http.GET.discover
+  name: GET /discover
+  entrance: http
+  ref: GET /discover @KnovasConnector/src/app.py#app
+- id: http.GET.health
+  name: GET /health
+  entrance: http
+  ref: GET /health @KnovasConnector/src/app.py#app
+- id: http.GET.metrics
+  name: GET /metrics
+  entrance: http
+  ref: GET /metrics @KnovasConnector/src/app.py#app
+- id: http.GET.sync.config
+  name: GET /sync/config
+  entrance: http
+  ref: GET /sync/config @KnovasConnector/src/app.py#app
+- id: http.GET.sync.status
+  name: GET /sync/status - the scheduler's state, with removals_held
+  entrance: http
+  ref: GET /sync/status @KnovasConnector/src/app.py#app
+- id: http.POST.m365.preview
+  name: POST /m365/preview
+  entrance: http
+  ref: POST /m365/preview @KnovasConnector/src/app.py#app
+- id: http.POST.sync
+  name: POST /sync - one cycle with this body
+  entrance: http
+  ref: POST /sync @KnovasConnector/src/app.py#app
+- id: http.POST.sync.body
+  name: POST /sync/body
+  entrance: http
+  ref: POST /sync/body @KnovasConnector/src/app.py#app
+- id: http.POST.sync.config
+  name: POST /sync/config
+  entrance: http
+  ref: POST /sync/config @KnovasConnector/src/app.py#app
+- id: http.POST.sync.doc-fields.requeue
+  name: POST /sync/doc-fields/requeue
+  entrance: http
+  ref: POST /sync/doc-fields/requeue @KnovasConnector/src/app.py#app
+- id: http.POST.sync.reextract.requeue
+  name: POST /sync/reextract/requeue
+  entrance: http
+  ref: POST /sync/reextract/requeue @KnovasConnector/src/app.py#app
+- id: http.POST.sync.removals.approve
+  name: POST /sync/removals/approve - a person approves the removals the deletion guard held, by their count
+  entrance: http
+  ref: POST /sync/removals/approve @KnovasConnector/src/app.py#app
+- id: http.POST.sync.start
+  name: POST /sync/start - the continuous sync
+  entrance: http
+  ref: POST /sync/start @KnovasConnector/src/app.py#app
+- id: http.POST.sync.stop
+  name: POST /sync/stop
+  entrance: http
+  ref: POST /sync/stop @KnovasConnector/src/app.py#app
+- id: cli.app
+  name: app - the web server and the scheduler
+  entrance: cli
+  ref: app
+- id: cli.m365.check
+  name: check - whether the Microsoft 365 source can be read
+  entrance: cli
+  ref: check
+contract:
+  '*':
+    always:
+    - id: L3-KNOVAS-CONNECTOR/*/A-1
+      statement: A tracked document leaves the Brain only after a complete scan no longer found it (not truncated,
+        stopped or skipped, nothing unreadable above it), and only when the deletion guard lets it through - at most
+        RC_DELETE_GUARD_MAX_SHARE (0.2) of the tracked documents or fewer than RC_DELETE_GUARD_MIN (3), and no source
+        that came back empty - or a person approved exactly the held set (GI-CONN-02; SS-1184).
+      risk_class: critical
+      evidence:
+      - kind: test
+        ref: KnovasConnector/tests/unit/test_deletion_guard.py
+        checks:
+        - test_a_partly_emptied_folder_removes_nothing_and_waits_for_a_person
+        - test_one_empty_source_of_two_holds_its_removals_even_below_the_limits
+        - test_an_approval_does_not_carry_over_to_a_set_that_changed
+        - test_a_small_removal_under_the_limits_goes_through
+      - kind: test
+        ref: KnovasConnector/tests/unit/test_sync_delete.py
+        checks:
+        - test_unreadable_source_keeps_every_document
+        - test_a_file_the_scan_cannot_inspect_stays
+      - kind: model
+        ref: KnowledgeBase:knovas-software/models/alloy/lifecycles/brain_write_paths.als
+        checks:
+        - deletion_needs_signal_or_guarded_listing
+    - id: L3-KNOVAS-CONNECTOR/*/A-2
+      statement: What it reports about removals - to the Platform, in GET /sync/status, in its logs' counts and on its
+        state volume's held record - is counts, shares, reasons and a digest, never a path or a file name; the lists of
+        paths stay on its state volume, readable by its own user only.
+      risk_class: critical
+      evidence:
+      - kind: test
+        ref: KnovasConnector/tests/unit/test_deletion_guard.py
+        checks:
+        - test_a_partly_emptied_folder_removes_nothing_and_waits_for_a_person
+        - test_a_person_approves_the_held_count_shown_in_the_status
+      - kind: test
+        ref: KnovasConnector/tests/unit/test_platform_link.py
+        checks:
+        - TestRemovals::test_a_document_deleted_at_the_source_is_shown_and_then_removed
+        - TestRemovals::test_too_many_removals_are_held_and_the_uploads_still_go
+  http.POST.sync.removals.approve:
+    needs:
+    - id: L3-KNOVAS-CONNECTOR/http.POST.sync.removals.approve/N-1
+      statement: 'An operator or a tenant admin of the same origin, as for the other sync controls, and a body
+        {"count": n} with n the held count GET /sync/status shows.'
+      risk_class: critical
+      evidence:
+      - kind: test
+        ref: KnovasConnector/tests/unit/test_deletion_guard.py
+        checks:
+        - test_the_approval_route_is_gated_like_the_other_sync_controls
+        - test_a_person_approves_the_held_count_shown_in_the_status
+    promises:
+    - id: L3-KNOVAS-CONNECTOR/http.POST.sync.removals.approve/P-1
+      statement: 'Answers {"approved": n} and wakes the worker; its next cycle removes exactly the held set, and a set
+        that changed meanwhile is held again with its new count. Nothing held, or another count, is 409 and changes
+        nothing; a count that is not a positive integer is 400.'
+      risk_class: critical
+      evidence:
+      - kind: test
+        ref: KnovasConnector/tests/unit/test_deletion_guard.py
+        checks:
+        - test_a_person_approves_the_held_count_shown_in_the_status
+        - test_nothing_held_is_a_409
+        - test_an_approval_removes_exactly_the_held_set_on_the_next_cycle
+        - test_an_approval_does_not_carry_over_to_a_set_that_changed
+  http.GET.sync.status:
+    promises:
+    - id: L3-KNOVAS-CONNECTOR/http.GET.sync.status/P-1
+      statement: Carries removals_held - count, tracked, share, reasons, held_at, approved - or null when nothing is
+        held.
+      risk_class: standard
+      evidence:
+      - kind: test
+        ref: KnovasConnector/tests/unit/test_deletion_guard.py
+        checks:
+        - test_a_person_approves_the_held_count_shown_in_the_status
+  cli.app:
+    limits:
+    - id: L3-KNOVAS-CONNECTOR/cli.app/L-1
+      statement: RC_DELETE_GUARD_MAX_SHARE must be a number from 0 to 1 and RC_DELETE_GUARD_MIN an integer from 1 to
+        1000000; anything else stops the boot.
+      risk_class: standard
+      evidence:
+      - kind: test
+        ref: KnovasConnector/tests/unit/test_deletion_guard.py
+        checks:
+        - test_an_unreadable_limit_stops_the_boot
+    promises:
+    - id: L3-KNOVAS-CONNECTOR/cli.app/P-1
+      statement: Run by the Platform, a dry run reports the removals it lists as retired (held, with the guard's
+        reasons as codes, when the guard trips); an apply removes the listed ones after its uploads unless they were
+        held, and then reports held; approve_plan removes exactly the held set once, reject_plan drops it. The upload
+        itself never removes anything.
+      risk_class: critical
+      evidence:
+      - kind: test
+        ref: KnovasConnector/tests/unit/test_platform_link.py
+        checks:
+        - TestRemovals::test_a_document_deleted_at_the_source_is_shown_and_then_removed
+        - TestRemovals::test_too_many_removals_are_held_and_the_uploads_still_go
+        - TestRemovals::test_a_persons_approval_removes_exactly_the_held_ones_once
+        - TestRemovals::test_an_approval_straight_after_the_dry_run_applies_with_the_removals
+        - TestRemovals::test_a_rejection_drops_the_held_removals
+        - TestApply::test_the_upload_itself_never_removes_anything
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_connector_kinds.py
+        checks:
+        - TestConnectorLink::test_held_removals_wait_for_a_persons_approval_in_the_builder
+        - TestConnectorLink::test_a_rejected_hold_drops_the_removals
+uses:
+- component: EXT-BRAIN-API
+  operations:
+  - ingest-routes
+  expects:
+  - EXT-BRAIN-API/ingest-routes/P-1
+  method: HTTPS with a tenant certificate of its own (knovas_uploader.py, semantix_cert.py), not through Knovas Link
+- component: L2-BRAIN-BUILDER
+  operations:
+  - protocol-enrol
+  - protocol-heartbeat
+  - protocol-config
+  - protocol-runs
+  - protocol-command-done
+  - protocol-events
+  - protocol-checks
+  expects:
+  - L2-BRAIN-BUILDER/protocol-heartbeat/P-1
+  - L2-BRAIN-BUILDER/protocol-runs/P-1
+  method: connector protocol v1 over HTTPS (platform_link/client.py), when the Platform runs it
+hides:
+- The removal lists (paths) of a dry run and of a held apply, on its state volume (plan.json, held_removals.json, 0600).
+review:
+- at: /contract
+  why: Only the deletion path is contracted (SS-1184). The other operations - the scan, the extraction and OCR, the
+    uploads, document fields, re-extraction, Microsoft 365 - need their lines from the project that next changes them.
+- at: /owner
+  why: Proposed owner (the engine owner, as the other connectors'); confirmed by a person (Software Map K4).
+- at: L3-KNOVAS-CONNECTOR/*/A-1
+  why: The empty-source rule reads folders; a Microsoft 365 source is covered by the share rule only. And a
+    Platform-run apply removes what its dry run listed even if a document came back meanwhile; the next dry run
+    uploads it again (the Alloy model allows it, see brain_write_paths.als).
