@@ -9,12 +9,15 @@
 </head>
 <body class="login-page">
     <main class="login-shell">
-        <section class="login-card" aria-labelledby="loginTitle">
-            <img class="login-logo"
+        {# The panel at the left: the Knovas logo on the website's gradient, nothing else (PMVP-13, founding
+           engineer 2026-11-30). #}
+        <div class="login-panel">
+            <img class="login-panel-logo"
                  src="{{ url_for('static', filename='img/knovas-logo.svg') }}"
-                 alt="Knovas" width="180" height="30">
-            <p class="login-slogan">Search Made Smarter</p>
-            <h1 id="loginTitle">Login</h1>
+                 alt="Knovas" width="220" height="30">
+        </div>
+        <section class="login-card" aria-labelledby="loginTitle">
+            <h1 id="loginTitle">Anmelden</h1>
             {# Der Mandantenname, nicht der Hersteller -- er sagt, in welcher
                Instanz man sich anmeldet. Das Logo darueber sagt nur, wessen
                Produkt es ist. #}

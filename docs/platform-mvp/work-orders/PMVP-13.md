@@ -308,3 +308,23 @@ Checks without the database (Colima was off): the frozen test, `test_shell_*` (n
 (`test_builder_sources.py::TestTheRoutes::test_the_credential_is_written_only`, failing on `feat/platform-mvp`
 too: brain-runner is not installed locally). The page tests, the styleguide, screenshots and the card checks wait
 for the database.
+
+### The sign-in page (2026-11-30)
+
+The founding engineer chose from a contact sheet of six gradients "entweder B oder F" (B: the website's fog
+gradient into its dark blue `#141F4F`; F: the website's photograph of a sea of fog under its navy tone), and: "der
+Titel Knovas Platform wegmachen ... einfach nur das Knovas Logo und dann rechts die Anmeldemaske".
+
+Built with B: `login.html` has a panel at the left with only the Knovas logo (white) on the gradient and a fine
+grain, the form at the right on the page's colour («Anmelden», the firm's name, the two fields, «Einloggen» full
+width, 40px fields); in a narrow window the panel is a 160px band above the form. The gradient and the grain are
+tokens (`--k-login-gradient`, `--k-login-grain` in `knovas-platform-tokens.css`), so F is one value and one image.
+The slogan «Search Made Smarter» and the title are gone. A fault found on the way: the e-mail field
+(`type="email"`) had none of the field rules and drew 20px high; it now has them.
+
+**F is open:** `hero.webp` came into the website on 2026-11-19 (`f9d2017`) without a source or licence note; the
+spec names only the about page's picture as the founding engineer's own (Higgsfield). F ships only when the
+picture may be given to customers. It is also 2560 × 1072 and 37 KB, so in the tall panel it is cropped hard and
+looks soft.
+
+Checks: the frozen test, `test_web_login*.py`, `test_identity_passwords.py`, `test_shell_*`: 508 passed.
