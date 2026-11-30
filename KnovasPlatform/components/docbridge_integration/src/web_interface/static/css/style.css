@@ -865,6 +865,12 @@ mark.context-snippet-match,
     background: var(--k-color-scrim);
 }
 
+/* The Knovas confirmation's scrim (PMVP-27; the dialog itself is a shared part, parts.css .k-dialog, which takes the
+   brand's tokens only). */
+dialog[data-k-dialog]::backdrop {
+    background: var(--k-color-scrim);
+}
+
 .preview-dialog-header {
     flex: 0 0 auto;
     display: flex;

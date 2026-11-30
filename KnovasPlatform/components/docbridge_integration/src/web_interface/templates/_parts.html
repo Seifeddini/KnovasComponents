@@ -13,7 +13,7 @@
    The names and arguments are fixed: the screens rely on them. Everything a macro is given is escaped (autoescape
    is on, and nothing here is marked safe), so a name or a sentence comes out as text whatever it holds. An href is
    escaped as an attribute, not checked as an address: build it (url_for), never take it from a document.
-   No script. #}
+   No script here; one part, the confirmation dialog, has a small shared script (static/js/confirm_dialog.js). #}
 
 {# The one centred column: 640 px, wide 720 px. One column and one main action per screen. #}
 {% macro page(wide=False) -%}
@@ -93,4 +93,26 @@
 {# A link. dotted=True for a name that opens a dossier (W-08). #}
 {% macro link(text, href, dotted=False) -%}
 <a class="k-link{% if dotted %} k-link--dotted{% endif %}" href="{{ href }}">{{ text }}</a>
+{%- endmacro %}
+
+{# The Knovas confirmation (PMVP-27: never the browser's own dialog): a <dialog> with the title, the sentence,
+   «Abbrechen» and one danger button that posts action with the form token (token: the page's csrf_token).
+   «Abbrechen» closes it without sending (formmethod="dialog"), Escape too. It opens from an element that names it,
+   data-k-confirm="<id>" (static/js/confirm_dialog.js: showModal, focus on «Abbrechen», back to the opener when it
+   closes); without the script that element is a link to a confirmation page of its own, which draws the same
+   question. Scripts that build their question at run time use KnovasConfirm.ask from the same file. #}
+{% macro confirm_dialog(id, title, text, action, token, confirm_label="Löschen") -%}
+<dialog class="k-dialog" id="{{ id }}" aria-labelledby="{{ id }}-title" aria-describedby="{{ id }}-text" data-k-dialog>
+    <form class="k-dialog-form" method="post" action="{{ action }}">
+        <input type="hidden" name="csrf_token" value="{{ token }}">
+        <div class="k-dialog-body">
+            <h2 class="k-dialog-title" id="{{ id }}-title">{{ title }}</h2>
+            <p class="k-dialog-text" id="{{ id }}-text">{{ text }}</p>
+        </div>
+        <div class="k-dialog-foot">
+            <button type="submit" class="k-dialog-button" formmethod="dialog" formnovalidate value="cancel" data-k-dialog-cancel>Abbrechen</button>
+            <button type="submit" class="k-dialog-button k-dialog-button--danger" value="confirm">{{ confirm_label }}</button>
+        </div>
+    </form>
+</dialog>
 {%- endmacro %}

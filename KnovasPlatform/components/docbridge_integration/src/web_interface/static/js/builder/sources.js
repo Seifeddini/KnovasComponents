@@ -129,11 +129,14 @@
         var tools = el('div', 'b-button-row');
         tools.appendChild(button('Testen', 'b-button--primary', function () { test(s); }));
         tools.appendChild(button('Quelle entfernen', 'b-button--quiet', function () {
-            if (!window.confirm('Die Quelle «' + s.name + '» aus diesem Arbeitsbereich entfernen?')) return;
-            post(root.dataset.editUrl, { op: 'source.remove', key: s.key }).then(function (payload) {
-                if (!payload.success) { toast(payload.error, null, 'critical'); return; }
-                toast('Quelle entfernt');
-                load(payload.sources, null);
+            window.KnovasConfirm.ask({ title: 'Quelle entfernen', text: 'Die Quelle «' + s.name + '» aus diesem Arbeitsbereich entfernen?',
+                                       confirmLabel: 'Entfernen', danger: true }).then(function (yes) {
+                if (!yes) return;
+                post(root.dataset.editUrl, { op: 'source.remove', key: s.key }).then(function (payload) {
+                    if (!payload.success) { toast(payload.error, null, 'critical'); return; }
+                    toast('Quelle entfernt');
+                    load(payload.sources, null);
+                });
             });
         }));
         head.appendChild(tools);
@@ -790,10 +793,13 @@
     /* The table of mappings comes from the server, so the page reloads after a removal. */
     Array.prototype.forEach.call(document.querySelectorAll('[data-map-remove]'), function (b) {
         b.addEventListener('click', function () {
-            if (!window.confirm('Die Zuordnung «' + b.dataset.mapRemove + '» entfernen?')) return;
-            post(root.dataset.editUrl, { op: 'mapping.remove', id: b.dataset.mapRemove }).then(function (payload) {
-                if (!payload.success) { toast(payload.error, null, 'critical'); return; }
-                window.location.reload();
+            window.KnovasConfirm.ask({ title: 'Zuordnung entfernen', text: 'Die Zuordnung «' + b.dataset.mapRemove + '» entfernen?',
+                                       confirmLabel: 'Entfernen', danger: true }).then(function (yes) {
+                if (!yes) return;
+                post(root.dataset.editUrl, { op: 'mapping.remove', id: b.dataset.mapRemove }).then(function (payload) {
+                    if (!payload.success) { toast(payload.error, null, 'critical'); return; }
+                    window.location.reload();
+                });
             });
         });
     });

@@ -156,8 +156,9 @@ def test_the_header_alone_does_not_stand_in_for_the_form_token(member_client, sw
     assert service.questions == []
 
 
-def test_get_is_not_a_question(member_client, switch_on, service, ask_url):
-    assert member_client.get(ask_url).status_code == 405
+def test_get_is_the_start_page_and_not_a_question(member_client, switch_on, service, ask_url):
+    # PMVP-27: GET /fragen is the chat start page; opening it asks nothing.
+    assert member_client.get(ask_url).status_code == 200
     assert service.questions == []
 
 
@@ -270,23 +271,17 @@ def test_switched_off_the_box_only_searches(member_client, switch_off):
     assert "js/ask.js" not in page and "css/ask.css" not in page
 
 
-def test_switched_on_the_box_asks_and_offers_the_switch(member_client, switch_on, ask_url):
+def test_switched_on_the_search_page_only_searches(member_client, switch_on, ask_url):
+    # PMVP-27 (the founding engineer, 2026-11-30): asking is the menu's "Fragen" (GET /fragen); the search page keeps
+    # the search box exactly as with the assistant off: no form, no switch, no field named question.
     page = member_client.get("/").data.decode("utf-8")
     section = _search_section(page)
-    form = re.search(r"<form\b[^>]*>", section).group(0)
-    assert f'action="{ask_url}"' in form and 'method="post"' in form
-    assert f'name="csrf_token" value="{_token(member_client)}"' in section
-    assert 'id="searchInput"' in section and 'name="question"' in section
-    # The switch: two choices, "Fragen" first and chosen; shown by ask.js.
-    switch = re.search(r'<fieldset class="ask-switch" id="askSwitch" hidden>.*?</fieldset>', section, flags=re.S)
-    assert switch
-    assert re.findall(r'value="(\w+)"', switch.group(0)) == ["fragen", "suchen"]
-    assert re.search(r'value="fragen"[^>]*checked', switch.group(0))
-    # The search button stays (app.js binds it); it no longer sends the form.
-    assert re.search(r'<button id="searchButton" class="btn btn-primary" type="button" hidden>', section)
-    assert re.search(r'<button id="askButton" type="submit"[^>]*>Fragen</button>', section)
-    assert "js/ask.js" in page and "css/ask.css" in page
-    assert page.index("js/app.js") < page.index("js/ask.js")
+    assert "<form" not in section
+    assert "askSwitch" not in section and "askButton" not in section and 'name="question"' not in section
+    assert '<button id="searchButton" class="btn btn-primary">' in section
+    assert 'placeholder="Durchsucht den Inhalt aller Dokumente"' in section
+    assert "js/ask.js" not in page and "css/ask.css" not in page
+    assert f'href="{ask_url}"' in page, "the menu leads to the start page"
 
 
 def test_the_results_and_the_preview_of_the_search_stay(member_client, switch_on):
@@ -472,7 +467,12 @@ def test_every_address_on_the_page_is_built_by_the_app(workbench_app, member_cli
     fake = FakeService(answered(passages=[evil], sentences=[Sentence(text="Ein Satz.", refs=(1,), quote="t")]))
     workbench_app.extensions[assistant_routes.EXTENSION]["service"] = lambda: fake
     main = _main(_ask(member_client, ask_url).data.decode("utf-8"))
+    # PMVP-27: the chat's own confirmation page ("Gespraech loeschen") is the one link that is not a document's.
+    asked = [href for href in _hrefs(main) if re.fullmatch(r"/fragen/[0-9a-f-]{36}/loeschen", href)]
+    assert len(asked) == 1
     for href in _hrefs(main):
+        if href in asked:
+            continue
         assert href.startswith("/") and not href.startswith("//"), href
         assert href.startswith("/fragen/"), href                      # the chat's click route (PMVP-23)
         assert _opened(member_client, href).startswith("/api/document/"), href
@@ -543,10 +543,11 @@ def test_a_question_over_the_limit_is_refused_before_the_service(member_client, 
     assert "x" * 100 not in main
 
 
-def test_an_empty_question_goes_back_to_the_search(member_client, switch_on, service, ask_url):
+def test_an_empty_question_goes_back_to_the_start_page(member_client, switch_on, service, ask_url):
+    # PMVP-27: the box stands on the start page now, so an empty question goes back there.
     response = _ask(member_client, ask_url, question="   ", follow=False)
     assert response.status_code == 303
-    assert response.headers["Location"].endswith("/")
+    assert response.headers["Location"].endswith("/fragen")
     assert service.questions == []
 
 

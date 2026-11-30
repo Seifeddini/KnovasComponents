@@ -70,7 +70,7 @@ class Setting:
     minimum: Optional[float] = None
     maximum: Optional[float] = None
     choices: Tuple[str, ...] = ()
-    check: Optional[Callable[[str], None]] = None
+    check: Optional[Callable[[str], Optional[str]]] = None   # raises SettingError; a str it returns is stored
     fallback: Any = ""                       # when config.yaml has no default either
 
 
@@ -108,6 +108,26 @@ def _knovas_llm_model(value: str) -> None:
     problem = knovas_llm_model_problem(value)
     if problem:
         raise SettingError(problem)
+
+
+def _anthropic_models(value: str) -> str:
+    """``assistant.models`` (PMVP-27): names of ``ANTHROPIC_MODELS`` separated by commas, stored as ``a, b``."""
+    from assistant.providers import PROVIDER_ANTHROPIC, canonical_models, models_problem
+
+    problem = models_problem(value, PROVIDER_ANTHROPIC)
+    if problem:
+        raise SettingError(problem)
+    return canonical_models(value)
+
+
+def _knovas_llm_models(value: str) -> str:
+    """``assistant.knovas_llm_models`` (PMVP-27): names of models separated by commas, stored as ``a, b``."""
+    from assistant.providers import PROVIDER_KNOVAS_LLM, canonical_models, models_problem
+
+    problem = models_problem(value, PROVIDER_KNOVAS_LLM)
+    if problem:
+        raise SettingError(problem)
+    return canonical_models(value)
 
 
 def _bundle_source(value: str) -> None:
@@ -222,6 +242,22 @@ REGISTRY: Dict[str, Setting] = {s.key: s for s in (
             "Nur mit knovas_llm. Der Name des Modells, das Knovas f\u00fcr Sie bereitstellt (Standard: knovas-llm-v1).",
             "text", "installation", env=("ASSISTANT_KNOVAS_LLM_MODEL",), check=_knovas_llm_model,
             fallback="knovas-llm-v1"),
+    # The models people may choose in the picker of \u00abFragen\u00bb (PMVP-27): one list for anthropic, one for knovas_llm,
+    # read per request by assistant.providers.model_choice (the picker, the server's check of a chosen model).
+    Setting("assistant.models", "Modelle zur Auswahl (Claude)",
+            "Nur mit anthropic. Die Modelle, die Personen beim Fragen w\u00e4hlen k\u00f6nnen, durch Kommas getrennt, in der "
+            "Reihenfolge der Auswahl. Angeboten: claude-opus-5-5 (Claude Opus 5.5), claude-sonnet-5-5 (Claude Sonnet "
+            "5.5), claude-haiku-5-5 (Claude Haiku 5.5), claude-haiku-4-5 (Claude Haiku 4.5). Leer: nur das "
+            "Claude-Modell oben. Voreingestellt ist das Claude-Modell oben, wenn es in der Liste steht, sonst das "
+            "erste der Liste. Ein anderes Modell weist der Knovas Assistent ab, bevor er etwas fragt.",
+            "text", "installation", env=("ASSISTANT_MODELS",), check=_anthropic_models),
+    Setting("assistant.knovas_llm_models", "Modelle zur Auswahl (Knovas LLM)",
+            "Nur mit knovas_llm. Die Modelle des Knovas LLM, die Personen beim Fragen w\u00e4hlen k\u00f6nnen, durch Kommas "
+            "getrennt, in der Reihenfolge der Auswahl, zum Beispiel knovas-llm-v1. Leer: nur das Modell des Knovas "
+            "LLM oben. Voreingestellt ist das Modell oben, wenn es in der Liste steht, sonst das erste der Liste. "
+            "Ob Knovas ein Modell anbietet, wird nicht gepr\u00fcft: \u201eVerbindung testen\u201c beim Schl\u00fcssel zeigt hier, "
+            "welche Modelle das Gateway anbietet.",
+            "text", "installation", env=("ASSISTANT_KNOVAS_LLM_MODELS",), check=_knovas_llm_models),
     # \u00abBrain-Werkzeuge\u00bb (PMVP-20 brain-mcp): Claude reads the Brain itself through the Knovas MCP gateway, with the
     # company's gateway key (src/assistant/brain_tools.py). Only with anthropic; the settings page warns under the mode.
     # \u00abWissensgraph\u00bb (PMVP-20 brain-graph): Claude reads the tenant's knowledge graph with tools the Platform runs
@@ -340,7 +376,9 @@ def clean(s: Setting, raw: Any, *, roles: Iterable[str] = ()) -> Any:
             raise SettingError(f"{s.label} ist eines von {', '.join(s.choices)}.")
         return text
     if text and s.check is not None:
-        s.check(text)
+        checked = s.check(text)
+        if isinstance(checked, str):  # the check's canonical form (a list of models, PMVP-27)
+            text = checked
     return text
 
 

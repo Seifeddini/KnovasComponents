@@ -46,12 +46,22 @@ def test_every_href_of_the_page_is_built_by_the_app():
 
 
 def test_the_form_actions_are_built_by_the_app():
-    # PMVP-23 adds a chat's two forms: the follow-up and the delete, both on the chat's own id.
-    allowed = {"{{ url_for('assistant.ask') }}", "{{ url_for('assistant.follow_up', chat_id=chat_id) }}",
-               "{{ url_for('assistant.delete_chat', chat_id=chat_id) }}"}
-    for template in (TEMPLATE, INDEX):
-        for action in re.findall(r'action="([^"]*)"', _read(template)):
-            assert action in allowed, (template.name, action)
+    # PMVP-23 adds a chat's two forms: the follow-up and the delete, both on the chat's own id. PMVP-27: the box is
+    # one macro (ask_box) whose action is its first argument, and every call hands it a url_for; the delete's form
+    # is the shared dialog's (parts.confirm_dialog, its action an argument too) and the confirmation page's; the
+    # search page (index.html) has no form any more.
+    allowed = {"{{ url_for('assistant.delete_chat', chat_id=chat_id) }}", "{{ action }}"}
+    text = _read(TEMPLATE)
+    for action in re.findall(r'action="([^"]*)"', text):
+        assert action in allowed, action
+    assert re.findall(r'action="([^"]*)"', _read(INDEX)) == []
+    # Every call of the box hands it an address built by url_for; nothing else calls it.
+    assert len(re.findall(r"\bask_box\(", text)) == 4                        # the macro and its three calls
+    boxes = re.findall(r"\bask_box\((url_for\([^)]*\))", text)
+    assert sorted(boxes) == sorted(["url_for('assistant.ask')", "url_for('assistant.follow_up', chat_id=chat_id)",
+                                    "url_for('assistant.ask')"]), boxes
+    dialog = re.search(r"parts\.confirm_dialog\((.*?)\) \}\}", text, flags=re.S).group(1)
+    assert "url_for('assistant.delete_chat', chat_id=chat_id)" in dialog
 
 
 def test_the_stylesheet_names_no_colour():

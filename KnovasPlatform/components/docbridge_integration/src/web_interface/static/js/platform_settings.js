@@ -7,6 +7,8 @@
  * the hosted language model's, PMVP-26) have "Verbindung testen" (PMVP-25), and the page says when a provider is
  * chosen without its key. Under the answer mode
  * stands one warning line (state.warnings, PMVP-20 brain-mcp); a refused save shows the server's own words.
+ * "Verbindung testen" of the hosted language model lists the models its gateway offers, as plain names, under the
+ * entry of the models people may choose (assistant.knovas_llm_models, PMVP-27); nothing checks the entry against it.
  */
 (function () {
     'use strict';
@@ -64,11 +66,28 @@
         target.className = r.ok ? 'platform-settings-ok' : 'platform-settings-error';
     }
 
+    // The models the hosted language model's gateway offers, as plain names, under the entry that releases them.
+    function showOffered(r) {
+        const entry = list.querySelector('[data-key="assistant.knovas_llm_models"]');
+        if (!entry) return;
+        let line = entry.querySelector('[data-offered-models]');
+        if (!line) {
+            line = el('p', { class: 'platform-settings-note', 'data-offered-models': true, role: 'status' });
+            entry.insertBefore(line, entry.querySelector('.platform-setting-origin'));
+        }
+        line.textContent = Array.isArray(r.models) && r.models.length
+            ? `Das Gateway bietet an: ${r.models.map(String).join(', ')}` : 'Das Gateway nennt keine Modelle.';
+    }
+
     function testButton(s, read, label) {
         const out = el('span', { role: 'status' });
         const button = el('button', { type: 'button', class: 'btn btn-outline', text: label || 'Test', onclick: async () => {
             out.textContent = 'wird geprüft …';
-            try { showResult(out, await call(`/api/settings/platform/test/${encodeURIComponent(s.key)}`, { value: read() })); }
+            try {
+                const r = await call(`/api/settings/platform/test/${encodeURIComponent(s.key)}`, { value: read() });
+                showResult(out, r);
+                if (s.key === 'assistant.knovas_llm_api_key' && r.models !== undefined) showOffered(r);
+            }
             catch (err) { showResult(out, { ok: false, error: err.message }); }
         } });
         return [button, out];

@@ -71,6 +71,12 @@ with a reason code and the status, never the answer's text; never retried; one l
 tokens, the milliseconds, the kind of outcome). ``knovas_llm_connection_test`` is its "Verbindung testen"
 (``GET /llm/v1/models``). The modes <<Brain-Werkzeuge>> and <<Wissensgraph>> stay with ``anthropic`` only.
 
+The model a person chooses (PMVP-27): ``assistant.models`` (with ``anthropic``) and ``assistant.knovas_llm_models``
+(with ``knovas_llm``) list the models an administrator allows, names separated by commas; ``model_choice`` gives the
+allowed list and the default for the provider in force (the picker, the route's check and ``core.make_service`` read
+it), ``models_problem`` and ``canonical_models`` are the registry's check of the two entries, ``MODEL_LABELS`` the
+picker's names. With ``knovas`` nothing may be chosen.
+
 The SDK is imported when a call is made, not when this module is imported: the settings page imports this module.
 This module is ASCII-only: umlauts are ``\\u`` escapes.
 """
@@ -886,11 +892,15 @@ def knovas_llm_connection_test(client: Any, api_key: Optional[str], model: Any =
     ``{"ok": True, "message": "funktioniert", "model": ...}`` or ``{"ok": False, "error": <plain text>, "outcome":
     <code>}``, in the words of ``connection_test``. When the answer is a list of models in the OpenAI shape and the
     chosen model is not in it, the outcome is ``model_unknown``; an answer of another shape counts as working.
+    When the answer names models, both carry ``models``: their ids as plain names (``offered_model_ids``), which
+    the settings page lists under ``assistant.knovas_llm_models`` (PMVP-27); nothing checks the released names
+    against them (O-3).
     Never echoes the key; logs the outcome code only.
     """
     name = _text(model) or DEFAULT_KNOVAS_LLM_MODEL
     outcome = "ok"
     status: Optional[int] = None
+    offered: List[str] = []
     key = _usable_key(api_key)
     if not key:
         outcome = "no_key"
@@ -905,6 +915,7 @@ def knovas_llm_connection_test(client: Any, api_key: Optional[str], model: Any =
             raw_status = getattr(response, "status_code", None)
             status = raw_status if isinstance(raw_status, int) and not isinstance(raw_status, bool) else 0
             if status == 200:
+                offered = offered_model_ids(response)
                 if not _offers_model(response, name):
                     outcome = "model_unknown"
             elif status in KNOVAS_LLM_BUSY_STATUSES:
@@ -914,8 +925,9 @@ def knovas_llm_connection_test(client: Any, api_key: Optional[str], model: Any =
             else:
                 outcome = "error"
     logger.info("Knovas Assistent: connection test knovas_llm %s", outcome)
+    listed = {"models": offered} if offered else {}
     if outcome == "ok":
-        return {"ok": True, "message": TEST_TEXTS["ok"], "model": name}
+        return {"ok": True, "message": TEST_TEXTS["ok"], "model": name, **listed}
     if outcome == "no_certificate":
         text = KNOVAS_LLM_NO_CERTIFICATE_TEXT
     elif outcome == "error":
@@ -924,7 +936,7 @@ def knovas_llm_connection_test(client: Any, api_key: Optional[str], model: Any =
         text = TEST_TEXTS[outcome]
         if outcome == "key_refused" and status == 403:
             text += " (HTTP 403)"
-    return {"ok": False, "error": text, "outcome": outcome}
+    return {"ok": False, "error": text, "outcome": outcome, **listed}
 
 
 def _offers_model(response: Any, name: str) -> bool:
@@ -941,6 +953,124 @@ def _offers_model(response: Any, name: str) -> bool:
     if len(ids) != len(data) or not all(isinstance(i, str) for i in ids):
         return True
     return name in ids
+
+
+def offered_model_ids(response: Any) -> List[str]:
+    """The model ids an answer of ``GET /llm/v1/models`` names (the OpenAI shape ``{"data": [{"id": ...}]}``), in
+    its order, as plain names (at most 50, each a name ``knovas_llm_model_problem`` accepts); [] for any other
+    answer. Shown under ``assistant.knovas_llm_models`` by "Verbindung testen" (PMVP-27)."""
+    try:
+        payload = response.json()
+    except ValueError:
+        return []
+    data = payload.get("data") if isinstance(payload, dict) else None
+    if not isinstance(data, list):
+        return []
+    ids: List[str] = []
+    for item in data:
+        name = item.get("id") if isinstance(item, dict) else None
+        if isinstance(name, str) and knovas_llm_model_problem(name) is None and name.strip() not in ids:
+            ids.append(name.strip())
+    return ids[:50]
+
+
+# ---------------------------------------------------------------------------
+# The models a person may choose (PMVP-27)
+# ---------------------------------------------------------------------------
+
+#: The models people may choose with ``anthropic`` and with ``knovas_llm``: names separated by commas, released by
+#: an administrator on the settings page (``platform_settings.REGISTRY``; ``ASSISTANT_MODELS`` and
+#: ``ASSISTANT_KNOVAS_LLM_MODELS`` pin them). Not set: the one model of ``assistant.model`` /
+#: ``assistant.knovas_llm_model``.
+SETTING_MODELS = "assistant.models"
+SETTING_KNOVAS_LLM_MODELS = "assistant.knovas_llm_models"
+
+#: What the picker shows for each model of ``anthropic`` (the founding engineer, 2026-11-30, O-1). A Knovas LLM model
+#: is shown by its name.
+MODEL_LABELS = {
+    "claude-opus-5-5": "Claude Opus 5.5",
+    "claude-sonnet-5-5": "Claude Sonnet 5.5",
+    "claude-haiku-5-5": "Claude Haiku 5.5",
+    "claude-haiku-4-5": "Claude Haiku 4.5",
+}
+
+
+def model_label(name: str) -> str:
+    """The name the picker shows for a model: its label (``MODEL_LABELS``), else the name itself."""
+    return MODEL_LABELS.get(name, name)
+
+
+def model_names(value: Any) -> List[str]:
+    """The names a value of ``assistant.models`` / ``assistant.knovas_llm_models`` lists: separated by commas,
+    white space around each ignored, empty ones and repeats dropped, the administrator's order kept."""
+    names: List[str] = []
+    for part in (value if isinstance(value, str) else "").split(","):
+        name = part.strip()
+        if name and name not in names:
+            names.append(name)
+    return names
+
+
+def models_problem(value: Any, provider: str) -> Optional[str]:
+    """Why ``value`` cannot be the list of models of ``provider`` (a German text for the settings page), or None.
+
+    With ``anthropic`` each name is one of ``ANTHROPIC_MODELS``; with ``knovas_llm`` each is a name
+    ``knovas_llm_model_problem`` accepts (whether the gateway offers it is not checked: O-3)."""
+    names = model_names(value)
+    if not names:
+        return "Mindestens ein Modell, durch Kommas getrennt."
+    for name in names:
+        if provider == PROVIDER_ANTHROPIC and name not in ANTHROPIC_MODELS:
+            return (f"{name!r} wird nicht angeboten. Angeboten sind: {', '.join(ANTHROPIC_MODELS)} "
+                    "(durch Kommas getrennt).")
+        if provider == PROVIDER_KNOVAS_LLM and knovas_llm_model_problem(name) is not None:
+            return f"{name!r}: " + str(knovas_llm_model_problem(name))
+    return None
+
+
+def canonical_models(value: Any) -> str:
+    """A list of models as it is stored: ``name, name`` (``model_names``)."""
+    return ", ".join(model_names(value))
+
+
+def _listed(settings: Any, key: str, valid: Callable[[str], bool]) -> List[str]:
+    names = model_names(settings.value(key))
+    kept = [name for name in names if valid(name)]
+    if len(kept) != len(names):  # only a deployment's pin can hold one; its name stays out of the log
+        logger.warning("Knovas Assistent: %d name(s) of %s are not a model of the provider", len(names) - len(kept),
+                       key)
+    return kept
+
+
+def model_choice(settings: Any) -> "tuple[tuple[str, ...], Optional[str]]":
+    """``(allowed, default)`` for the provider in force, read now through ``settings`` (the Resolver).
+
+    ``anthropic``: the names of ``assistant.models`` that are ``ANTHROPIC_MODELS``, else the one model of
+    ``assistant.model``; ``knovas_llm``: the names of ``assistant.knovas_llm_models``, else the one model of
+    ``assistant.knovas_llm_model``. The default is ``assistant.model`` / ``assistant.knovas_llm_model`` when it is
+    allowed, else the first allowed model (O-5). ``knovas`` (the Core) and a provider that is not offered: ``((),
+    None)``: no picker, no model is taken from a form."""
+    provider = chosen_provider(settings.value(SETTING_PROVIDER))
+    if provider == PROVIDER_ANTHROPIC:
+        single = _text(settings.value(SETTING_MODEL)) or DEFAULT_ANTHROPIC_MODEL
+        listed = _listed(settings, SETTING_MODELS, lambda name: name in ANTHROPIC_MODELS)
+    elif provider == PROVIDER_KNOVAS_LLM:
+        single = _text(settings.value(SETTING_KNOVAS_LLM_MODEL)) or DEFAULT_KNOVAS_LLM_MODEL
+        listed = _listed(settings, SETTING_KNOVAS_LLM_MODELS, lambda name: knovas_llm_model_problem(name) is None)
+    else:
+        return (), None
+    allowed = tuple(listed) if listed else (single,)
+    return allowed, (single if single in allowed else allowed[0])
+
+
+def allowed_models(settings: Any) -> "tuple[str, ...]":
+    """The models a person may choose now (``model_choice``)."""
+    return model_choice(settings)[0]
+
+
+def default_model(settings: Any) -> Optional[str]:
+    """The model a question without a chosen one is answered with (``model_choice``); None with ``knovas``."""
+    return model_choice(settings)[1]
 
 
 # ---------------------------------------------------------------------------

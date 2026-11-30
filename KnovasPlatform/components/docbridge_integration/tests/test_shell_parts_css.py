@@ -40,9 +40,11 @@ TOKEN_ONLY = ("font-size", "font-weight", "letter-spacing", "border-radius", "pa
 BACKGROUNDS = ("--k-color-page", "--k-color-surface", "--k-color-surface-sunken")
 # Text that stands on whatever is behind the part: (the rule that sets the colour).
 TEXT_ON_THE_PAGE = (".k-eyebrow", ".k-section-title", ".k-title", ".k-lede", ".k-tab", ".k-tab--on", ".k-tab-count",
-                    ".k-link", ".k-muted")
+                    ".k-link", ".k-muted",
+                    ".k-dialog-title", ".k-dialog-text")      # PMVP-27: the confirmation dialog, on its surface
 # Text on a fill of its own: (the rule that sets both).
-TEXT_ON_ITS_FILL = (".k-tag", ".k-tag--warn", ".k-tag--bad", ".k-tag--acc", ".k-ref", ".k-ref--on")
+TEXT_ON_ITS_FILL = (".k-tag", ".k-tag--warn", ".k-tag--bad", ".k-tag--acc", ".k-ref", ".k-ref--on",
+                    ".k-dialog", ".k-dialog-button", ".k-dialog-button--danger")   # PMVP-27
 LINKS_AND_BUTTONS = (".k-tab", ".k-ref", ".k-link")
 
 

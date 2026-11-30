@@ -122,10 +122,10 @@ def _messages(conn, chat_id):
 
 
 def _box(main):
-    found = re.search(r'<input class="ask-again-input"[^>]*>', main, flags=re.S)
+    # PMVP-27: the box's field is a multi-line <textarea>; its text is the question that stands in it.
+    found = re.search(r'<textarea class="ask-again-input"[^>]*>(.*?)</textarea>', main, flags=re.S)
     assert found, "the page has no box"
-    value = re.search(r'value="([^"]*)"', found.group(0))
-    return html_lib.unescape(value.group(1)) if value else ""
+    return html_lib.unescape(found.group(1))
 
 
 def _gate_open(client, pointer):
@@ -373,16 +373,24 @@ def test_delete_takes_the_chat_with_its_messages_and_references(alice_client, pl
     assert again.status_code == 404
 
 
-def test_the_chat_page_offers_delete_and_asks_first_with_javascript(alice_client, service):
+def test_the_chat_page_offers_delete_and_asks_first_in_a_knovas_dialog(alice_client, service):
+    # PMVP-27: "Gespraech loeschen" is a link to the confirmation page that opens the Knovas dialog in its place
+    # (data-k-confirm); the one form that deletes stands inside the dialog, never the browser's confirm.
     chat_id = _new_chat(alice_client)
     main = _main(_page(alice_client, f"/fragen/{chat_id}"))
-    form = re.search(r'<form class="ask-delete" method="post" action="([^"]+)"\s+data-confirm="([^"]+)">(.*?)</form>',
-                     main, flags=re.S)
+    link = re.search(r'<a class="ask-delete-button" href="([^"]+)"\s+data-k-confirm="([^"]+)"[^>]*>([^<]*)</a>', main)
+    assert link and link.group(1) == f"/fragen/{chat_id}/loeschen"
+    assert link.group(3) == "Gespr\u00e4ch l\u00f6schen"
+    dialog = re.search(r'<dialog class="k-dialog" id="%s"[^>]*>(.*?)</dialog>' % re.escape(link.group(2)), main,
+                       flags=re.S)
+    assert dialog
+    form = re.search(r'<form class="k-dialog-form" method="post" action="([^"]+)">(.*?)</form>', dialog.group(1),
+                     flags=re.S)
     assert form and form.group(1) == f"/fragen/{chat_id}/loeschen"
-    assert html_lib.unescape(form.group(2)) == ("Dieses Gespr\u00e4ch l\u00f6schen? "
-                                                "Das l\u00e4sst sich nicht r\u00fcckg\u00e4ngig machen.")
-    assert f'name="csrf_token" value="{alice_client._token}"' in form.group(3)
-    assert "Gespr\u00e4ch l\u00f6schen</button>" in form.group(3)
+    assert html_lib.unescape(dialog.group(1)).count("Das l\u00e4sst sich nicht r\u00fcckg\u00e4ngig machen.") == 1
+    assert f'name="csrf_token" value="{alice_client._token}"' in form.group(2)
+    assert 'formmethod="dialog"' in form.group(2) and ">L\u00f6schen</button>" in form.group(2)
+    assert "data-confirm=" not in main
 
 
 # --- the click route -----------------------------------------------------------------------------------------------
@@ -415,7 +423,9 @@ def test_every_link_of_a_stored_answer_goes_through_the_click_route(alice_client
     chat_id = _new_chat(alice_client)
     main = _main(_page(alice_client, f"/fragen/{chat_id}"))
     hrefs = [html_lib.unescape(h) for h in re.findall(r'href="([^"]+)"', main)]
-    assert sorted(set(hrefs)) == [f"/fragen/{chat_id}/quelle/1/1", f"/fragen/{chat_id}/quelle/1/2"]
+    # PMVP-27: besides the documents, the page links its own confirmation page ("Gespraech loeschen").
+    assert sorted(set(hrefs)) == [f"/fragen/{chat_id}/loeschen", f"/fragen/{chat_id}/quelle/1/1",
+                                  f"/fragen/{chat_id}/quelle/1/2"]
 
 
 # --- bad input (FU-01) ---------------------------------------------------------------------------------------------

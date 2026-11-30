@@ -49,7 +49,8 @@ def test_a_reply_of_the_brains_tools_becomes_a_chat_with_its_cited_passages_and_
     assert not _gate_open(alice_client, PDF) and not _gate_open(alice_client, DOCX)
     main = _main(_page(alice_client, f"/fragen/{chat_id}"))
     hrefs = sorted({html_lib.unescape(h) for h in re.findall(r'href="([^"]+)"', main)})
-    assert hrefs == [f"/fragen/{chat_id}/quelle/1/1", f"/fragen/{chat_id}/quelle/1/2"]
+    # PMVP-27: the chat page also links its own confirmation page ("Gespraech loeschen").
+    assert hrefs == [f"/fragen/{chat_id}/loeschen", f"/fragen/{chat_id}/quelle/1/1", f"/fragen/{chat_id}/quelle/1/2"]
     assert "Mietvertrag_Hardturm.pdf" in main and "Im Dokument zeigen" in main
 
 

@@ -3,19 +3,28 @@ W-07; contract L2-PLATFORM-ASSISTANT).
 
 The addresses (blueprint ``assistant``):
 
-- ``POST /fragen`` (``ask``): one question from the box on the search page. The service answers once for the
+- ``GET /fragen`` (``start``, PMVP-27): the chat start page, the Workspace's entry <<Fragen>>: the title <<Was moechten
+  Sie wissen?>> and the box (``ask.html``'s ``ask_box``: the field, the model picker, the send button), which posts
+  to ``POST /fragen``. Opening it asks nothing and stores nothing. 404 while the switch is off or without personal
+  accounts.
+- ``POST /fragen`` (``ask``): one question from the start page's box. The service answers once for the
   signed-in person (``assistant.service.AssistantService``: it searches as that person and checks every statement).
   ``answered`` and ``no_answer`` become that person's chat (``identity.chats.ChatStore``): a new chat titled with the
   question, the question and the answer stored in one transaction, the reply's passages granted, and a 303 to the
   chat at its newest turn. ``busy`` and ``failed`` store nothing: the page shows the plain message and the question
   stands in the box again.
-- ``GET /fragen/<chat id>`` (``chat``): the chat, every turn in order, each answer drawn as it was when new; the box
-  "Nachfragen oder etwas Neues fragen ..." and "Gespraech loeschen".
+- ``GET /fragen/<chat id>`` (``chat``): the chat, every turn in order, each answer drawn as it was when new; at its
+  foot the same box as the start page ("Nachfragen oder etwas Neues fragen ...", the picker) and "Gespraech
+  loeschen", a link to the confirmation page that opens the Knovas dialog in its place when scripts run (PMVP-27:
+  no browser dialog; ``_parts.html`` ``confirm_dialog``, ``static/js/confirm_dialog.js``).
 - ``POST /fragen/<chat id>`` (``follow_up``): a follow-up in that chat (W-06, SPEC-05). The service gets the chat's
   turns as history (a question as typed, an answer as its statements' text, one per line: never a quote, a passage
   or the stored JSON; POST-02) and searches the chat's last question and the follow-up together (decision D1).
   Stored and answered with a 303 as a question is; ``busy`` / ``failed``: the chat as it was, the message under the
   last turn, the question in the box, nothing stored.
+- ``GET /fragen/<chat id>/loeschen`` (``delete_confirm``, PMVP-27): the confirmation page without JavaScript: the
+  dialog's title, sentence and form, <<Abbrechen>> back to the chat. It deletes nothing; another person's chat, a
+  missing one and a malformed id give the same 404 as every chat address.
 - ``POST /fragen/<chat id>/loeschen`` (``delete_chat``): deletes the chat with its messages and references; 303 to
   the search page.
 - ``GET /fragen/<chat id>/quelle/<turn>/<number>`` (``source``): opens the document of reference ``number`` of answer
@@ -25,8 +34,17 @@ The addresses (blueprint ``assistant``):
   to a node of the knowledge graph (<<Wissensgraph>>, PMVP-20 brain-graph: ``brain:<node id>``) redirects to that
   node's dossier while the Brain views are on (the dossier reads as the person) and is the same 404 otherwise.
 - ``GET /fragen/verlauf`` (``history``): every chat of the person, 50 a page, newest first.
-- the sidebar's block (``assistant_chats``, for ``_sidebar.html``): "+ Neue Frage" and the person's newest 20
-  chats, grouped by their last change; "Alle Gespraeche" when there are more. A failed read draws no block.
+- the sidebar's block (``assistant_chats``, for ``_sidebar.html``): "+ Neue Frage" (to the start page) and the
+  person's newest 20 chats, grouped by their last change; "Alle Gespraeche" when there are more. A failed read draws
+  no block. ``assistant_menu_on`` draws the menu's entry <<Fragen>> (PMVP-27): the switch on and personal accounts.
+
+The model (PMVP-27): the box's picker offers ``providers.model_choice``'s allowed models, the default chosen (none
+with the provider ``knovas``). ``POST /fragen`` and ``POST /fragen/<chat id>`` read the form's ``model`` after the
+token check: absent (or empty), the default; one of the allowed models, that one; anything else 400 with
+``MODEL_REFUSED_TEXT``, the question back in the box, before anything is searched, asked, granted or stored (logged
+as ``status=model_refused``, never the value sent). The checked model goes to the service factory through
+``g.assistant_model`` (``core.make_service(..., model=...)``); it is stored nowhere. Each question's log line names
+the model it was answered with.
 
 How an answer is stored (no migration): the assistant message's text is one JSON object, the answer as shown
 (``stored_answer``; since PMVP-20 conversation with the assistant's checked reply and its kind, when it gave one;
@@ -88,6 +106,14 @@ EXTENSION = "assistant"
 EXPIRED_TEXT = "Formular ist abgelaufen. Bitte erneut versuchen."
 #: Shown under a reply whose chat could not be written (FU-01): the reply is shown once, unsaved.
 NOT_SAVED_TEXT = "Dieses Gespr\u00e4ch konnte nicht gespeichert werden."
+#: A question with a model that is not allowed (PMVP-27, O-9): status 400, nothing asked.
+MODEL_REFUSED_TEXT = "Dieses Modell steht nicht zur Auswahl. Bitte w\u00e4hlen Sie ein anderes."
+#: The start page's title (O-1).
+START_TITLE = "Was m\u00f6chten Sie wissen?"
+#: The question before a chat is deleted: in the Knovas dialog and on the confirmation page (PMVP-27).
+DELETE_TITLE = "Gespr\u00e4ch l\u00f6schen"
+DELETE_TEXT = ("Dieses Gespr\u00e4ch wird mit allen Antworten gel\u00f6scht. "
+               "Das l\u00e4sst sich nicht r\u00fcckg\u00e4ngig machen.")
 #: The page of all chats when the store cannot be read.
 LIST_UNAVAILABLE_TEXT = ("Die Gespr\u00e4che k\u00f6nnen gerade nicht geladen werden. "
                          "Bitte versuchen Sie es in einem Moment noch einmal.")
@@ -691,17 +717,62 @@ def create_assistant_blueprint(*, csrf_valid: Callable[[str], bool], grant: Call
                 groups[-1][1].append(SidebarChat(href=url_for("assistant.chat", chat_id=str(row.id)),
                                                  title=row.title,
                                                  current=open_chat is not None and str(row.id) == str(open_chat)))
-            return SidebarChats(new_href=url_for("index"), groups=groups,
+            return SidebarChats(new_href=url_for("assistant.start"), groups=groups,
                                 more_href=url_for("assistant.history") if len(rows) > SIDEBAR_CHATS else "")
         except Exception as exc:  # noqa: BLE001 - the list never breaks a page
             logger.warning("Fragen: the chat list is not readable (%s)", type(exc).__name__)
             return None
 
+    def menu_on() -> bool:
+        """The Workspace menu's entry <<Fragen>> (PMVP-27): drawn when the start page answers, i.e. the switch is on
+        and there are personal accounts."""
+        return gate is not None and assistant_enabled()
+
     @bp.app_context_processor
     def _assistant_context() -> Dict[str, Any]:
-        # Functions, so the switch and the list are read only by a page that asks (the search page's box, the
-        # Workspace's sidebar), not by every page.
-        return {"assistant_box_on": assistant_enabled, "assistant_chats": sidebar_chats}
+        # Functions, so the switch and the list are read only by a page that asks (the Workspace's sidebar), not by
+        # every page.
+        return {"assistant_box_on": assistant_enabled, "assistant_menu_on": menu_on, "assistant_chats": sidebar_chats}
+
+    def settings_now() -> Any:
+        return current_app.extensions.get("platform_settings")
+
+    def picker() -> Optional[Dict[str, Any]]:
+        """What the box's model picker shows (PMVP-27): ``{"models": [{"id", "label"}], "chosen": id}`` for the
+        provider in force, or None (``knovas``, no picker; or settings that cannot be read). The default is chosen,
+        on a chat page too (O-4)."""
+        from assistant import providers
+
+        try:
+            allowed, default = providers.model_choice(settings_now())
+        except Exception as exc:  # noqa: BLE001 - no picker rather than a broken page; the server still decides
+            logger.warning("Fragen: the models are not readable (%s)", type(exc).__name__)
+            return None
+        if not allowed:
+            return None
+        return {"models": [{"id": name, "label": providers.model_label(name)} for name in allowed],
+                "chosen": default}
+
+    class ModelRefused(Exception):
+        """The form names a model that is not allowed now."""
+
+    def checked_model() -> Optional[str]:
+        """The model this question is answered with: the form's ``model`` when it is allowed, the default when the
+        form names none (or an empty one). Raises ``ModelRefused`` for anything else; the value sent is never
+        logged. Read on every request, so a model taken out of the list is refused at once."""
+        from assistant import providers
+
+        sent = request.form.get("model")
+        try:
+            allowed, default = providers.model_choice(settings_now())
+        except Exception as exc:  # noqa: BLE001 - unreadable settings take no model from a form; never a 500
+            logger.warning("Fragen: the models are not readable (%s)", type(exc).__name__)
+            allowed, default = (), None
+        if sent is None or not str(sent).strip():
+            return default
+        if sent in allowed:
+            return sent
+        raise ModelRefused()
 
     def render(turns: Sequence[ShownTurn], *, question_box: str = "", chat_id: Optional[str] = None,
                status: str = "", code: int = 200):
@@ -714,6 +785,9 @@ def create_assistant_blueprint(*, csrf_valid: Callable[[str], bool], grant: Call
             chat_id=chat_id,
             open_chat=chat_id,
             box_value=question_box,
+            picker=picker(),
+            delete_title=DELETE_TITLE,
+            delete_text=DELETE_TEXT,
             **dict(page_context()),
         ), code
 
@@ -793,6 +867,12 @@ def create_assistant_blueprint(*, csrf_valid: Callable[[str], bool], grant: Call
         if any(pointers):
             grant([{"doc_id": pointer} for pointer in pointers if pointer])
 
+    @bp.route("/fragen", methods=["GET"])
+    def start():
+        refuse_unless_open()
+        return render_template("ask.html", active_nav="fragen", view="start", start_title=START_TITLE,
+                               picker=picker(), box_value="", status="", **dict(page_context()))
+
     @bp.route("/fragen", methods=["POST"])
     def ask():
         start_the_clock()
@@ -802,8 +882,14 @@ def create_assistant_blueprint(*, csrf_valid: Callable[[str], bool], grant: Call
             logger.info("Fragen: status=expired")
             return render([ShownTurn(question="", status="failed", message=EXPIRED_TEXT)], code=400)
         question = _clean(request.form.get("question", "")).strip()
+        try:
+            g.assistant_model = checked_model()
+        except ModelRefused:
+            logger.info("Fragen: status=model_refused")
+            return render([ShownTurn(question="", status="failed", message=MODEL_REFUSED_TEXT)],
+                          question_box=question, code=400)
         if not question:
-            return redirect(url_for("index"), code=303)
+            return redirect(url_for("assistant.start") if gate is not None else url_for("index"), code=303)
         if len(question.encode("utf-8")) > MAX_QUESTION_BYTES:
             # Refused before the service (assistant/README.md), and repeated neither as the page head nor in the box.
             logger.info("Fragen: status=failed too_long=1")
@@ -814,8 +900,9 @@ def create_assistant_blueprint(*, csrf_valid: Callable[[str], bool], grant: Call
         granted(reply)
         person = gate.current_user() if gate is not None else None
         saved = save(person, question, reply) if reply.status in STORED_STATUSES and person is not None else None
-        logger.info("Fragen: status=%s stored=%s statements=%d passages=%d removed=%d",
-                    reply.status, "yes" if saved else "no", len(reply.sentences), len(reply.passages), reply.removed)
+        logger.info("Fragen: status=%s stored=%s statements=%d passages=%d removed=%d model=%s",
+                    reply.status, "yes" if saved else "no", len(reply.sentences), len(reply.passages), reply.removed,
+                    g.assistant_model or "-")
         if saved:
             return redirect(url_for("assistant.chat", chat_id=saved, _anchor="runde-1"), code=303)
         notice = NOT_SAVED_TEXT if reply.status in STORED_STATUSES and person is not None else ""
@@ -862,6 +949,12 @@ def create_assistant_blueprint(*, csrf_valid: Callable[[str], bool], grant: Call
         found = read_chat(chat_id, person)
         here = str(found.id)
         question = _clean(request.form.get("question", "")).strip()
+        try:
+            g.assistant_model = checked_model()
+        except ModelRefused:
+            logger.info("Fragen: follow-up status=model_refused")
+            return render(chat_turns(found) + [ShownTurn(question="", status="failed", message=MODEL_REFUSED_TEXT)],
+                          question_box=question, chat_id=here, code=400)
         if not question:
             return redirect(url_for("assistant.chat", chat_id=here), code=303)
         turns = chat_turns(found)
@@ -877,9 +970,9 @@ def create_assistant_blueprint(*, csrf_valid: Callable[[str], bool], grant: Call
             reply = _plain("failed", "")
         granted(reply)
         saved = save(person, question, reply, chat_id=found.id) if reply.status in STORED_STATUSES else None
-        logger.info("Fragen: follow-up status=%s stored=%s turns=%d history=%d statements=%d passages=%d removed=%d",
-                    reply.status, "yes" if saved else "no", len(_answers(found)), len(history),
-                    len(reply.sentences), len(reply.passages), reply.removed)
+        logger.info("Fragen: follow-up status=%s stored=%s turns=%d history=%d statements=%d passages=%d "
+                    "removed=%d model=%s", reply.status, "yes" if saved else "no", len(_answers(found)), len(history),
+                    len(reply.sentences), len(reply.passages), reply.removed, g.assistant_model or "-")
         number = len(_answers(found)) + 1
         if saved:
             return redirect(url_for("assistant.chat", chat_id=here, _anchor=f"runde-{number}"), code=303)
@@ -889,6 +982,15 @@ def create_assistant_blueprint(*, csrf_valid: Callable[[str], bool], grant: Call
         # busy, failed: the chat as it was, the message under the last turn, the question back in the box.
         return render(turns + [ShownTurn(question="", status=reply.status, message=reply.message)],
                       question_box=question, chat_id=here)
+
+    @bp.route("/fragen/<chat_id>/loeschen", methods=["GET"])
+    def delete_confirm(chat_id: str):
+        person = refuse_unless_open()
+        found = read_chat(chat_id, person)
+        logger.info("Fragen: delete asked")
+        return render_template("ask.html", active_nav="fragen", view="loeschen", chat_id=str(found.id),
+                               open_chat=str(found.id), chat_title=found.title, delete_title=DELETE_TITLE,
+                               delete_text=DELETE_TEXT, status="", **dict(page_context()))
 
     @bp.route("/fragen/<chat_id>/loeschen", methods=["POST"])
     def delete_chat(chat_id: str):
@@ -1037,7 +1139,7 @@ def install_assistant(app: Flask, *, client: Any, identity_gate: Any, split: Cal
         service = make_service(app.extensions["platform_settings"], client, split=split,
                                user_key=lambda: doc_fields_routes.user_key_for(identity_gate),
                                deadline=g.get("assistant_deadline"),
-                               pseudonym=pseudonym, usage=count_usage)
+                               pseudonym=pseudonym, usage=count_usage, model=g.get("assistant_model"))
         if service is OFF:
             return OFF
         return AsTheAssistant(service, client=client, identity_gate=identity_gate)
@@ -1053,7 +1155,7 @@ def install_assistant(app: Flask, *, client: Any, identity_gate: Any, split: Cal
 
 
 __all__: Sequence[str] = (
-    "EXPIRED_TEXT", "NOT_SAVED_TEXT", "SWITCH_ENV", "AsTheAssistant", "ShownTurn", "SidebarChats",
+    "DELETE_TEXT", "DELETE_TITLE", "EXPIRED_TEXT", "MODEL_REFUSED_TEXT", "NOT_SAVED_TEXT", "START_TITLE", "SWITCH_ENV", "AsTheAssistant", "ShownTurn", "SidebarChats",
     "assistant_enabled", "chat_title", "create_assistant_blueprint", "follow_up_search_text", "group_label",
     "history_of", "install_assistant", "removed_line", "show_unchecked", "shown_graph", "shown_reply", "split_tail",
     "stored_answer", "stored_reply",
