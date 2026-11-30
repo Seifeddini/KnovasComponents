@@ -3,7 +3,8 @@
 DRAFT, NOT FROZEN. Written on 2026-11-30 by a drafting session for the coordinator, who reviews it, changes what
 needs changing and freezes it (its git blob id then goes into docs/platform-mvp/frozen-tests.txt). Until then a
 builder does not build against it. Work order: docs/platform-mvp/work-orders/PMVP-27.md (item PMVP-27, bet
-BET-2026-11-platform-mvp; the founding engineer's decisions of 2026-11-30).
+BET-2026-11-platform-mvp; the founding engineer's decisions of 2026-11-30, his answers to the order's open
+questions O-1 to O-10 included).
 
 What is pinned (the outcome, not the implementation):
 
@@ -18,20 +19,28 @@ What is pinned (the outcome, not the implementation):
    button, in that order. Opening it asks nothing and stores nothing; sending it asks as before (303 to the chat).
    The chat page /fragen/<chat id> has the same box at its foot, posting the follow-up to /fragen/<chat id>.
 4. The picker is a form control named ``model`` (a <select>, or radios) whose values are the model ids; each shows
-   its label (MODEL_LABELS). It offers exactly the allowed models, the default (``assistant.model``) chosen. With
-   one allowed model it shows that model's label and offers no choice.
+   its label (MODEL_LABELS for anthropic; a Knovas LLM model by its name). It offers exactly the allowed models,
+   the default chosen: ``assistant.model`` (anthropic) or ``assistant.knovas_llm_model`` (knovas_llm), and the first
+   allowed model when that default is not allowed (O-5). With one allowed model it shows that model and offers no
+   choice. On a chat page the default is chosen, whatever model the chat's questions had; the model is stored
+   nowhere (O-4). With the provider ``knovas`` (the Core) there is no picker (O-2).
 5. The server takes the chosen model only when it is allowed: the answer is generated with it (the request to the
    language model names it), on a question and on a follow-up; no model sent means ``assistant.model``; a model
    that is not allowed is refused with 400 before anything is searched, asked or stored. A log line names the
-   model; none holds the question or a passage.
+   model; none holds the question or a passage. The same with ``knovas_llm``: the chosen released model goes in
+   the hosted model's request (its ``model``), a model not released is refused before any request, none sent
+   means ``assistant.knovas_llm_model`` (O-3).
 6. The setting ``assistant.models``: the models people may choose, written on the settings page by an
    administrator only, as names separated by commas (white space around them ignored); a name the provider does
    not offer is refused (400) and nothing changes. Not set, the one model of ``assistant.model`` is allowed.
+   ``assistant.knovas_llm_models`` (O-3): the Knovas LLM models an administrator releases, in the same shape;
+   a name that cannot be a model's name is refused; whether the gateway offers it is the administrator's business
+   (no live check). The value is comma text (O-6).
 7. No browser dialog (the founding engineer, 2026-11-30: "und wenn ich ein Gespraech loesche sollte ein Knovas
    Prompt kommen, nicht vom Browser"): no script under static/ (vendor excluded) and no template calls the
    browser's ``confirm(``. The chat page asks before a delete in a Knovas dialog: a <dialog> with the sentence,
    "Abbrechen" and one button "Loeschen" that posts the delete with the form token; no form posting the delete
-   stands outside such a dialog. Without JavaScript (the work order's proposal, open for the coordinator):
+   stands outside such a dialog. Without JavaScript (O-7):
    ``GET /fragen/<chat id>/loeschen`` is a confirmation page with the same question and form, which deletes nothing
    and answers another person's chat like a missing one. The delete itself (token, owner only) is PMVP-23's.
    The menu's name stands before its icon in the markup (PMVP-13's rule of 0353343c; the CSS draws the icon first).
@@ -40,7 +49,10 @@ Seams: the conftest fixtures (``workbench_app`` with ``FakeGraphApi``, the signe
 the page tests replace the app's service factory with a fake (as PMVP-22a's and PMVP-23's tests do); the model
 tests run the real service of the provider ``anthropic`` (``ASSISTANT_PROVIDER`` pins it) and replace only the
 SDK's client factory (``assistant.providers._sdk_client``) and the secured client's few context managers, so what
-reaches Anthropic is what the request would carry. Nothing reaches a Core or a model.
+reaches Anthropic is what the request would carry. The knovas_llm tests run the real service of that provider and
+give the secured client a ``hosted_llm_request`` that records what the hosted model would be sent and answers with
+PMVP-26's fake gateway's payload (``fake_knovas_llm.chat_payload``), as test_assistant_usage_pages.py does; the wire
+itself is PMVP-26's. Nothing reaches a Core or a model.
 
 This file is ASCII-only: umlauts are \\u escapes.
 """
@@ -60,6 +72,7 @@ import pytest
 pytest.importorskip("flask")
 
 import conftest  # noqa: E402
+import fake_knovas_llm  # noqa: E402
 from assistant import providers  # noqa: E402
 from assistant.service import Passage, Reply, Sentence  # noqa: E402
 from web_interface import assistant_routes  # noqa: E402
@@ -76,6 +89,8 @@ MODEL_LABELS = {
     "claude-haiku-4-5": "Claude Haiku 4.5",
 }
 OPUS, SONNET, HAIKU = "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"
+LLM_KEY = "knovas-llm-test-not-a-key-pmvp27"
+LLM_V1, LLM_LARGE, LLM_SMALL = fake_knovas_llm.MODEL, "knovas-llm-v1-large", "knovas-llm-v1-small"
 HIDDEN_WORDS = ["Cortex", "Experimente", "Eigene Ansichten", "Einstellungen", "Feedback"]
 
 KEY = "sk-ant-test-not-a-key-pmvp27"
@@ -627,6 +642,133 @@ def test_a_log_line_names_the_model_and_none_holds_the_text(member_client, admin
     assert any(HAIKU in line for line in lines) and any(OPUS in line for line in lines)
     for secret in SECRETS:
         assert not [line for line in lines if secret in line], f"a log line holds the firm's text ({secret[:12]}...)"
+
+
+def test_on_a_chat_page_the_default_is_chosen_and_the_model_is_stored_nowhere(member_client, admin_client, claude,
+                                                                             platform_db):
+    _settings(admin_client, {"assistant.models": f"{OPUS}, {HAIKU}"})
+    chat_id = _chat_id(_ask(member_client, model=HAIKU))
+    assert claude.models == [HAIKU]
+    form = _form(_main(_page(member_client, f"/fragen/{chat_id}")), f"/fragen/{chat_id}")
+    assert _chosen(form) == OPUS, "the default, not the chat's last model"
+    stored = [row[0] for row in platform_db.execute(
+        "SELECT m.text FROM assistant_messages m WHERE m.chat_id = %s", (chat_id,)).fetchall()]
+    assert stored and not [text for text in stored if HAIKU in text or OPUS in text]
+
+
+def test_a_default_that_is_not_allowed_gives_way_to_the_first_allowed(member_client, admin_client, claude):
+    _settings(admin_client, {"assistant.model": OPUS, "assistant.models": f"{SONNET}, {HAIKU}"})
+    form = _form(_main(_page(member_client, "/fragen")), "/fragen")
+    assert sorted(_offered(form)) == sorted([SONNET, HAIKU])
+    assert _chosen(form) == SONNET
+    _chat_id(_ask(member_client))
+    assert claude.models == [SONNET]
+
+
+@pytest.mark.parametrize("where", ["start", "chat"])
+def test_with_the_provider_knovas_there_is_no_picker(where, member, member_client, platform_db, monkeypatch):
+    monkeypatch.setenv(assistant_routes.SWITCH_ENV, "true")
+    monkeypatch.setenv("ASSISTANT_PROVIDER", "knovas")
+    form = _box_of(member_client, where, platform_db, member)
+    assert not [c for c in form["controls"] if c["attrs"].get("name") == "model"]
+    for label in list(MODEL_LABELS.values()) + [LLM_V1]:
+        assert label not in _form_text(form)
+    assert len(_submits(form)) == 1 and _question_field(form)["tag"] == "textarea"
+
+
+# === 5b. the provider knovas_llm: the models an administrator released =============================================
+
+
+class Hosted:
+    """``hosted_llm_request`` on the app's secured client: records what the language model Knovas hosts would be
+    sent and answers as PMVP-26's fake gateway does."""
+
+    def __init__(self):
+        self.requests = []
+
+    def __call__(self, method, path, *, bearer, body=None, timeout=None):
+        self.requests.append({"method": method, "path": path, "body": body})
+        model = (body or {}).get("model", LLM_V1)
+        return SimpleNamespace(status_code=200,
+                               json=lambda: fake_knovas_llm.chat_payload(ANSWER, model=model))
+
+    @property
+    def models(self):
+        return [r["body"].get("model") for r in self.requests if r["path"] == fake_knovas_llm.CHAT_PATH]
+
+
+@pytest.fixture
+def hosted(workbench_app, fake_graph, admin_client, monkeypatch):
+    """The real service of the provider knovas_llm on the secured fake client."""
+    monkeypatch.setenv(assistant_routes.SWITCH_ENV, "true")
+    monkeypatch.setenv("ASSISTANT_PROVIDER", "knovas_llm")
+    monkeypatch.delenv("ASSISTANT_KNOVAS_LLM_MODEL", raising=False)
+    monkeypatch.delenv("ASSISTANT_KNOVAS_LLM_MODELS", raising=False)
+    fake_graph.secured = True
+    fake_graph.search_results = [{"doc_id": POINTER, "title": "Mietvertrag_Seefeldstrasse_48.pdf", "page_number": 4,
+                                  "snippet": PASSAGE}]
+    for name in ("asserting_for", "keeping_snippets", "within_time"):
+        monkeypatch.setattr(fake_graph, name, _nothing, raising=False)
+    recorder = Hosted()
+    monkeypatch.setattr(fake_graph, "hosted_llm_request", recorder, raising=False)
+    _settings(admin_client, {"assistant.knovas_llm_api_key": LLM_KEY})
+    return recorder
+
+
+def test_knovas_llm_not_released_the_one_model_of_its_setting_is_shown(member_client, hosted):
+    form = _form(_main(_page(member_client, "/fragen")), "/fragen")
+    assert len(set(_offered(form))) <= 1
+    assert LLM_V1 in _form_text(form)
+    for label in MODEL_LABELS.values():
+        assert label not in _form_text(form)
+
+
+@pytest.mark.parametrize("where", ["start", "chat"])
+def test_knovas_llm_the_picker_lists_exactly_the_released_models(where, member, member_client, admin_client,
+                                                                 platform_db, hosted):
+    _settings(admin_client, {"assistant.knovas_llm_models": f"{LLM_LARGE}, {LLM_V1}"})
+    form = _box_of(member_client, where, platform_db, member)
+    assert sorted(_offered(form)) == sorted([LLM_LARGE, LLM_V1])
+    assert _chosen(form) == LLM_V1, "assistant.knovas_llm_model is the default"
+    assert LLM_LARGE in _form_text(form) and LLM_V1 in _form_text(form), "a Knovas LLM model by its name"
+
+
+def test_knovas_llm_the_chosen_model_goes_in_the_request(member_client, admin_client, hosted):
+    _settings(admin_client, {"assistant.knovas_llm_models": f"{LLM_V1}, {LLM_LARGE}"})
+    chat_id = _chat_id(_ask(member_client, model=LLM_LARGE))
+    _chat_id(_ask(member_client, f"/fragen/{chat_id}", FOLLOW_UP, model=LLM_V1))
+    assert hosted.models == [LLM_LARGE, LLM_V1]
+
+
+def test_knovas_llm_without_a_model_its_setting_answers(member_client, admin_client, hosted):
+    _settings(admin_client, {"assistant.knovas_llm_model": LLM_LARGE,
+                             "assistant.knovas_llm_models": f"{LLM_V1}, {LLM_LARGE}"})
+    _chat_id(_ask(member_client))
+    assert hosted.models == [LLM_LARGE]
+
+
+@pytest.mark.parametrize("model", [LLM_SMALL, OPUS, "../etc"])
+def test_knovas_llm_a_model_not_released_is_refused_before_any_request(model, member_client, admin_client, hosted,
+                                                                       fake_graph, platform_db):
+    _settings(admin_client, {"assistant.knovas_llm_models": f"{LLM_V1}, {LLM_LARGE}"})
+    response = _ask(member_client, model=model)
+    assert response.status_code == 400
+    assert hosted.requests == [] and fake_graph.search_calls == [] and _chats(platform_db) == 0
+
+
+def test_knovas_llm_a_released_name_is_not_checked_against_the_gateway(member_client, admin_client, hosted):
+    _settings(admin_client, {"assistant.knovas_llm_models": f"{LLM_V1}, {LLM_SMALL}"})
+    assert hosted.requests == [], "releasing a model asks the gateway nothing"
+    _chat_id(_ask(member_client, model=LLM_SMALL))
+    assert hosted.models == [LLM_SMALL]
+
+
+@pytest.mark.parametrize("value", ["knovas llm", f"{LLM_V1}, /etc"])
+def test_knovas_llm_a_name_that_cannot_be_a_models_is_refused(value, member_client, admin_client, hosted):
+    _settings(admin_client, {"assistant.knovas_llm_models": f"{LLM_V1}, {LLM_LARGE}"})
+    _settings(admin_client, {"assistant.knovas_llm_models": value}, expect=400)
+    assert sorted(_offered(_form(_main(_page(member_client, "/fragen")), "/fragen"))) == sorted([LLM_V1, LLM_LARGE])
+    _settings(member_client, {"assistant.knovas_llm_models": LLM_V1}, expect=403)
 
 
 # === 6. the setting: which models people may choose ==================================================================

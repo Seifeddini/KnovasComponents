@@ -1,18 +1,19 @@
 # Work order PMVP-27: «Fragen» and «Suchen» apart; a chat start page; a real model picker; no browser dialog
 
-**State: drafted 2026-11-30 (work order and acceptance test), not frozen, not built.** The coordinator reviews the
-draft test, settles the open questions below, applies the PMVP-11 change and freezes; only then a builder starts.
+**State: drafted 2026-11-30 (work order and acceptance test); the founding engineer answered the open questions the
+same day ("Decisions of 2026-11-30, founding engineer"); the test finalized as a draft, not frozen, not built.** The
+coordinator applies the PMVP-11 change and freezes; only then a builder starts.
 
 | | |
 |---|---|
 | Item | PMVP-27 (named by the founding engineer on 2026-11-30; no Jira key yet); plan `FEAT-2026-11-19-platform-mvp` W-01 (the box) and W-03 (the answer page), reworked; contract L2-PLATFORM-ASSISTANT (N-1, N-2, POST-01, POST-04, POST-06) and L2-PLATFORM-SHELL (POST-01) |
 | Bet | `BET-2026-11-platform-mvp` |
-| Class | **sensitive**: it changes the Workspace's navigation (PMVP-11 was sensitive), what the server takes from the form and hands the language model (the model), and adds one installation setting. **No migration** (the model is not stored: "nothing else about the answer, its check or storage changes"); no secret, no change to access rules. If the work needs a migration, stop and write why under "Builder's notes" |
+| Class | **sensitive** (the founding engineer, O-10): it changes the Workspace's navigation (PMVP-11 was sensitive), what the server takes from the form and hands the language model (the model), and adds two installation settings. **No migration** (the model is not stored: "nothing else about the answer, its check or storage changes"); no secret, no change to access rules. If the work needs a migration, stop and write why under "Builder's notes" |
 | Depends on | PMVP-22a (ask page), PMVP-23 (chats), PMVP-24 (waiting), PMVP-25 (switch, provider, model), PMVP-26 (`knovas_llm`), PMVP-13 stage a (the Builder's parts; its rule of `0353343c`: a menu entry's name before its icon in the markup, CSS draws the icon first): all on `feat/pmvp-13-26` |
 | Branch / worktree | `feat/pmvp-27` from `feat/pmvp-13-26` (with `0353343c` merged), worktree `.worktrees/pmvp-27` |
-| Visual contract | The founding engineer's reference screen of 2026-11-30 (a chat app, described under "Decisions"; **no file in `reference-screens/` yet**, see open question O-8); the Builder's dialog (`.b-dialog`, `static/css/builder/builder.css`) for the confirmation |
+| Visual contract | `docs/platform-mvp/reference-screens/08-fragen.png`, the founding engineer's reference screen of 2026-11-30 (a chat app: «What's on your mind today?» centred, one large message box, its tools at the bottom left and the send button at the bottom right, the model picker «Model 2.5»), filed on 2026-11-30 beside the founder's package of 17 November (the folder's `README.txt` is the founder's and is not changed; it does not list this file). The tools at the bottom left and the suggestion chips under the box are not part of this item. The Builder's dialog (`.b-dialog`, `static/css/builder/builder.css`) for the confirmation |
 | Card | `docs/components/L2-platform-assistant.card.yaml` (the start page, the picker, the confirmation), `L2-platform-shell.card.yaml` (the menu, the shared dialog part); cards first (DEC-0068) |
-| Acceptance tests | `P/tests/test_pmvp27_ask_and_search_acceptance.py`, **DRAFT** (44 tests; see "The draft test"). `P` = `KnovasPlatform/components/docbridge_integration` |
+| Acceptance tests | `P/tests/test_pmvp27_ask_and_search_acceptance.py`, **DRAFT** (59 tests; see "The draft test"). `P` = `KnovasPlatform/components/docbridge_integration` |
 | Frozen test changed | `P/tests/test_pmvp11_navigation_acceptance.py` pins "the workspace menu holds only the search". The founding engineer chose the option that replaces it; the proposed change (exact lines) is `docs/platform-mvp/decisions/PMVP-27-pmvp11-change.md`, applied by the coordinator, never by the builder |
 
 ## Goal
@@ -58,11 +59,42 @@ at the left, the send button at the right; a model picker).
    `builder/sources.js` (2), `builder/component.js` (1). `experiments_common.js` already has its own confirm
    (`KX.confirm`, a dialog of its own); leave it, it does not call the browser's.
 
+## Decisions of 2026-11-30, founding engineer (his answers to the open questions)
+
+- **O-1, words.** The picker names the models: «Claude Opus 5.5», «Claude Sonnet 5.5», «Claude Haiku 5.5», «Claude
+  Haiku 4.5» with `anthropic`; a Knovas LLM model by its name (`knovas-llm-v1`). Answers stay «Knovas Assistent».
+  The rule on `management/assistant.md` says exactly that now. The start page's title is **«Was möchten Sie
+  wissen?»**.
+- **O-2, the provider `knovas` (the Core): no picker.** The bottom row holds the send button alone.
+- **O-3, the provider `knovas_llm`:** an administrator releases the choosable models in a setting of its own,
+  **`assistant.knovas_llm_models`**, as `assistant.models` does for Anthropic. The picker lists exactly the released
+  models; the chosen one goes in the hosted model's request (`model`); a model not released is refused before any
+  request; none sent means `assistant.knovas_llm_model`. «Verbindung testen» may show what the gateway offers
+  (`GET /llm/v1/models`). A released name the gateway does not offer is the administrator's business: no live check,
+  neither on saving nor on a question (the answer then fails as any refused request of PMVP-26 does).
+- **O-4:** on a chat page the default is preselected. Nothing is stored (no model in the chat, the message or the
+  browser).
+- **O-5: (b).** When the default (`assistant.model`, `assistant.knovas_llm_model`) is not in the allowed list, the
+  first allowed model is the default: first in the order the administrator wrote them.
+- **O-6, the value's shape** (left to this order): kind **`text`** with a `check`, the registry's existing kind, so
+  no new kind and no change to `platform_settings.js`. The value is the model names separated by commas, white
+  space around them ignored, stored canonically as `name, name` (duplicates dropped, the administrator's order
+  kept). The API takes exactly that (`POST /api/settings/platform` with `{"values": {"assistant.models": "a, b"}}`),
+  which the draft test sends. Empty: the entry is removed and the default applies. Each name is checked: with
+  `assistant.models` one of `providers.ANTHROPIC_MODELS`, with `assistant.knovas_llm_models` a name
+  `providers.knovas_llm_model_problem` accepts. Env pins `ASSISTANT_MODELS`, `ASSISTANT_KNOVAS_LLM_MODELS`. The help
+  text names the offered models.
+- **O-7:** the confirmation page `GET /fragen/<id>/loeschen`, as drafted.
+- **O-8:** the reference screen is filed as `reference-screens/08-fragen.png` (see the table above).
+- **O-9:** the refusal's text «Dieses Modell steht nicht zur Auswahl. Bitte wählen Sie ein anderes.»; the status
+  400 is pinned, the text is not.
+- **O-10:** sensitive.
+
 ## What PMVP-27 does not do
 
-The reference screen's tools at the bottom left (attachments, modes); a model remembered per chat or per person
-(O-4); a second model call; another provider's model list (O-2, O-3); renaming chats (W-10); the passage inside
-the document (PMVP-22b).
+The reference screen's tools at the bottom left (attachments, modes) and its suggestion chips; a model remembered
+per chat or per person (O-4); a live check of a released Knovas LLM model against the gateway (O-3); a second model
+call; renaming chats (W-10); the passage inside the document (PMVP-22b).
 
 ## What to build
 
@@ -79,7 +111,7 @@ the document (PMVP-22b).
    switch's code leaves `ask.js`.
 3. **The start page** `GET /fragen` (the blueprint `assistant`, a new endpoint beside `ask`). 404 with the switch off
    or without personal accounts; signed out, the sign-in redirect as everywhere. It renders, in the Workspace,
-   the title **«Was möchten Sie wissen?»** (proposed; O-1) as the page's one `<h1>`, centred horizontally and
+   the title **«Was möchten Sie wissen?»** (O-1) as the page's one `<h1>`, centred horizontally and
    vertically in the main area, and under it one form `method="post" action="{{ url_for('assistant.ask') }}"`:
    the hidden `csrf_token`, a `<textarea name="question">` (grows with its text up to a few lines; Enter sends,
    Shift+Enter breaks the line; without JavaScript the button sends), then a bottom row with the picker at the left
@@ -89,23 +121,26 @@ the document (PMVP-22b).
    to `url_for('assistant.follow_up', chat_id=…)`: `<textarea name="question">`, the picker, the send button. One
    template part for both boxes (a macro), so they cannot drift.
 5. **The picker** is a real form control that works without JavaScript: `<select name="model">`, one `<option
-   value="<model id>">` per allowed model, its text the model's label, the default (`assistant.model`) `selected`.
-   Labels (proposed; O-1): `claude-opus-5-5` «Claude Opus 5.5», `claude-sonnet-5-5` «Claude Sonnet 5.5»,
-   `claude-haiku-5-5` «Claude Haiku 5.5», `claude-haiku-4-5` «Claude Haiku 4.5». **With one allowed model** there is
-   no control to choose: the label stands as text in the row (a hidden `model` input is allowed, not needed). Style
-   it as the Builder's quiet select; no colour of its own (PMVP-13).
-6. **The setting `assistant.models`** (`platform_settings.REGISTRY`, installation scope, env `ASSISTANT_MODELS`):
-   the models people may choose with the provider `anthropic`. Written on the settings page by an administrator
-   (as every entry; the page's existing gate), as names separated by commas, white space ignored, each one of
-   `providers.ANTHROPIC_MODELS`; any other name refuses the whole value (`SettingError`, 400) and nothing changes.
-   Empty or not set: the one model of `assistant.model`. One place computes "the allowed models" and "the default"
-   (`assistant/providers.py`, e.g. `allowed_models(settings)` and `default_model(settings)`), read on every request;
-   the picker, the server's check and the settings page's line all use it. The settings page may show it as
-   checkboxes of the offered models (a new kind) or as a text field with the help naming the models; either way the
-   API takes the comma text (O-6).
+   value="<model id>">` per allowed model, its text the model's label, the default `selected` (item 6). Labels
+   (O-1): `claude-opus-5-5` «Claude Opus 5.5», `claude-sonnet-5-5` «Claude Sonnet 5.5», `claude-haiku-5-5` «Claude
+   Haiku 5.5», `claude-haiku-4-5` «Claude Haiku 4.5»; a Knovas LLM model by its name. **With one allowed model**
+   there is no control to choose: the label stands as text in the row (a hidden `model` input is allowed, not
+   needed). **With the provider `knovas`** there is no picker and no model's name (O-2). On a chat page the default
+   is chosen (O-4). Style it as the Builder's quiet select; no colour of its own (PMVP-13).
+6. **The settings `assistant.models` and `assistant.knovas_llm_models`** (`platform_settings.REGISTRY`,
+   installation scope, kind `text` with a check, env `ASSISTANT_MODELS` / `ASSISTANT_KNOVAS_LLM_MODELS`; O-6): the
+   models people may choose with `anthropic` and with `knovas_llm`. Written on the settings page by an administrator
+   (as every entry; the page's existing gate), as names separated by commas; any name the check refuses refuses the
+   whole value (`SettingError`, 400) and nothing changes. Not set: the one model of `assistant.model` /
+   `assistant.knovas_llm_model`. **The default** is that model when it is allowed, else the first allowed model
+   (O-5). One place computes "the allowed models" and "the default" for the provider in force
+   (`assistant/providers.py`, e.g. `allowed_models(settings)` and `default_model(settings)`; `knovas`: none, no
+   default), read on every request; the picker, the server's check and the settings page's lines all use it. With
+   `knovas_llm`, «Verbindung testen» may list what `GET /llm/v1/models` offers beside the released ones; nothing
+   checks the released names against the gateway (O-3).
 7. **The server's check.** `POST /fragen` and `POST /fragen/<id>` read `request.form.get("model")`. Absent: the
-   default. Present and in the allowed list: that model. Anything else: **400** with the page and the message
-   «Dieses Modell steht nicht zur Auswahl. Bitte wählen Sie ein anderes.» (proposed; the question stays in the box),
+   default. Present and in the allowed list of the provider in force: that model. Anything else: **400** with the page and the message
+   «Dieses Modell steht nicht zur Auswahl. Bitte wählen Sie ein anderes.» (O-9; the question stays in the box),
    **before** anything is searched, asked, granted or stored; logged as `status=model_refused`, never the value
    sent. The token check stays first (an expired form is 400 «Formular ist abgelaufen» as today).
 8. **The answer with the chosen model.** The route hands the model to the service factory **without changing its
@@ -113,7 +148,9 @@ the document (PMVP-22b).
    `answer(question, history=(), *, search_text=None)`. Suggested: `g.assistant_model`, set by the route after the
    check, as `g.assistant_deadline` is today; `install_assistant`'s `build_service` passes it to
    `make_service(..., model=…)`, and `make_service` uses it in place of `settings.value(SETTING_MODEL)` for the three
-   paths of `anthropic` (passages, «Brain-Werkzeuge», «Wissensgraph»). Without it, `assistant.model` as today.
+   paths of `anthropic` (passages, «Brain-Werkzeuge», «Wissensgraph») and of `settings.value(SETTING_KNOVAS_LLM_MODEL)`
+   for `knovas_llm`. Without it, the default of item 6. With `knovas`, a model sent is ignored or refused (see "Still
+   open").
    `providers.make_anthropic_generate` keeps refusing a name outside `ANTHROPIC_MODELS`. The connection test on the
    settings page keeps testing `assistant.model`.
 9. **Logs** (POST-04): the route's line per question names the model (`model=<id>`), as `providers` already does
@@ -148,7 +185,7 @@ the document (PMVP-22b).
     two entries, the dialog part), their rendered pages, `boundaries.yaml`; card checks as in `PMVP-01.md`.
     `src/assistant/README.md` (the setting, the model's way). Management pages: `assistant.md` (what a person can do:
     «Fragen» and the start page, the picker; the earlier line "Customers see «Knovas Assistent», never a model's name"
-    needs the founding engineer's word, O-1), `workspace-and-navigation.md` (the menu: two entries), `README.md`'s
+    now reads as decided under O-1), `workspace-and-navigation.md` (the menu: two entries), `README.md`'s
     status row. The PMVP-22a lines on "one box with a switch" become history there.
 
 ## Rules
@@ -171,12 +208,15 @@ the document (PMVP-22b).
 
 ## The draft test (`P/tests/test_pmvp27_ask_and_search_acceptance.py`)
 
-44 tests in seven groups. Seams: the conftest fixtures (`workbench_app`, `member_client`, `admin_client`,
+59 tests in eight groups. Seams: the conftest fixtures (`workbench_app`, `member_client`, `admin_client`,
 `alice_client`, `bob_client`, `platform_db`, `fake_graph`); page tests replace the service factory with a fake of
 PMVP-23's shape; the model tests run the **real** service of the provider `anthropic` and replace only
 `providers._sdk_client` (a recorder) and three context managers of the secured fake client, so the test reads the
-`model` of the request Anthropic would get. What it pins and on which values is in the file's docstring. On
-2026-11-30 against `feat/pmvp-27` @ `0353343c` (today's tree): **44 collected, 41 fail, 3 pass**, each failure for a
+`model` of the request Anthropic would get. The `knovas_llm` tests run the real service of that provider; the
+secured fake client gets a `hosted_llm_request` that records the request and answers with PMVP-26's fake gateway's
+payload (`tests/fake_knovas_llm.py`, `chat_payload`), as `test_assistant_usage_pages.py` does (PMVP-26's own tests
+pin the wire over the HTTPS fake; the app's client in the conftest fixtures is `FakeGraphApi`, not the real client). What it pins and on which values is in the file's docstring. On
+2026-11-30 against `feat/pmvp-27` @ `0353343c` (today's tree): **59 collected, 56 fail, 3 pass**, each failure for a
 reason this order removes (the table below). It collects without errors.
 
 | Group | Tests | Today |
@@ -184,7 +224,8 @@ reason this order removes (the table below). It collects without errors.
 | 1 menu | holds «Fragen» then «Suchen» (member, admin); icons `chat`/`search`, name before icon; current entry on `/`, `/fragen`, `/fragen/verlauf`, a chat; a page without an entry marks none; switched off «Suchen» alone and `GET /fragen` 404 (member, admin); «+ Neue Frage» after the menu, to `/fragen` (on `/` and `/fragen`) | 11 fail (menu `['/']`; `GET /fragen` 405; label «Suche»; «+ Neue Frage» to `/`); 1 passes: «Suchen» current on `/` (unchanged behaviour, kept on purpose) |
 | 2 search page | no switch and no ask form; the search box the same with the assistant on and off | 2 fail (the ask form and switch are there) |
 | 3 start page and the chat's box | signed out to sign-in; the title as the one `<h1>`, a textarea, one send button; the box carries the session's token; opening asks and stores nothing; sending the form as a browser does gives the 303; the chat page's box at its foot (textarea, token, picker) | 5 fail (`GET /fragen` 405; the chat's field is an `<input>`, no picker); 1 passes: signed out → 302 (the app's sign-in gate answers before the method check; right, a pin that must stay) |
-| 4 picker | one allowed model: its label, no choice (start, chat); several: exactly those, the default chosen, field → picker → button (start, chat); not set: follows `assistant.model` | 5 fail (no start page; `assistant.models` unknown) |
+| 4 picker | one allowed model: its label, no choice (start, chat); several: exactly those, the default chosen, field → picker → button (start, chat); not set: follows `assistant.model`; on a chat page the default is chosen after a question with another model, and no model id stands in the stored messages (O-4); a default outside the list gives way to the first allowed one, on the page and in the request (O-5); `knovas`: no picker (start, chat; O-2) | 9 fail (no start page; `assistant.models` unknown; the chat's field is an `<input>`) |
+| 5b `knovas_llm` | not released: the one model of `assistant.knovas_llm_model` by its name; the picker lists exactly the released models, the default chosen (start, chat); the chosen model goes in the request's `model` (question and follow-up); none sent → `assistant.knovas_llm_model`; not released (`knovas-llm-v1-small`, `claude-opus-5-5`, `../etc`) → 400, no request, no search, no chat; releasing asks the gateway nothing and a released name is sent as it is; a name that cannot be a model's refused, a member refused (O-3) | 11 fail (`GET /fragen` 405; `assistant.knovas_llm_models` unknown) |
 | 5 the server's model | the chosen model answers a question; a follow-up; no model → the default; not allowed (`claude-haiku-5-5`, `claude-3-opus`, `gpt-4o`) → 400, nothing searched, asked or stored; the same on a follow-up; a log line names the model, none holds the text | 8 fail (the setting is unknown; the field is ignored: 303 and the model asked) |
 | 6 the setting | only an administrator changes it; a name not offered refused (three values); the settings API lists the entry | 5 fail (unknown setting) |
 | 7 no browser dialog | no `confirm(` in any script or template (comments, `KX.confirm` and a function's declaration excluded): today 9 calls, exactly the list in decision 5; the chat page's delete in one `<dialog>` (sentence, «Abbrechen», one posting «Löschen», the token) and none outside; the dialog's form deletes and needs the token; without JS `GET /fragen/<id>/loeschen` asks and deletes nothing; another person's → 404 | 5 fail (9 calls; no dialog; `GET …/loeschen` 405) |
@@ -224,8 +265,9 @@ if the set of entries is pinned), and any Builder test that clicks through a `wi
   `templates/_sidebar.html` (the Workspace menu and «+ Neue Frage»), `templates/_parts.html` (the dialog macro),
   `static/js/ask.js`, a shared dialog script, `static/css/ask.css`, `parts.css`, `shell.css` (rules for these parts)
 - `P/src/assistant/providers.py` (the allowed list and the default), `P/src/assistant/core.py` (`make_service`'s
-  `model` argument and its three uses), `P/src/platform_settings.py` (the entry `assistant.models`, a new kind if
-  chosen), `static/js/platform_settings.js` and `templates/settings.html` (only if a new kind needs drawing)
+  `model` argument and its four uses), `P/src/platform_settings.py` (the entries `assistant.models` and
+  `assistant.knovas_llm_models`, kind `text` with a check), `P/src/web_interface/settings_routes.py` (only for
+  «Verbindung testen» of `knovas_llm` listing the gateway's models, O-3)
 - `static/js/point_cloud_mockup.js`, `static/js/builder/site.js`, `builder/sources.js`, `builder/component.js` (the
   confirms only) and the Builder's base template (to load the shared script)
 - `P/src/web_interface/app.py`: only the `_CSRF_EXEMPT_ENDPOINTS` entry of a new form post, if any (none expected)
@@ -237,7 +279,7 @@ if the set of entries is pinned), and any Builder test that clicks through a `wi
 
 ## Files you must not change
 
-The frozen files (`docs/platform-mvp/frozen-tests.txt`, and the PMVP-27 test once frozen), `P/tests/conftest.py`,
+The frozen files (`docs/platform-mvp/frozen-tests.txt`, and the PMVP-27 test once frozen), `P/tests/conftest.py`, `P/tests/fake_knovas_llm.py` (the PMVP-27 test reads its payload),
 every migration, `P/src/assistant/service.py`, `check.py`, `conversation.py`, `P/src/identity/**`,
 `P/src/knovas_client.py`, `static/js/experiments_common.js`, `P/src/brain_views/**`. If the work needs one of these,
 stop and write the reason under "Builder's notes".
@@ -259,34 +301,12 @@ stop and write the reason under "Builder's notes".
 3. Card checks clean (`card check`, `card render --check`, `map-check --scope touched` against `feat/pmvp-13-26`).
 4. Commits `PMVP-27: …`, ending with the co-author line; `feat/pmvp-27` pushed. No pull request.
 
-## Open questions (for the coordinator; the draft test takes the recommended option where it pins one)
+## Still open (small; the coordinator decides at the freeze or leaves them to the builder's notes)
 
-- **O-1, the words.** The title «Was möchten Sie wissen?» (alternatives: «Was steht heute an?», «Wobei kann ich
-  helfen?») and the picker's labels («Claude Opus 5.5» …). The draft pins both. assistant.md says "Customers see
-  «Knovas Assistent», never a model's name"; the picker now names models. Recommended: the picker names the model,
-  answers stay «Knovas Assistent»; the founding engineer confirms.
-- **O-2, the provider `knovas` (the Core).** It offers no list. Options: (a) no picker at all, the row shows nothing
-  at the left; (b) one fixed label «Knovas». Recommended (a). Not pinned.
-- **O-3, the provider `knovas_llm`.** Its models are free names today (`assistant.knovas_llm_model`). Options: (a) a
-  second setting `assistant.knovas_llm_models`, names checked by `knovas_llm_model_problem`, default the one model;
-  (b) the list `GET /llm/v1/models` returns, read live; (c) one model only until the other side is built.
-  Recommended (a), the same check on the server. Not pinned (the draft pins `anthropic` only).
-- **O-4, which model is preselected** on a chat page: the default (recommended: nothing is stored, rule 2) or the
-  model of the chat's last question (needs storing, or the browser's memory).
-- **O-5, a default outside the allowed list** (`assistant.model` = opus, `assistant.models` = sonnet, haiku). Options:
-  (a) the settings page refuses it (a cross-check, the page's problem line); (b) the first allowed model is the
-  default. Recommended (b), with a line on the settings page. Not pinned (the draft's values never meet it).
-- **O-6, the value's shape.** The draft sends `assistant.models` as comma text through the settings API. A new kind
-  with checkboxes may store a list; the API must still take the comma text, or the draft's `_settings` calls change
-  before the freeze.
-- **O-7, deleting without JavaScript.** Recommended and pinned: a confirmation page `GET /fragen/<id>/loeschen`.
-  Alternative: the dialog's markup open in a `<noscript>`-free fallback (`<details>` with the dialog's form inside):
-  no new route, but a second copy of the question on the page. The POST keeps taking the token alone (PMVP-23).
-- **O-8, the reference screen** is described, not filed. Recommended: the founding engineer's image goes to
-  `reference-screens/` (as `08-fragen.png`) before the build, so the verifier compares against it.
-- **O-9, the refusal's status and text.** Pinned: 400. The text «Dieses Modell steht nicht zur Auswahl. Bitte wählen
-  Sie ein anderes.» is proposed, not pinned.
-- **O-10, the class.** Sensitive as written; the founding engineer may read the model choice as routine.
+- **A model sent with the provider `knovas`** (which has no picker): ignored, or refused with 400 like any model not
+  allowed. Recommended: refused (one rule: the server takes no model it did not offer). Not pinned.
+- **Where «Verbindung testen» shows the gateway's list** for `knovas_llm` (O-3 says "may"): under the settings entry
+  of `assistant.knovas_llm_models`, as plain names. Not pinned.
 
 ## Builder's notes
 
