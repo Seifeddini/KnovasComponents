@@ -168,7 +168,7 @@ def test_the_old_menus_switches_draw_no_entry():
 def test_the_area_links_are_drawn_only_when_the_web_app_says_so(console_url, builder_nav, links):
     html = _sidebar(active_nav="suche", console_url=console_url, builder_nav=builder_nav)
     foot = html[html.index('<div class="app-sidebar-foot">'):]
-    drawn = re.findall(r'<a href="([^"]+)" class="app-nav-item">(?:<svg\b.*?</svg>)?([^<]+)</a>', foot, re.S)  # PMVP-13: icon
+    drawn = re.findall(r'<a href="([^"]+)" class="app-nav-item">([^<]+)(?:\s*<svg\b.*?</svg>)?</a>', foot, re.S)  # PMVP-13: icon
     assert drawn == links
     assert ("app-areas" in html) == bool(links)                  # no empty box for a member
     assert _hrefs(_nav(html)) == ["/"]                           # the links stand outside the <nav>
@@ -190,7 +190,7 @@ def test_the_area_links_are_not_drawn_inside_verwaltung():
 def test_verwaltung_draws_the_pages_it_is_handed_in_their_order():
     html = _sidebar(nav_area="admin", admin_pages=PAGES, admin_tab="system", doc_fields_capability=Capability(True))
     nav = _nav(html)
-    assert re.findall(r'<a href="([^"]+)" class="app-nav-item[^"]*"[^>]*>(?:<svg\b.*?</svg>)?([^<]+)</a>', nav, re.S) == [  # PMVP-13: icon
+    assert re.findall(r'<a href="([^"]+)" class="app-nav-item[^"]*"[^>]*>([^<]+)(?:\s*<svg\b.*?</svg>)?</a>', nav, re.S) == [  # PMVP-13: icon
         (page["url"], page["label"]) for page in PAGES]
     assert _text(nav).startswith("Verwaltung")                   # the area's name, above its entries
     assert "Suche" not in _text(nav)

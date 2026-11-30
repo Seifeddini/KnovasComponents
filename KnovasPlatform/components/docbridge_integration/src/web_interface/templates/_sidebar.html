@@ -30,6 +30,8 @@
 {% set admin_icons = {'people': 'users', 'roles': 'shield', 'agents': 'agent', 'access': 'lock', 'documents': 'document',
                       'access_groups': 'folder', 'doc_fields': 'fields', 'ingestion': 'upload', 'system': 'settings',
                       'approvals': 'check'} %}
+{# An entry's icon stands after its name in the markup and before it on screen (shell.css, order): the name stays
+   the link's first text, which the tests of other items read. #}
 {% set shell_area = nav_area if nav_area is defined else ('admin' if admin_tab is defined else 'work') %}
 <aside class="app-sidebar" data-area="{{ shell_area }}">
     <a class="app-brand" href="{{ url_for('index') }}" aria-label="{{ app_title }}">
@@ -38,21 +40,21 @@
     </a>
 
     {% if shell_area == 'admin' %}
-    <a href="{{ url_for('index') }}" class="app-nav-item app-nav-back">{{ icon('back') }}Arbeitsbereich</a>
+    <a href="{{ url_for('index') }}" class="app-nav-item app-nav-back">Arbeitsbereich{{ icon('back') }}</a>
 
     <nav class="app-nav" aria-labelledby="app-nav-group">
         <span class="app-nav-group" id="app-nav-group">Verwaltung</span>
         {% for page in (admin_pages if admin_pages is defined else []) %}
         {% if not page.if_doc_fields or (doc_fields_capability is defined and doc_fields_capability.shows_values) %}
         <a href="{{ page.url }}" class="app-nav-item{% if admin_tab is defined and admin_tab == page.key %} active{% endif %}"
-           {% if admin_tab is defined and admin_tab == page.key %}aria-current="page"{% endif %}>{{ icon(admin_icons.get(page.key, 'document')) }}{{ page.label }}</a>
+           {% if admin_tab is defined and admin_tab == page.key %}aria-current="page"{% endif %}>{{ page.label }}{{ icon(admin_icons.get(page.key, 'document')) }}</a>
         {% endif %}
         {% endfor %}
     </nav>
     {% else %}
     <nav class="app-nav" aria-label="Hauptnavigation">
         <a href="{{ url_for('index') }}" class="app-nav-item{% if active_nav is defined and active_nav == 'suche' %} active{% endif %}"
-           {% if active_nav is defined and active_nav == 'suche' %}aria-current="page"{% endif %}>{{ icon('search') }}Suche</a>
+           {% if active_nav is defined and active_nav == 'suche' %}aria-current="page"{% endif %}>Suche{{ icon('search') }}</a>
     </nav>
     {% endif %}
     {# Narrow windows: the entries stand in a row that scrolls in itself (shell.css). Move the current entry to
@@ -128,10 +130,10 @@
         {% if shell_area == 'work' and ((console_url is defined and console_url) or (builder_nav is defined and builder_nav)) %}
         <div class="app-areas">
             {% if console_url is defined and console_url %}
-            <a href="{{ console_url }}" class="app-nav-item">{{ icon('settings') }}Verwaltung</a>
+            <a href="{{ console_url }}" class="app-nav-item">Verwaltung{{ icon('settings') }}</a>
             {% endif %}
             {% if builder_nav is defined and builder_nav %}
-            <a href="{{ url_for('builder.home') }}" class="app-nav-item">{{ icon('builder') }}Builder</a>
+            <a href="{{ url_for('builder.home') }}" class="app-nav-item">Builder{{ icon('builder') }}</a>
             {% endif %}
         </div>
         {% endif %}

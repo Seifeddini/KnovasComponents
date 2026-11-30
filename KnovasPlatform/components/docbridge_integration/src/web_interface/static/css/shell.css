@@ -67,7 +67,7 @@
     white-space: nowrap;
     transition: background-color var(--k-transition-fast), color var(--k-transition-fast);
 }
-.app-shell .app-sidebar .app-nav-item > svg { flex: none; }
+.app-shell .app-sidebar .app-nav-item > svg { flex: none; order: -1; }
 .app-shell .app-sidebar .app-nav-item:hover {
     background: var(--k-color-surface-hover);
     color: var(--k-color-text);
