@@ -298,7 +298,7 @@ main {
     min-height: var(--k-control-height);
     padding: 0 16px;
     border: 1px solid transparent;
-    border-radius: var(--radius);
+    border-radius: var(--k-radius-button);
     font-size: var(--k-text-sm);
     font-weight: var(--k-weight-medium);
     line-height: 20px;
@@ -690,8 +690,10 @@ mark.context-snippet-match,
     position: relative;
     overflow: hidden;
     display: flex;
+    flex-direction: column;
     align-items: center;
     justify-content: center;
+    gap: 14px;
     border-radius: var(--radius-lg);
     background: var(--k-login-gradient);
 }
@@ -730,15 +732,21 @@ mark.context-snippet-match,
     border: 0;
 }
 
+.login-tenant {
+    position: relative;
+    z-index: 1;
+    margin: 0;
+    color: var(--k-white);
+    font-size: var(--k-text-lg);
+    font-weight: var(--k-weight-medium);
+    text-align: center;
+    overflow-wrap: anywhere;
+}
+
 .login-card h1 {
     font-size: 1.5rem;
     font-weight: 600;
-    margin-bottom: 4px;
-}
-
-.login-subtitle {
-    color: var(--text-secondary);
-    margin-bottom: 24px;
+    margin-bottom: 20px;
 }
 
 @media (max-width: 900px) {

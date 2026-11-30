@@ -328,3 +328,9 @@ picture may be given to customers. It is also 2560 × 1072 and 37 KB, so in the 
 looks soft.
 
 Checks: the frozen test, `test_web_login*.py`, `test_identity_passwords.py`, `test_shell_*`: 508 passed.
+
+Then (founding engineer, 2026-11-30): "der Button ist jetzt aber eckig und unten finde ich es immer noch wichtig dass
+der Tenant angezeigt wird". Buttons are pills again on every page of stage a, through one token
+(`--k-radius-button` in `knovas-platform-tokens.css`; fields and cards keep 4px and 8px). The firm's name stands
+under the logo on the panel, white, no longer under «Anmelden». Checks: the frozen test, `test_web_login*.py`,
+`test_shell_*`, `test_assistant_page_static.py`, `test_assistant_chats_list.py`: 529 passed, 1 skipped.

@@ -15,13 +15,12 @@
             <img class="login-panel-logo"
                  src="{{ url_for('static', filename='img/knovas-logo.svg') }}"
                  alt="Knovas" width="220" height="30">
+            {# Der Mandantenname unter dem Logo: er sagt, in welcher Instanz man sich anmeldet; das Logo sagt nur,
+               wessen Produkt es ist. #}
+            {% if company_name %}<p class="login-tenant">{{ company_name }}</p>{% endif %}
         </div>
         <section class="login-card" aria-labelledby="loginTitle">
             <h1 id="loginTitle">Anmelden</h1>
-            {# Der Mandantenname, nicht der Hersteller -- er sagt, in welcher
-               Instanz man sich anmeldet. Das Logo darueber sagt nur, wessen
-               Produkt es ist. #}
-            {% if company_name %}<p class="login-subtitle">{{ company_name }}</p>{% endif %}
 
             {% if error %}
             <div class="login-error" role="alert">{{ error }}</div>

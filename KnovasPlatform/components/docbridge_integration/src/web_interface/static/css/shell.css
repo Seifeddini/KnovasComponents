@@ -209,7 +209,7 @@
     justify-content: center;
     min-height: var(--k-control-height);
     margin-bottom: 8px;
-    border-radius: var(--k-radius-sm);
+    border-radius: var(--k-radius-button);
     background: var(--k-color-accent);
     color: var(--k-color-text-inverse);
     font-weight: var(--k-weight-medium);

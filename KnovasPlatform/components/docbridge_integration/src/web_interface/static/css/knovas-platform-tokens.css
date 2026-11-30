@@ -43,6 +43,9 @@
   --k-shadow-raised: 0 1px 2px rgba(31, 42, 58, 0.06), 0 4px 16px rgba(31, 42, 58, 0.10);
   --k-shadow-overlay: 0 8px 32px rgba(31, 42, 58, 0.18);
 
+  /* Buttons are pills (founding engineer, 2026-11-30: "der Button ist jetzt aber eckig"); fields keep 4px. */
+  --k-radius-button: var(--k-radius-full);
+
   --k-control-height: 32px;
   --k-control-height-lg: 40px;
 
