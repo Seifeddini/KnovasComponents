@@ -1,23 +1,22 @@
-/* Knovas Assistent (PMVP-22a): the switch in the search page's box, and the references on the ask page.
+/* Knovas Assistent (PMVP-22a, PMVP-23, PMVP-24, PMVP-27): the box of the start page and of a chat, and the references
+   on the ask page.
 
-   The box (index.html, #askForm): the switch "Fragen / Suchen" is shown. It stands on "Fragen" and follows what is
-   typed -- one to three words without a question mark switch it to "Suchen", anything else back to "Fragen" --
-   until the person chooses; then the person's choice holds. "Fragen" posts the form to /fragen; "Suchen" leaves
-   the box to app.js exactly as before (the form is not sent, app.js searches).
+   The box (ask.html, ask_box: form.ask-again): the field grows with its text up to a few lines (ask.css caps it);
+   Enter sends the form, Shift+Enter breaks the line (while an input method composes, Enter is left to it). Without
+   this script the button sends. The model picker is a plain <select> and needs nothing here.
 
    The ask page (ask.html): without this script every quote stands open under its statement. Here each closes,
    and its reference (a button with aria-controls) opens and closes its own quote, in place.
 
-   A chat's page (PMVP-23): "Gespraech loeschen" asks first, with the form's own data-confirm text; without this
-   script the form deletes at once.
+   Deleting a chat asks in the Knovas dialog (static/js/confirm_dialog.js, PMVP-27), never in the browser's own.
 
-   The waiting line (PMVP-24), for the search page's box (Fragen) and every box of the ask page: when a question is
-   sent, the button is disabled, the box keeps the question and the status line under it says the first text; after
-   data-wait-slow-ms (20 s) the second; after data-wait-giveup-ms (170 s, past the server's deadline of 150 s) the
-   third, and the button works again. A second Enter or click while waiting sends nothing. On pageshow (back and
-   forward) the box is reset. The line's texts are the three fixed ones below, set as text; nothing else is written.
+   The waiting line (PMVP-24), for every box: when a question is sent, the button is disabled, the box keeps the
+   question and the status line under it says the first text; after data-wait-slow-ms (20 s) the second; after
+   data-wait-giveup-ms (170 s, past the server's deadline of 150 s) the third, and the button works again. A second
+   Enter or click while waiting sends nothing. On pageshow (back and forward) the box is reset. The line's texts are
+   the three fixed ones below, set as text; nothing else is written.
 
-   No markup is written from text: only attributes, classes and the hidden property change. */
+   No markup is written from text: only attributes, classes, styles and the hidden property change. */
 (function () {
     'use strict';
 
@@ -31,7 +30,7 @@
     var SLOW_MS = 20000;
     var GIVE_UP_MS = 170000;
 
-    // The waiting of one box: its status line is inside the form (the search page) or right after it (the ask page).
+    // The waiting of one box: its status line is inside the form or right after it (ask.html).
     var waiting = function (form, button) {
         var line = form.querySelector('.ask-wait');
         var next = form.nextElementSibling;
@@ -75,72 +74,33 @@
         };
     };
 
-    // --- the switch in the box -------------------------------------------------------------------------------
-    var form = document.getElementById('askForm');
-    if (form) {
-        var input = document.getElementById('searchInput');
-        var askButton = document.getElementById('askButton');
-        var searchButton = document.getElementById('searchButton');
-        var switchBox = document.getElementById('askSwitch');
-        var askMode = document.getElementById('askModeAsk');
-        var searchMode = document.getElementById('askModeSearch');
-        var chosen = false;
-
-        var mode = function () { return searchMode.checked ? 'suchen' : 'fragen'; };
-        var show = function () {
-            var asking = mode() === 'fragen';
-            askButton.hidden = !asking;
-            searchButton.hidden = asking;
-        };
-        // One to three words and no question mark read as search terms.
-        var looksLikeTerms = function (text) {
-            var words = text.trim().split(/\s+/).filter(Boolean);
-            return words.length >= 1 && words.length <= 3 && text.indexOf('?') === -1;
-        };
-
-        switchBox.hidden = false;
-        show();
-
-        input.addEventListener('input', function () {
-            if (chosen) return;
-            var terms = looksLikeTerms(input.value);
-            askMode.checked = !terms;
-            searchMode.checked = terms;
-            show();
-        });
-        [askMode, searchMode].forEach(function (radio) {
-            radio.addEventListener('change', function () {
-                chosen = true;
-                show();
-                input.focus();
-            });
-        });
-        // Enter in the field: app.js searches on it. While asking, the key stops here (capture, before it reaches
-        // the field), and the browser sends the form.
-        form.addEventListener('keypress', function (event) {
-            if (event.key === 'Enter' && event.target === input && mode() === 'fragen') {
-                event.stopPropagation();
-            }
-        }, true);
-        var boxWait = waiting(form, askButton);
-        form.addEventListener('submit', function (event) {
-            if (mode() !== 'fragen' || !input.value.trim() || boxWait.sending()) {
-                event.preventDefault();
-                return;
-            }
-            boxWait.start();
-        });
-    }
-
-    // --- the boxes of the ask page: a new question or a follow-up ------------------------------------------
+    // --- the boxes: the start page's new question, a chat's follow-up ---------------------------------------
     Array.prototype.forEach.call(document.querySelectorAll('form.ask-again'), function (again) {
-        var againWait = waiting(again, again.querySelector('button[type="submit"]'));
+        var button = again.querySelector('button[type="submit"]');
+        var againWait = waiting(again, button);
         again.addEventListener('submit', function (event) {
             if (againWait.sending()) {
                 event.preventDefault();
                 return;
             }
             againWait.start();
+        });
+        var field = again.querySelector('textarea[name="question"]');
+        if (!field) return;
+        // The field grows with its text; ask.css's max-height caps it and it scrolls beyond.
+        var grow = function () {
+            field.style.height = 'auto';
+            field.style.height = field.scrollHeight + 'px';
+        };
+        field.addEventListener('input', grow);
+        window.addEventListener('pageshow', grow);
+        grow();
+        field.addEventListener('keydown', function (event) {
+            if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
+            event.preventDefault();
+            if (!field.value.trim() || againWait.sending()) return;
+            if (typeof again.requestSubmit === 'function') again.requestSubmit(button || undefined);
+            else if (button) button.click();
         });
     });
 
@@ -159,14 +119,4 @@
             set(quote.hidden);
         });
     });
-
-    // --- a chat's page: deleting asks first ------------------------------------------------------------------
-    var deleteForm = document.querySelector('form.ask-delete[data-confirm]');
-    if (deleteForm) {
-        deleteForm.addEventListener('submit', function (event) {
-            if (!window.confirm(deleteForm.getAttribute('data-confirm'))) {
-                event.preventDefault();
-            }
-        });
-    }
 })();

@@ -32,11 +32,14 @@ responsible_for:
   - KnovasPlatform/components/docbridge_integration/src/identity/chats.py
   - KnovasPlatform/components/docbridge_integration/src/identity/migrations/0026_assistant_chats.sql
 - id: L2-PLATFORM-ASSISTANT/R-3
-  statement: 'The ask page (W-01, W-03, PMVP-22a): POST /fragen takes the question from the search page''s box, asks the
-    service once for the signed-in person and shows the reply: each statement with its reference, which opens the
+  statement: 'The ask page (W-01, W-03, PMVP-22a, PMVP-27): the chat start page GET /fragen («Was möchten Sie
+    wissen?» and one box: a multi-line field, the model picker at its bottom left, the send button at its right);
+    POST /fragen takes the question from that box, asks the service once for the signed-in person with the model
+    chosen among the allowed ones and shows the reply: each statement with its reference, which opens the
     statement''s quote right under it; the passages; no answer with the closest passages; busy or failed as the plain
-    message. The switch Fragen / Suchen beside the box (ask.js) sends a question there and leaves searching to the
-    search page.'
+    message. The models a person may choose are the administrator''s (assistant.models, assistant.knovas_llm_models;
+    none with the provider knovas); the server refuses any other. The search page only searches (PMVP-27: no switch,
+    no ask box).'
   code:
   - KnovasPlatform/components/docbridge_integration/src/web_interface/assistant_routes.py
   - KnovasPlatform/components/docbridge_integration/src/web_interface/templates/ask.html
@@ -94,8 +97,8 @@ not_responsible_for:
   the text of those documents around each hit, under the founder's five limits of 2026-11-22 (PMVP-20 context;
   plan § 5.2, step 2, POST-02 as amended).
 - Deciding who may see a document; the Brain's search does, as the signed-in person.
-- The search page and the document view; they belong to the Platform's web app (index.html draws the box and the
-  switch only when the ask page says the assistant is on).
+- The search page and the document view; they belong to the Platform's web app (since PMVP-27 the search page draws
+  the search box only, whatever the switch; asking is the Workspace's entry «Fragen»).
 - Opening a document from a reference; the web app's file routes serve what retrieval handed the person.
 terms:
 - reference (a number in an answer that points to a passage retrieved for this person in this chat)
@@ -104,6 +107,11 @@ terms:
 - chat (one person's questions and the answers as they were shown, with their references)
 - follow-up (a question asked in a chat, after its earlier turns)
 operations:
+- id: http.GET.fragen
+  name: 'GET /fragen - the chat start page (PMVP-27): «Was möchten Sie wissen?», the box with the model picker; asks
+    and stores nothing'
+  entrance: http
+  ref: GET /fragen
 - id: http.POST.fragen
   name: 'POST /fragen - the ask page: one question from the box, the reply with its references, quotes and passages'
   entrance: http
@@ -117,6 +125,11 @@ operations:
   name: POST /fragen/<chat id> - a follow-up in the person's chat (W-06)
   entrance: http
   ref: POST /fragen/<chat_id>
+- id: http.GET.fragen._chat_id.loeschen
+  name: 'GET /fragen/<chat id>/loeschen - the confirmation page before a delete, without JavaScript (PMVP-27); deletes
+    nothing'
+  entrance: http
+  ref: GET /fragen/<chat_id>/loeschen
 - id: http.POST.fragen._chat_id.loeschen
   name: POST /fragen/<chat id>/loeschen - deletes the person's chat with its messages and references
   entrance: http
@@ -186,6 +199,15 @@ operations:
     of assistant.knovas_llm_model (PMVP-26)
   entrance: call
   ref: KnovasPlatform/components/docbridge_integration/src/assistant/providers.py#knovas_llm_model_problem
+- id: call.assistant.providers.models_problem
+  name: models_problem(value, provider) - why a text cannot be the list of models people may choose with that provider;
+    the settings registry's check of assistant.models and assistant.knovas_llm_models (PMVP-27)
+  entrance: call
+  ref: KnovasPlatform/components/docbridge_integration/src/assistant/providers.py#models_problem
+- id: call.assistant.providers.canonical_models
+  name: canonical_models(value) - a list of models as the settings registry stores it, 'a, b' (PMVP-27)
+  entrance: call
+  ref: KnovasPlatform/components/docbridge_integration/src/assistant/providers.py#canonical_models
 - id: call.web_interface.assistant_usage_routes.page_values
   name: page_values(gate, settings) - what the settings page shows of the assistant's usage (the person's own two
     months; for administrators the installation's sum); app.py calls it when it draws /settings (PMVP-26)
@@ -437,7 +459,7 @@ contract:
         ref: KnovasPlatform/components/docbridge_integration/tests/test_assistant_waiting_pages.py
         checks:
         - test_the_service_is_built_with_a_deadline_that_starts_with_the_request
-        - test_both_boxes_have_the_status_line_with_its_two_times
+        - test_the_box_has_the_status_line_with_its_two_times
         - test_the_script_disables_the_button_resets_on_pageshow_and_reads_the_two_times
         - test_in_the_browser_the_line_follows_the_question_and_a_second_click_sends_nothing
     - id: L2-PLATFORM-ASSISTANT/*/P-7
@@ -790,7 +812,27 @@ contract:
         - test_the_switch_is_read_on_every_request
         - test_a_service_factory_that_says_off_is_a_404
         - test_switched_off_the_box_only_searches
-        - test_switched_on_the_box_asks_and_offers_the_switch
+        - test_switched_on_the_search_page_only_searches
+    - id: L2-PLATFORM-ASSISTANT/http.POST.fragen/N-3
+      statement: 'The form''s model, when it names one, is one the provider in force allows now
+        (providers.model_choice: assistant.models with anthropic, assistant.knovas_llm_models with knovas_llm, none
+        with knovas); anything else is 400, «Dieses Modell steht nicht zur Auswahl. Bitte wählen Sie ein anderes.»,
+        the question back in the box, before anything is searched, asked, granted or stored, and the value sent is not
+        logged. No model sent means the default. The same holds for a follow-up (POST /fragen/<chat id>).'
+      risk_class: standard
+      evidence:
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_pmvp27_ask_and_search_acceptance.py
+        checks:
+        - test_a_model_that_is_not_allowed_is_refused_before_anything_is_asked
+        - test_a_follow_up_with_a_model_that_is_not_allowed_is_refused
+        - test_knovas_llm_a_model_not_released_is_refused_before_any_request
+        - test_without_a_model_the_default_answers
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_assistant_start_page.py
+        checks:
+        - test_a_model_sent_with_the_provider_knovas_is_refused
+        - test_the_refusal_logs_no_value_and_keeps_the_question
     promises:
     - id: L2-PLATFORM-ASSISTANT/http.POST.fragen/P-1
       statement: 'POST-01 on the page: each statement shows the one reference the check kept for it, and the reference
@@ -894,6 +936,69 @@ contract:
         - test_busy_and_failed_on_a_new_question
         - test_nul_characters_and_a_huge_page_are_stored_without_error
         - test_a_write_that_fails_leaves_nothing_and_shows_the_reply_once
+    - id: L2-PLATFORM-ASSISTANT/http.POST.fragen/P-7
+      statement: 'The answer is generated with the chosen model (PMVP-27): the request to the language model names it,
+        on a question and on a follow-up, with anthropic and with knovas_llm; without a model, assistant.model /
+        assistant.knovas_llm_model when allowed, else the first allowed model. The model is stored nowhere (not in the
+        chat or its messages); the route''s log line names it and holds no text.'
+      risk_class: standard
+      evidence:
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_pmvp27_ask_and_search_acceptance.py
+        checks:
+        - test_the_chosen_model_answers_the_question
+        - test_the_chosen_model_answers_a_follow_up
+        - test_a_default_that_is_not_allowed_gives_way_to_the_first_allowed
+        - test_on_a_chat_page_the_default_is_chosen_and_the_model_is_stored_nowhere
+        - test_a_log_line_names_the_model_and_none_holds_the_text
+        - test_knovas_llm_the_chosen_model_goes_in_the_request
+        - test_knovas_llm_without_a_model_its_setting_answers
+  http.GET.fragen:
+    needs:
+    - id: L2-PLATFORM-ASSISTANT/http.GET.fragen/N-1
+      statement: 'The caller is signed in (else the login gate sends them to sign in), the assistant is switched on and
+        personal accounts are on (else 404, and the Workspace menu has no «Fragen»).'
+      risk_class: standard
+      evidence:
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_pmvp27_ask_and_search_acceptance.py
+        checks:
+        - test_signed_out_the_start_page_sends_to_sign_in
+        - test_switched_off_the_menu_holds_suchen_alone_and_there_is_no_start_page
+    promises:
+    - id: L2-PLATFORM-ASSISTANT/http.GET.fragen/P-1
+      statement: 'The start page: in the Workspace, «Was möchten Sie wissen?» as the page''s one h1, then one form posting
+        to POST /fragen with the session''s form token: a multi-line field question, the model picker (exactly the
+        allowed models with their labels, the default chosen; one allowed model shown as text without a choice; none
+        with the provider knovas) and one send button, in that order. Opening it asks nothing and stores nothing;
+        sending it is POST /fragen as before. A chat page has the same box (one macro) at its foot.'
+      risk_class: standard
+      evidence:
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_pmvp27_ask_and_search_acceptance.py
+        checks:
+        - test_the_start_page_has_its_title_and_one_box
+        - test_the_start_pages_box_carries_the_form_token
+        - test_opening_the_start_page_asks_nothing_and_stores_nothing
+        - test_sending_the_start_pages_form_asks_as_before
+        - test_the_chat_page_has_the_same_box_at_its_foot
+        - test_with_one_allowed_model_the_picker_shows_it_and_offers_no_choice
+        - test_the_picker_lists_exactly_the_allowed_models_the_default_chosen
+        - test_with_the_provider_knovas_there_is_no_picker
+        - test_knovas_llm_the_picker_lists_exactly_the_released_models
+  http.GET.fragen._chat_id.loeschen:
+    promises:
+    - id: L2-PLATFORM-ASSISTANT/http.GET.fragen._chat_id.loeschen/P-1
+      statement: 'Without JavaScript (PMVP-27, O-7): the confirmation page of the person''s chat with the dialog''s title
+        and sentence, one form that posts the delete with the form token and «Abbrechen» back to the chat; it deletes
+        nothing. Another person''s chat, a missing one and a malformed id give the same 404 as every chat address.'
+      risk_class: standard
+      evidence:
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_pmvp27_ask_and_search_acceptance.py
+        checks:
+        - test_without_javascript_the_confirmation_page_asks_and_deletes_nothing
+        - test_the_confirmation_page_of_another_persons_chat_answers_like_a_missing_one
   http.GET.fragen._chat_id:
     needs:
     - id: L2-PLATFORM-ASSISTANT/http.GET.fragen._chat_id/N-1
@@ -1024,8 +1129,9 @@ contract:
     - id: L2-PLATFORM-ASSISTANT/http.POST.fragen._chat_id.loeschen/P-1
       statement: 'POST-03: deletes the signed-in person''s chat with its messages and references (the passages kept
         with it go too), then sends the browser (303) to the search page; a second delete, another person''s chat or
-        a malformed id is the same 404 with nothing deleted. The page''s button asks first with JavaScript and deletes
-        at once without it.'
+        a malformed id is the same 404 with nothing deleted. The chat page asks first in a Knovas dialog (PMVP-27: the
+        one form that posts the delete stands inside the <dialog>; never the browser''s confirm), and without
+        JavaScript on the confirmation page (GET /fragen/<chat id>/loeschen).'
       risk_class: standard
       evidence:
       - kind: test
@@ -1036,7 +1142,13 @@ contract:
         ref: KnovasPlatform/components/docbridge_integration/tests/test_assistant_chats_routes.py
         checks:
         - test_delete_takes_the_chat_with_its_messages_and_references
-        - test_the_chat_page_offers_delete_and_asks_first_with_javascript
+        - test_the_chat_page_offers_delete_and_asks_first_in_a_knovas_dialog
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_pmvp27_ask_and_search_acceptance.py
+        checks:
+        - test_the_chat_page_asks_before_a_delete_in_a_knovas_dialog
+        - test_the_dialogs_form_deletes_the_chat_and_needs_its_token
+        - test_no_script_and_no_template_calls_the_browsers_confirm
   http.GET.fragen._chat_id.quelle._turn._number:
     promises:
     - id: L2-PLATFORM-ASSISTANT/http.GET.fragen._chat_id.quelle._turn._number/P-1
@@ -1314,6 +1426,32 @@ contract:
         checks:
         - test_a_model_name_that_is_not_a_name_is_refused
         - test_a_model_name_is_saved
+  call.assistant.providers.models_problem:
+    promises:
+    - id: L2-PLATFORM-ASSISTANT/call.assistant.providers.models_problem/P-1
+      statement: 'For names separated by commas (white space around them ignored) it returns nothing when each is one
+        of ANTHROPIC_MODELS (anthropic) or a name knovas_llm_model_problem accepts (knovas_llm); otherwise the German
+        sentence the settings page shows, and the registry refuses the whole value (400) and changes nothing. Whether
+        the gateway offers a released Knovas LLM model is not checked.'
+      risk_class: low
+      evidence:
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_pmvp27_ask_and_search_acceptance.py
+        checks:
+        - test_a_model_the_provider_does_not_offer_is_refused
+        - test_knovas_llm_a_name_that_cannot_be_a_models_is_refused
+        - test_knovas_llm_a_released_name_is_not_checked_against_the_gateway
+        - test_only_an_administrator_changes_the_allowed_models
+  call.assistant.providers.canonical_models:
+    promises:
+    - id: L2-PLATFORM-ASSISTANT/call.assistant.providers.canonical_models/P-1
+      statement: 'A list of models is stored as ''a, b'': repeats and empty names dropped, the administrator''s order kept.'
+      risk_class: low
+      evidence:
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_assistant_start_page.py
+        checks:
+        - test_the_list_is_stored_canonically
   call.web_interface.assistant_usage_routes.page_values:
     promises:
     - id: L2-PLATFORM-ASSISTANT/call.web_interface.assistant_usage_routes.page_values/P-1
@@ -1528,3 +1666,17 @@ review:
 - at: /uses/3
   why: 'EXT-KNOVAS-LLM is new with PMVP-26 and planned on Knovas''s side: its card says what this card relies on, with
     evidence against a fake server only.'
+- at: L2-PLATFORM-ASSISTANT/R-3
+  why: 'PMVP-27 (the founding engineer, 2026-11-30; built 30 Nov, not verified): «Fragen» and «Suchen» apart, the
+    chat start page, a real model picker and a Knovas dialog in place of the browser''s. No migration: the model is
+    stored nowhere. The two new settings are kind text with a check (the registry''s existing kind), stored
+    canonically; a check of the registry may now return the text to store (platform_settings.clean), the one change to
+    the registry. The route checks the model after the form token and before anything else, and hands it to the
+    factory through g.assistant_model, so the service and the factory keep the shapes the frozen fakes of PMVP-22a and
+    PMVP-23 use. A model sent with the provider knovas (no picker) is refused as a model not allowed (the
+    coordinator, 2026-11-30); an empty model counts as none sent (the builder''s reading: the server takes no model
+    it did not offer, and an empty one names none).'
+- at: L2-PLATFORM-ASSISTANT/http.POST.fragen/N-3
+  why: 'PMVP-27. The allowed list is read through the Resolver on every request (providers.model_choice), so a model
+    an administrator takes out is refused at once; a deployment''s pin that names something the provider does not
+    offer is left out of the list (logged by its count, never by the name).'

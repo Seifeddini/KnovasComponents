@@ -169,6 +169,39 @@ like every entry there) shows the four entries and, next to the key, "Verbindung
 "funktioniert" or the plain failure ("Schlüssel abgelehnt", "ausgelastet", "keine Verbindung", ...). It logs the
 outcome class only. With `anthropic` chosen and no readable key, the page says so next to the key.
 
+## The model a person chooses (PMVP-27)
+
+The founding engineer, 2026-11-30: a person chooses among the models an administrator allowed; the server answers
+with that model and refuses any other. Two more installation-wide entries of the registry, read per request:
+
+| Entry | Values | Default | Pinned by |
+|---|---|---|---|
+| `assistant.models` | names of `ANTHROPIC_MODELS` separated by commas (kind `text` with a check; stored as `a, b`, repeats dropped, the administrator's order kept; one name not offered refuses the whole value, 400) | empty: the one model of `assistant.model` | `ASSISTANT_MODELS` |
+| `assistant.knovas_llm_models` | names a `knovas_llm_model_problem` accepts, separated by commas (the same shape); not checked against the gateway (O-3) | empty: the one model of `assistant.knovas_llm_model` | `ASSISTANT_KNOVAS_LLM_MODELS` |
+
+One place computes what may be chosen: `providers.model_choice(settings) -> (allowed, default)` (with
+`allowed_models` and `default_model`), for the provider in force. The default is `assistant.model` /
+`assistant.knovas_llm_model` when it is allowed, else the first allowed model (O-5). With `knovas` (the Core) and a
+provider that is not offered: `((), None)`, no picker and no model taken from a form. A name of a deployment's pin
+that is not a model of the provider is left out (logged by its count, never by its name).
+
+The way of a chosen model: the box's picker (`<select name="model">`, `web_interface/templates/ask.html`,
+`ask_box`) offers the allowed models with their labels (`providers.MODEL_LABELS`: «Claude Opus 5.5», «Claude Sonnet
+5.5», «Claude Haiku 5.5», «Claude Haiku 4.5»; a Knovas LLM model by its name), the default selected. `POST /fragen`
+and `POST /fragen/<chat id>` read `model` after the token check (`assistant_routes.checked_model`): absent or empty,
+the default; allowed, that one; anything else 400 «Dieses Modell steht nicht zur Auswahl. Bitte wählen Sie ein
+anderes.», before anything is searched, asked, granted or stored, logged as `status=model_refused` without the value
+sent. The checked model goes to the factory through `g.assistant_model`; `install_assistant`'s `build_service` hands
+it to `core.make_service(..., model=...)`, which answers with it on the three paths of `anthropic` (passages,
+«Brain-Werkzeuge», «Wissensgraph») and with `knovas_llm` (the request's `model`), and without it with
+`default_model`. The service's signature (`answer(question, history=(), *, search_text=None)`) and the factory's
+(called with no argument) do not change. The model is stored nowhere: not in the chat, the message or the browser;
+a chat page offers the default again (O-4). The route's line per question names the model (`model=<id>`), never
+any text. `make_anthropic_generate` still refuses a name outside `ANTHROPIC_MODELS`; "Verbindung testen" still
+tests `assistant.model` / `assistant.knovas_llm_model`. With `knovas_llm`, "Verbindung testen" also returns the
+gateway's model ids as plain names (`providers.offered_model_ids`, at most 50), which the settings page lists under
+`assistant.knovas_llm_models`.
+
 ## The language model Knovas hosts: the provider `knovas_llm` (PMVP-26)
 
 A third provider beside `knovas` and `anthropic` (work order `docs/platform-mvp/work-orders/PMVP-26.md`,

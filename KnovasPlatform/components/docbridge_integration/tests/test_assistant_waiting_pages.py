@@ -108,7 +108,7 @@ def test_a_new_question_whose_generation_times_out_is_busy_and_stores_nothing(al
     assert re.search(r'<p class="ask-message" role="status">' + re.escape(html_lib.escape(BUSY_TEXT)) + "</p>", main)
     for absent in ("ask-statement", "ask-quote", "k-ref", "ask-source", "Quellen", STATEMENT, QUOTE, "vertrag.pdf"):
         assert absent not in html_lib.unescape(main), absent
-    box = re.search(r'<input class="ask-again-input"[^>]*value="([^"]*)"', main, flags=re.S)
+    box = re.search(r'<textarea class="ask-again-input"[^>]*>(.*?)</textarea>', main, flags=re.S)  # PMVP-27
     assert box and html_lib.unescape(box.group(1)) == QUESTION
 
 
@@ -122,7 +122,7 @@ def test_a_follow_up_whose_generation_times_out_is_busy_and_stores_nothing(alice
     # the chat as it was (one answer, one quote), then the message under it, the follow-up back in the box
     assert main.count('class="ask-statement"') == 1 and main.count('class="ask-quote"') == 1
     assert main.index("ask-statement") < main.index(html_lib.escape(BUSY_TEXT))
-    box = re.search(r'<input class="ask-again-input"[^>]*value="([^"]*)"', main, flags=re.S)
+    box = re.search(r'<textarea class="ask-again-input"[^>]*>(.*?)</textarea>', main, flags=re.S)  # PMVP-27
     assert box and html_lib.unescape(box.group(1)) == FOLLOW
 
 
@@ -234,15 +234,15 @@ LINE = ('<p class="ask-wait" role="status" aria-live="polite" data-wait-slow-ms=
         'data-wait-giveup-ms="170000"></p>')
 
 
-def test_both_boxes_have_the_status_line_with_its_two_times():
+def test_the_box_has_the_status_line_with_its_two_times():
+    # PMVP-27: one box (ask.html's macro ask_box, on the start page and under a chat), the line right under its form;
+    # the search page has no box of the assistant any more.
     ask, index = _read("templates", "ask.html"), _read("templates", "index.html")
-    assert ask.count(LINE) == 1 and index.count(LINE) == 1
-    # on the ask page right under the box; on the search page inside the box's form, and only with the assistant on
-    assert re.search(r"<button type=\"submit\" class=\"btn btn-primary\">Fragen</button>\s*</form>\s*"
+    assert ask.count(LINE) == 1 and index.count(LINE) == 0
+    assert re.search(r"<button type=\"submit\" class=\"btn btn-primary ask-send\">Fragen</button>\s*</div>\s*</form>\s*"
                      + re.escape(LINE), ask)
-    form = index[index.index('<form class="ask-box" id="askForm"'):]
-    assert form.index(LINE) < form.index("</form>")
-    assert index.rindex("{% if ask_on %}", 0, index.index(LINE)) > index.rindex("{% endif %}", 0, index.index(LINE))
+    macro = ask[ask.index("{% macro ask_box("):]
+    assert macro.index(LINE) < macro.index("{% endmacro %}")
     for text in WAIT_TEXTS:
         assert text not in ask and text not in index                 # the page holds no waiting text until it waits
 
@@ -357,10 +357,10 @@ def _signed_in_cookies(base, email):
 STATE = """(() => { const line = document.querySelector('.ask-wait'), form = line.closest('form') || line.previousElementSibling;
   const button = form.querySelector('button[type="submit"]');
   return JSON.stringify({step: line.getAttribute('data-wait-step'), text: line.textContent, disabled: button.disabled,
-                         value: form.querySelector('input[name="question"]').value, path: location.pathname}); })()"""
+                         value: form.querySelector('[name="question"]').value, path: location.pathname}); })()"""
 
 SEND = """(() => { const line = document.querySelector('.ask-wait'), form = line.closest('form') || line.previousElementSibling;
-  const button = form.querySelector('button[type="submit"]'), input = form.querySelector('input[name="question"]');
+  const button = form.querySelector('button[type="submit"]'), input = form.querySelector('[name="question"]');
   const started = performance.now(), record = [];
   const sample = () => { record.push({t: Math.round(performance.now() - started), step: line.getAttribute('data-wait-step'),
                                       text: line.textContent, disabled: button.disabled, value: input.value});
@@ -387,14 +387,15 @@ async def _walk(port, base, cookies):
         for cookie in cookies:
             await tab.call("Network.setCookie", name=cookie["name"], value=cookie["value"], url=base)
 
-        for box, url in (("search", base + "/"), ("follow-up", None)):
+        # PMVP-27: the first box is the chat start page's (GET /fragen); the search page has none any more.
+        for box, url in (("start", base + "/fragen"), ("follow-up", None)):
             if url:
                 await tab.call("Page.navigate", url=url)
             assert await tab.until("document.readyState === 'complete' && !!document.querySelector('.ask-wait')")
-            question = QUESTION if box == "search" else FOLLOW
+            question = QUESTION if box == "start" else FOLLOW
             await tab.js("(() => { const line = document.querySelector('.ask-wait');"
                          " line.setAttribute('data-wait-slow-ms', '1000'); line.setAttribute('data-wait-giveup-ms', '3000');"
-                         " const input = document.querySelector('input[name=\"question\"]'); input.focus();"
+                         " const input = document.querySelector('[name=\"question\"]'); input.focus();"
                          f" input.value = {json.dumps(question)}; input.dispatchEvent(new Event('input')); }})()")
             before = await tab.js("document.querySelectorAll('.ask-statement').length")
             # The page keeps its own record (DevTools holds a call while a form's navigation is pending): its state
@@ -442,7 +443,7 @@ def test_in_the_browser_the_line_follows_the_question_and_a_second_click_sends_n
         except subprocess.TimeoutExpired:
             process.kill()
         server.shutdown()
-    for box, wanted_statements in (("search", 1), ("follow-up", 2)):
+    for box, wanted_statements in (("start", 1), ("follow-up", 2)):
         walk = seen[box]
         assert walk["first"]["step"] == "1" and walk["first"]["text"] == WAIT_TEXTS[0], box
         assert walk["first"]["disabled"] is True and walk["first"]["value"], box        # the box keeps the question

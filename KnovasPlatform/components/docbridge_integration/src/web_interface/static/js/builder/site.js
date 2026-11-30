@@ -49,15 +49,20 @@
                 .catch(function (e) { fail(errorBox, e.message || 'Der Server ist nicht erreichbar.'); })
                 .then(function () { download.disabled = false; });
         });
-        [['[data-site-rotate]', 'rotateUrl', 'Knovas Link meldet sich danach neu an: jetzt das Paket neu herunterladen und starten. Weiter?'],
+        [['[data-site-rotate]', 'rotateUrl', 'Knovas Link meldet sich danach neu an: jetzt das Paket neu herunterladen und starten. Weiter?',
+          'Anmeldung erneuern'],
          ['[data-site-probe]', 'probeUrl', null]].forEach(function (spec) {
             var button = root.querySelector(spec[0]);
             if (!button) return;
             button.addEventListener('click', function () {
-                if (spec[2] && !window.confirm(spec[2])) return;
-                send(root.dataset[spec[1]]).then(json).then(function (b) {
-                    if (b.success) window.location.reload();
-                    else fail(errorBox, b.error || 'Nicht möglich.');
+                var asked = spec[2] ? window.KnovasConfirm.ask({ title: spec[3], text: spec[2], confirmLabel: 'Weiter' })
+                    : Promise.resolve(true);
+                asked.then(function (yes) {
+                    if (!yes) return;
+                    send(root.dataset[spec[1]]).then(json).then(function (b) {
+                        if (b.success) window.location.reload();
+                        else fail(errorBox, b.error || 'Nicht möglich.');
+                    });
                 });
             });
         });
@@ -82,10 +87,15 @@
     Array.prototype.forEach.call(document.querySelectorAll('[data-sync-auto]'), function (box) {
         box.addEventListener('change', function () {
             var on = box.checked;
-            if (on && !window.confirm('Pläne dieser Quelle gleich anwenden, wenn nichts darin auf eine Person wartet? Was der Löschschutz anhält, Abweichungen und Einträge zum Stilllegen warten weiter auf eine Person.')) {
-                box.checked = false;
-                return;
-            }
+            var asked = on ? window.KnovasConfirm.ask({ title: 'Automatisch anwenden',
+                text: 'Pläne dieser Quelle gleich anwenden, wenn nichts darin auf eine Person wartet? Was der Löschschutz anhält, Abweichungen und Einträge zum Stilllegen warten weiter auf eine Person.',
+                confirmLabel: 'Einschalten' }) : Promise.resolve(true);
+            asked.then(function (yes) {
+                if (!yes) { box.checked = false; return; }
+                save(on);
+            });
+        });
+        function save(on) {
             box.disabled = true;
             send(box.dataset.url, { workspace: box.dataset.workspace, source: box.dataset.source, on: on }).then(json).then(function (b) {
                 if (b.success) { window.location.reload(); return; }
@@ -93,7 +103,7 @@
                 box.disabled = false;
                 fail(document.querySelector('[data-site-error]'), b.error || 'Nicht möglich.');
             });
-        });
+        }
     });
 
     var dialog = document.getElementById('b-site-new');

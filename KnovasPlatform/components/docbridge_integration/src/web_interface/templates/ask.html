@@ -1,6 +1,9 @@
 <!DOCTYPE html>
 <html lang="de">
-{# The pages of the Knovas Assistent (PMVP-22a, PMVP-23; web_interface/assistant_routes.py).
+{# The pages of the Knovas Assistent (PMVP-22a, PMVP-23, PMVP-27; web_interface/assistant_routes.py).
+
+   view 'start' (GET /fragen, PMVP-27): the chat start page, centred in the main area: the title «Was möchten Sie
+   wissen?» as the page's one h1, under it the box (ask_box below), which posts a new question to POST /fragen.
 
    view 'turns': a chat (GET /fragen/<id>) or one reply that is not stored (busy, failed, an expired form, a write
    that failed). Every turn in order: the first question as the page head, later ones as a heading of the next
@@ -22,10 +25,20 @@
    a statement: no reference, no quote, no source; the label says so to whoever reads it. Titles are clean (assistant_routes.ShownPassage: no leading UUID, "2024-055 · Beilage-Vertrag").
    busy, failed: the plain message and nothing else (POST-06).
    stored:    a stored answer that does not parse, as one plain paragraph without chips.
-   Then the box: on a chat it asks a follow-up (POST /fragen/<id>), else a new question (POST /fragen); and on a
-   chat «Gespräch löschen» (static/js/ask.js asks first; without JavaScript it deletes at once). Under the box the
-   waiting line (PMVP-24): an empty status line that ask.js fills with its three fixed texts while a question is
-   on its way; its two times are its data- attributes (the form's start tag stays as PMVP-22a's tests read it).
+   Then the box (ask_box, PMVP-27; the same macro as the start page's, so the two cannot drift): on a chat it asks
+   a follow-up (POST /fragen/<id>), else a new question (POST /fragen). The box: a multi-line field (ask.js grows
+   it with its text and sends on Enter, Shift+Enter breaks the line; without JavaScript the button sends), then a
+   row with the model picker at the left and the send button at the right. The picker (picker, from the route):
+   a <select name="model"> of the allowed models, their labels, the default selected; with one allowed model its
+   label as text and no choice; with the provider knovas nothing. Under the box the waiting line (PMVP-24): an
+   empty status line that ask.js fills with its three fixed texts while a question is on its way; its two times
+   are its data- attributes. On a chat «Gespräch löschen»: a link to the confirmation page; with JavaScript
+   (static/js/confirm_dialog.js) it opens the Knovas dialog (parts.confirm_dialog) in its place, whose form posts
+   the delete with the form token. No form that deletes stands outside that dialog; the browser's own dialog is
+   never used.
+
+   view 'loeschen' (GET /fragen/<id>/loeschen, PMVP-27): the confirmation page without JavaScript: the dialog's
+   title and sentence, the chat's title, the form that deletes, «Abbrechen» back to the chat.
 
    view 'verlauf': all of the person's chats, newest first, 50 a page (GET /fragen/verlauf).
 
@@ -39,7 +52,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{% if view == 'verlauf' %}Gespräche{% else %}Fragen{% endif %} · {{ app_title }}</title>
+    <title>{% if view == 'verlauf' %}Gespräche{% elif view == 'loeschen' %}Gespräch löschen{% else %}Fragen{% endif %} · {{ app_title }}</title>
     <link rel="icon" href="{{ url_for('static', filename='img/favicon.svg') }}" type="image/svg+xml">
     {% include '_theme.html' %}
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v={{ asset_version }}">
@@ -137,14 +150,51 @@
 {% endif %}
 {% if t.notice %}<p class="ask-notice k-small" role="status">{{ t.notice }}</p>{% endif %}
 {% endmacro %}
+{% macro ask_box(action, token, picker, value='', label='', placeholder='', autofocus=False) %}
+<form class="ask-again" method="post" action="{{ action }}">
+    <input type="hidden" name="csrf_token" value="{{ token }}">
+    <label class="ask-sr" for="askAgain">{{ label }}</label>
+    <textarea class="ask-again-input" id="askAgain" name="question" rows="1" autocomplete="off"
+              placeholder="{{ placeholder }}" required{% if autofocus %} autofocus{% endif %}>{{ value }}</textarea>
+    <div class="ask-box-row">
+        {%- if picker %}
+        {%- if picker.models|length > 1 %}
+        <label class="ask-sr" for="askModel">Modell</label>
+        <select class="ask-model" id="askModel" name="model">
+            {%- for m in picker.models %}
+            <option value="{{ m.id }}"{% if m.id == picker.chosen %} selected{% endif %}>{{ m.label }}</option>
+            {%- endfor %}
+        </select>
+        {%- else %}
+        <span class="ask-model ask-model--one">{{ picker.models[0].label }}</span>
+        {%- endif %}
+        {%- endif %}
+        <button type="submit" class="btn btn-primary ask-send">Fragen</button>
+    </div>
+</form>
+<p class="ask-wait" role="status" aria-live="polite" data-wait-slow-ms="20000" data-wait-giveup-ms="170000"></p>
+{% endmacro %}
 <div class="app-shell">
     {% include '_sidebar.html' %}
 
     <div class="app-content">
         <div class="container">
-            <main class="ask-main" data-status="{{ status }}">
+            <main class="ask-main{% if view == 'start' %} ask-start{% endif %}" data-status="{{ status }}">
             {% call parts.page() %}
-            {% if view == 'verlauf' %}
+            {% if view == 'start' %}
+                <h1 class="ask-start-title">{{ start_title }}</h1>
+                {{ ask_box(url_for('assistant.ask'), csrf_token, picker, label='Frage',
+                           placeholder='Fragen Sie den Knovas Assistenten …', autofocus=True) }}
+            {% elif view == 'loeschen' %}
+                {{ parts.page_head(delete_title) }}
+                <p class="ask-confirm-chat" dir="auto">{{ chat_title or 'Ohne Titel' }}</p>
+                <p class="ask-confirm-text">{{ delete_text }}</p>
+                <form class="ask-confirm" method="post" action="{{ url_for('assistant.delete_chat', chat_id=chat_id) }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                    <a class="k-dialog-button" href="{{ url_for('assistant.chat', chat_id=chat_id) }}">Abbrechen</a>
+                    <button type="submit" class="k-dialog-button k-dialog-button--danger">Löschen</button>
+                </form>
+            {% elif view == 'verlauf' %}
                 {{ parts.page_head('Alle Gespräche') }}
                 {% if unavailable %}
                 <p class="ask-message" role="status">{{ unavailable_text }}</p>
@@ -179,24 +229,15 @@
                 {% endfor %}
 
                 {% if chat_id %}
-                <form class="ask-again" method="post" action="{{ url_for('assistant.follow_up', chat_id=chat_id) }}">
+                {{ ask_box(url_for('assistant.follow_up', chat_id=chat_id), csrf_token, picker, value=box_value,
+                           label='Nachfrage', placeholder='Nachfragen oder etwas Neues fragen …') }}
+                <p class="ask-delete"><a class="ask-delete-button" href="{{ url_for('assistant.delete_confirm', chat_id=chat_id) }}"
+                   data-k-confirm="askDelete" aria-haspopup="dialog">Gespräch löschen</a></p>
+                {{ parts.confirm_dialog('askDelete', delete_title, delete_text,
+                                        url_for('assistant.delete_chat', chat_id=chat_id), csrf_token) }}
                 {% else %}
-                <form class="ask-again" method="post" action="{{ url_for('assistant.ask') }}">
-                {% endif %}
-                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                    <label class="ask-sr" for="askAgain">{% if chat_id %}Nachfrage{% else %}Neue Frage{% endif %}</label>
-                    <input class="ask-again-input" id="askAgain" name="question" type="text" autocomplete="off"
-                           value="{{ box_value }}"
-                           placeholder="{% if chat_id %}Nachfragen oder etwas Neues fragen …{% else %}Etwas Neues fragen …{% endif %}" required>
-                    <button type="submit" class="btn btn-primary">Fragen</button>
-                </form>
-                <p class="ask-wait" role="status" aria-live="polite" data-wait-slow-ms="20000" data-wait-giveup-ms="170000"></p>
-                {% if chat_id %}
-                <form class="ask-delete" method="post" action="{{ url_for('assistant.delete_chat', chat_id=chat_id) }}"
-                      data-confirm="Dieses Gespräch löschen? Das lässt sich nicht rückgängig machen.">
-                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                    <button type="submit" class="ask-delete-button">Gespräch löschen</button>
-                </form>
+                {{ ask_box(url_for('assistant.ask'), csrf_token, picker, value=box_value,
+                           label='Neue Frage', placeholder='Etwas Neues fragen …') }}
                 {% endif %}
             {% endif %}
             {% endcall %}
@@ -204,6 +245,7 @@
         </div>
     </div>
 </div>
+<script src="{{ url_for('static', filename='js/confirm_dialog.js') }}?v={{ asset_version }}"></script>
 <script src="{{ url_for('static', filename='js/ask.js') }}?v={{ asset_version }}"></script>
 <script src="{{ url_for('static', filename='js/ask_graph.js') }}?v={{ asset_version }}"></script>
 </body>

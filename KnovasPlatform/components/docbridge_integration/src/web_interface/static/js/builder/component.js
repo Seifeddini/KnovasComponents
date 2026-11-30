@@ -59,8 +59,10 @@
     on('[data-cp-resume]', function () { act(root.dataset.resumeUrl); });
     on('[data-cp-revoke]', function () { act(root.dataset.revokeUrl); });
     on('[data-cp-delete]', function () {
-        if (!window.confirm('Diese Komponente und ihre Läufe löschen? Das lässt sich nicht rückgängig machen.')) return;
-        act(root.dataset.deleteUrl, {}, function (r) { window.location.href = r.url; });
+        window.KnovasConfirm.ask({ title: 'Komponente löschen', text: 'Diese Komponente und ihre Läufe löschen? Das lässt sich nicht rückgängig machen.',
+                                   confirmLabel: 'Löschen', danger: true }).then(function (yes) {
+            if (yes) act(root.dataset.deleteUrl, {}, function (r) { window.location.href = r.url; });
+        });
     });
     on('[data-cp-rotate]', function () {
         act(root.dataset.rotateUrl, {}, function (r) {

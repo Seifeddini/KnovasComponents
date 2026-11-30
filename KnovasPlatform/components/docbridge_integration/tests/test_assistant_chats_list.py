@@ -65,10 +65,14 @@ def test_the_sidebar_lists_her_chats_newest_first_and_marks_only_the_open_one(al
     block = _block(search)
     assert _listed(block) == ids[::-1]
     assert "aria-current" not in block                                    # nothing is current on the search page
-    assert re.search(r'<a href="/" class="app-nav-item" data-chats-new>\+ Neue Frage</a>', block)
+    # PMVP-27: "+ Neue Frage" leads to the chat start page.
+    assert re.search(r'<a href="/fragen" class="app-nav-item" data-chats-new>\+ Neue Frage</a>', block)
     chat = _page(alice_client, f"/fragen/{ids[1]}")
     marked = re.findall(r'<a href="([^"]+)" class="app-nav-item active"\s*aria-current="page">', _sidebar(chat))
-    assert marked == [f"/fragen/{ids[1]}"]
+    # PMVP-27: the menu's "Fragen" is the current entry on a chat page; in the chat block only the open chat.
+    assert marked == ["/fragen", f"/fragen/{ids[1]}"]
+    assert re.findall(r'<a href="([^"]+)" class="app-nav-item active"\s*aria-current="page">', _block(chat)) == [
+        f"/fragen/{ids[1]}"]
 
 
 def test_the_sidebar_holds_20_and_offers_all_only_when_there_are_more(alice, alice_client, platform_db, service):
@@ -114,7 +118,8 @@ def test_the_search_pages_first_nav_is_still_the_menu_alone(alice, alice_client,
     sidebar = _sidebar(_page(alice_client, "/"))
     navs = re.findall(r"<nav\b[^>]*>.*?</nav>", sidebar, flags=re.S)
     assert len(navs) == 2
-    assert re.findall(r'href="([^"]+)"', navs[0]) == ["/"] and _text(navs[0]) == "Suche"
+    # PMVP-27: the menu holds "Fragen" then "Suchen" while the assistant is on.
+    assert re.findall(r'href="([^"]+)"', navs[0]) == ["/fragen", "/"] and _text(navs[0]) == "Fragen Suchen"
     # the block stands after the menu's script, which finds the menu as its previous sibling
     assert sidebar.index("</nav>") < sidebar.index("<script>") < sidebar.index("data-chats") < sidebar.index(
         "app-sidebar-foot")

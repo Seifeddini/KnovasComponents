@@ -2983,7 +2983,7 @@
 
     async function removeEntity(system, entity) {
         if (!entity.id) throw new Error('Dieser Eintrag kann hier nicht gelöscht werden.');
-        if (!window.confirm(`${entity.label} löschen?`)) return;
+        if (!(await window.KnovasConfirm.ask({ title: `${entity.label} löschen?`, confirmLabel: 'Löschen', danger: true }))) return;
         await galaxyWrite(
             `/api/ontology/entities/${encodeURIComponent(entity.id)}`,
             'DELETE',
@@ -2997,7 +2997,7 @@
 
     async function removeType(system) {
         if (!system.id) throw new Error('Dieser Knoten kann hier nicht gelöscht werden.');
-        if (!window.confirm(`${system.label} und seine Einträge löschen?`)) return;
+        if (!(await window.KnovasConfirm.ask({ title: `${system.label} und seine Einträge löschen?`, confirmLabel: 'Löschen', danger: true }))) return;
         await galaxyWrite(`/api/ontology/types/${encodeURIComponent(system.id)}`, 'DELETE');
         const index = systems.indexOf(system);
         if (index >= 0) systems.splice(index, 1);
@@ -3025,7 +3025,7 @@
         }
         const src = relation.direction === 'in' ? target.id : entity.id;
         const dst = relation.direction === 'in' ? entity.id : target.id;
-        if (!window.confirm(`${relation.predicate} löschen?`)) return;
+        if (!(await window.KnovasConfirm.ask({ title: `${relation.predicate} löschen?`, confirmLabel: 'Löschen', danger: true }))) return;
         await galaxyWrite('/api/ontology/relations', 'DELETE', {
             src,
             predicate: relation.predicate,

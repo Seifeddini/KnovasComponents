@@ -360,7 +360,7 @@ def make_service(settings: Any, client: Any, *, split: SplitFn, user_key: UserKe
                  anthropic_client: Optional[Callable[..., Any]] = None,
                  deadline: Optional[Deadline] = None,
                  pseudonym: Optional[Callable[[], Optional[str]]] = None,
-                 usage: Optional[Callable[..., None]] = None) -> Any:
+                 usage: Optional[Callable[..., None]] = None, model: Optional[str] = None) -> Any:
     """The assistant as the settings say now (PMVP-25): ``OFF``, or an ``AssistantService``.
 
     ``settings`` is the installation's ``platform_settings.Resolver`` (``app.extensions["platform_settings"]``);
@@ -376,10 +376,16 @@ def make_service(settings: Any, client: Any, *, split: SplitFn, user_key: UserKe
     A provider that is not offered fails every answer (``failed``).
     ``anthropic_client`` replaces the SDK's client factory (tests). ``deadline`` (PMVP-24) is the answer's, started
     by the route; without one the search and the generation wait as long as before, and a timeout is busy all the
-    same.
+    same. ``model`` (PMVP-27) is the model the person chose, already checked by the route against
+    ``providers.allowed_models``: ``anthropic`` (all three answer modes) and ``knovas_llm`` answer with it; without
+    it, ``providers.default_model`` (``assistant.model`` / ``assistant.knovas_llm_model`` when allowed, else the
+    first allowed model). ``knovas`` takes no model.
     """
     from assistant import providers
     from assistant.service import AssistantService
+
+    def chosen() -> Optional[str]:
+        return model or providers.default_model(settings)
 
     if not providers.is_enabled(settings.value(providers.SETTING_ENABLED)):
         return OFF
@@ -388,15 +394,15 @@ def make_service(settings: Any, client: Any, *, split: SplitFn, user_key: UserKe
     mode = providers.chosen_mode(raw_mode) if raw_mode not in (None, "") else providers.MODE_PASSAGES
     if mode == providers.MODE_BRAIN_GRAPH:
         return _brain_graph_service(settings, client, provider, split=split, user_key=user_key,
-                                    anthropic_client=anthropic_client, deadline=deadline)
+                                    anthropic_client=anthropic_client, deadline=deadline, model=chosen)
     if mode != providers.MODE_PASSAGES:
-        return _brain_tools_service(settings, provider, mode, anthropic_client, deadline)
+        return _brain_tools_service(settings, provider, mode, anthropic_client, deadline, model=chosen)
     if provider == providers.PROVIDER_KNOVAS:
         generate = make_generate(client, deadline=deadline)
     elif provider == providers.PROVIDER_ANTHROPIC:
         generate = in_time(providers.make_anthropic_generate(
             api_key=lambda: settings.secret(providers.SETTING_API_KEY),
-            model=lambda: settings.value(providers.SETTING_MODEL),
+            model=chosen,
             client_factory=anthropic_client,
             time_left=deadline.left if deadline is not None else None,
         ), deadline)
@@ -404,7 +410,7 @@ def make_service(settings: Any, client: Any, *, split: SplitFn, user_key: UserKe
         generate = in_time(providers.make_knovas_llm_generate(
             client,
             api_key=lambda: settings.secret(providers.SETTING_KNOVAS_LLM_KEY),
-            model=lambda: settings.value(providers.SETTING_KNOVAS_LLM_MODEL),
+            model=chosen,
             pseudonym=pseudonym,
             record_usage=usage,
             time_left=deadline.left if deadline is not None else None,
@@ -416,7 +422,8 @@ def make_service(settings: Any, client: Any, *, split: SplitFn, user_key: UserKe
 
 
 def _brain_tools_service(settings: Any, provider: Optional[str], mode: Optional[str],
-                         anthropic_client: Optional[Callable[..., Any]], deadline: Optional[Deadline] = None) -> Any:
+                         anthropic_client: Optional[Callable[..., Any]], deadline: Optional[Deadline] = None,
+                         model: Optional[Callable[[], Optional[str]]] = None) -> Any:
     """The service of <<Brain-Werkzeuge>> (PMVP-20 brain-mcp): Claude with the MCP connector on the settings' keys,
     model and gateway address, read on every call. Only with ``anthropic``; another provider, or a mode that is not
     offered (only a deployment can set one), fails every answer (``failed``) and nothing is sent anywhere. The route's
@@ -431,7 +438,7 @@ def _brain_tools_service(settings: Any, provider: Optional[str], mode: Optional[
     else:
         ask = providers.make_brain_mcp_ask(
             api_key=lambda: settings.secret(providers.SETTING_API_KEY),
-            model=lambda: settings.value(providers.SETTING_MODEL),
+            model=model or (lambda: settings.value(providers.SETTING_MODEL)),
             gateway_url=lambda: settings.value(providers.SETTING_BRAIN_MCP_URL),
             gateway_key=lambda: settings.secret(providers.SETTING_BRAIN_MCP_KEY),
             client_factory=anthropic_client,
@@ -441,7 +448,8 @@ def _brain_tools_service(settings: Any, provider: Optional[str], mode: Optional[
 
 def _brain_graph_service(settings: Any, client: Any, provider: Optional[str], *, split: SplitFn,
                          user_key: UserKey, anthropic_client: Optional[Callable[..., Any]],
-                         deadline: Optional[Deadline] = None) -> Any:
+                         deadline: Optional[Deadline] = None,
+                         model: Optional[Callable[[], Optional[str]]] = None) -> Any:
     """The service of <<Wissensgraph>> (PMVP-20 brain-graph): Claude with client tools the Platform runs, on the
     settings' key and model, read on every call. The graph is read through ``client`` (``assistant.graph_reads``),
     the documents through ``make_search`` (the person's own search, as the passages mode searches). Only with
@@ -457,7 +465,7 @@ def _brain_graph_service(settings: Any, client: Any, provider: Optional[str], *,
     else:
         turn = providers.make_brain_graph_turn(
             api_key=lambda: settings.secret(providers.SETTING_API_KEY),
-            model=lambda: settings.value(providers.SETTING_MODEL),
+            model=model or (lambda: settings.value(providers.SETTING_MODEL)),
             client_factory=anthropic_client,
         )
     return BrainGraphService(turn=turn, client=client,

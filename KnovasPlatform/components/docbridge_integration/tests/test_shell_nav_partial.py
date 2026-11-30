@@ -32,7 +32,7 @@ ADMIN_TEMPLATES = {
 HIDDEN_WORDS = ("Cortex", "Experimente", "Eigene Ansichten", "Einstellungen", "Feedback")
 ROLES = ("admin", "approver", "ingestion_manager", "member", "experimenter", "experiments_manager")
 
-URLS = {"index": "/", "settings_page": "/settings", "builder.home": "/builder/"}
+URLS = {"index": "/", "settings_page": "/settings", "builder.home": "/builder/", "assistant.start": "/fragen"}
 
 
 def _env() -> jinja2.Environment:
@@ -105,7 +105,8 @@ def _current(fragment: str) -> list[str]:
 def test_the_partial_draws_the_workspace_from_the_title_and_the_firms_name_alone():
     html = _sidebar()
     assert _area(html) == "work"
-    assert _hrefs(_nav(html)) == ["/"] and _text(_nav(html)) == "Suche"
+    # PMVP-27: the search's entry is "Suchen"; "Fragen" needs the assistant's word (assistant_menu_on), not given here.
+    assert _hrefs(_nav(html)) == ["/"] and _text(_nav(html)) == "Suchen"
     assert _current(html) == []                                  # no page said it is the search
     assert _hrefs(html) == ["/", "/", "/settings"]               # the logo, the search, the person
 
@@ -143,6 +144,20 @@ def test_the_search_is_the_current_page_only_when_the_page_says_so(active_nav, m
     html = _sidebar(active_nav=active_nav)
     assert _current(html) == marked
     assert ('class="app-nav-item active"' in html) == bool(marked)
+
+
+@pytest.mark.parametrize("on, hrefs, text", [(True, ["/fragen", "/"], "Fragen Suchen"), (False, ["/"], "Suchen")])
+def test_fragen_is_drawn_before_suchen_only_when_the_assistant_says_so(on, hrefs, text):
+    """PMVP-27: the Workspace menu holds "Fragen" (the assistant's start page) then "Suchen"; the partial asks the
+    assistant's own context function (assistant_menu_on), never a copy of the switch."""
+    html = _sidebar(assistant_menu_on=lambda: on)
+    assert _hrefs(_nav(html)) == hrefs and _text(_nav(html)) == text
+
+
+@pytest.mark.parametrize("active_nav, marked", [("fragen", ["/fragen"]), ("suche", ["/"]), ("admin", [])])
+def test_the_current_entry_follows_active_nav(active_nav, marked):
+    html = _sidebar(assistant_menu_on=lambda: True, active_nav=active_nav)
+    assert _current(_nav(html)) == marked
 
 
 def test_the_old_menus_switches_draw_no_entry():

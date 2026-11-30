@@ -132,6 +132,8 @@
     </main>
 </div>
 <div class="b-toast-region" id="b-toasts" aria-live="polite"></div>
+{# The Knovas confirmation (PMVP-27): every question before a change, never the browser's own dialog. #}
+<script src="{{ url_for('static', filename='js/confirm_dialog.js') }}?v={{ asset_version }}"></script>
 <script src="{{ url_for('static', filename='js/builder/builder.js') }}?v={{ asset_version }}"></script>
 <script src="{{ url_for('static', filename='js/builder/comments.js') }}?v={{ asset_version }}"></script>
 {% block scripts %}{% endblock %}

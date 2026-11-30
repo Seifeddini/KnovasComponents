@@ -247,7 +247,8 @@ def test_the_typed_key_is_tested_with_one_request_for_the_models_and_never_echoe
     caplog.set_level(logging.DEBUG)
     r = _page(resolver, ADMIN, fake.real_client(llm)).post(TEST_URL, json={"value": f"  {KEY} "})
     assert r.status_code == 200
-    assert r.get_json() == {"ok": True, "message": "funktioniert", "model": "knovas-llm-v1"}
+    # PMVP-27: the answer also names the gateway's models, as plain names (listed under assistant.knovas_llm_models).
+    assert r.get_json() == {"ok": True, "message": "funktioniert", "model": "knovas-llm-v1", "models": ["knovas-llm-v1"]}
     (sent,) = llm.requests
     assert (sent.method, sent.path, sent.raw) == ("GET", "/llm/v1/models", b"")       # no text is sent
     assert sent.headers["authorization"] == f"Bearer {KEY}" and sent.client_cn == fake.TENANT
@@ -304,10 +305,13 @@ def test_no_connection_says_so(resolver, pki):
 def test_a_model_the_list_does_not_name_says_so(resolver, llm):
     llm.models = fake.Answer(payload=fake.models_payload("ein-anderes-modell"))
     r = _page(resolver, ADMIN, fake.real_client(llm)).post(TEST_URL, json={"value": KEY})
-    assert r.get_json() == {"ok": False, "error": "dieses Modell wird nicht angeboten", "outcome": "model_unknown"}
+    # PMVP-27: both answers name the gateway's models (shown under assistant.knovas_llm_models).
+    assert r.get_json() == {"ok": False, "error": "dieses Modell wird nicht angeboten", "outcome": "model_unknown",
+                            "models": ["ein-anderes-modell"]}
     _save(resolver, knovas_llm_model="ein-anderes-modell")
     r = _page(resolver, ADMIN, fake.real_client(llm)).post(TEST_URL, json={"value": KEY})
-    assert r.get_json() == {"ok": True, "message": "funktioniert", "model": "ein-anderes-modell"}
+    assert r.get_json() == {"ok": True, "message": "funktioniert", "model": "ein-anderes-modell",
+                            "models": ["ein-anderes-modell"]}
 
 
 @pytest.mark.parametrize("answer", [fake.Answer(raw=b"kein JSON"), fake.Answer(payload={"data": []}),

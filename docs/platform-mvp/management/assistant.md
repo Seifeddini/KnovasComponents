@@ -12,12 +12,21 @@ one that fails is left out. Where a turn makes no claim about the documents (a g
 question back when a request is too vague, or "nothing fits, ask me like this"), it may answer in its own words: a
 short **reply** without a source, which the Platform checks too (PMVP-20 conversation, below). Only when neither a
 statement nor a reply is left does it say "Dazu finde ich nichts in Ihren Quellen" and list the nearest passages
-instead of answering from general knowledge. Customers see "Knovas Assistent", never a model's name.
+instead of answering from general knowledge. Answers are signed «Knovas Assistent», never with a model's name; on «Fragen» the model picker names the models an administrator allowed («Claude Opus 5.5», a Knovas LLM model by its name), so a person sees which model she asks (the founding engineer, 30 November, PMVP-27).
 
 ## What a person can do with it
 
-- **Ask or search in one box** on the search page, with a switch "Fragen / Suchen"; one to three words without a
-  question mark default to searching; the person's choice wins (PMVP-22a).
+- **Ask under «Fragen»** (PMVP-27, built 30 Nov, not verified): the Workspace's menu has two entries, «Fragen» and
+  «Suchen». «Fragen» opens a chat start page: «Was möchten Sie wissen?» in the middle, one large box under it, the
+  model picker at its bottom left and the send button at its right; Enter sends, Shift+Enter starts a new line.
+  «Suchen» is the document search and nothing else. (Until PMVP-27 one box on the search page asked or searched,
+  with a switch "Fragen / Suchen", PMVP-22a.)
+- **Choose the model** (PMVP-27): the picker lists the models an administrator allowed («Claude Opus 5.5», «Claude
+  Sonnet 5.5», «Claude Haiku 5.5», «Claude Haiku 4.5» with Anthropic; a Knovas LLM model by its name), the default
+  chosen; with one allowed model it shows that model and offers no choice; with the provider «Knovas» (the Core)
+  there is no picker. The server answers with the chosen model and refuses any other with «Dieses Modell steht nicht
+  zur Auswahl. Bitte wählen Sie ein anderes.» before anything is searched or asked. Nothing remembers the choice: a
+  chat page starts with the default again.
 - **Read the answer** as numbered statements. A click on a number opens the quote under the statement, with the
   document's title and page and a link that opens the document as a search hit does. All passages are listed below.
 - **Talk to it** (PMVP-20 conversation, verified 22 Nov with notes; the fix round built, not yet verified): the
@@ -34,22 +43,28 @@ instead of answering from general knowledge. Customers see "Knovas Assistent", n
   Antwort …»; after 20 seconds «Das dauert länger als sonst. Die Antwort kommt, sobald sie geprüft ist.»; after
   170 seconds «Keine Antwort erhalten. Bitte versuchen Sie es noch einmal.», and the button works again. A second
   click while waiting sends nothing.
-- **The states she can meet** (PMVP-24), on the search page's box and in a chat alike: the answer; «Dazu finde ich
+- **The states she can meet** (PMVP-24), on the start page's box and in a chat alike: the answer; «Dazu finde ich
   nichts in Ihren Quellen» with the closest passages; "ausgelastet" (the Core or the model is busy, or took too
   long: every answer ends within 150 seconds, under the web server's 180, so she never sees its error page); "konnte
   gerade keine Antwort erstellen" (anything else). Busy or failed, nothing is stored and her question stays in the
   box; in a chat the message stands under the last answer. A chat that cannot be loaded right now says so («Das
   Gespräch kann gerade nicht geladen werden …») instead of an error page; an expired form says «Formular ist
   abgelaufen».
-- **Ask on in the same chat** (PMVP-23): every answered question becomes her chat, and the box under the answer
-  («Nachfragen oder etwas Neues fragen …») asks a follow-up there. «Und wer hat unterschrieben?» after a question on
+- **Ask on in the same chat** (PMVP-23): every answered question becomes her chat, and the box at the foot of the
+  chat («Nachfragen oder etwas Neues fragen …», the same box as on the start page, with the picker) asks a follow-up
+  there. «Und wer hat unterschrieben?» after a question on
   a contract is searched together with that question, so it finds the same contract.
-- **Find her chats again** (PMVP-23): the sidebar shows «+ Neue Frage» and her newest 20 chats under «Heute»,
-  «Diese Woche» and «Früher», the open one marked; «Alle Gespräche» lists every chat, 50 a page. She opens one and
-  reads it as it was answered, asks on in it, or deletes it («Gespräch löschen», asked first). A document of an old
+- **Find her chats again** (PMVP-23): the sidebar shows «+ Neue Frage» (to the start page) and her newest 20 chats
+  under «Heute», «Diese Woche» and «Früher», the open one marked; «Alle Gespräche» lists every chat, 50 a page. She
+  opens one and reads it as it was answered, asks on in it, or deletes it: «Gespräch löschen» asks in a Knovas dialog
+  («Abbrechen» or «Löschen»; Escape cancels), never in the browser's own; without JavaScript a page asks the same
+  question (PMVP-27). A document of an old
   chat opens after the Core confirms she may still read it. On a phone the list folds behind «Gespräche».
 - **An administrator** switches the assistant on, chooses provider and model, enters the key and presses
-  "Verbindung testen" (PMVP-25).
+  "Verbindung testen" (PMVP-25). Since PMVP-27 the administrator also allows the models people may choose: «Modelle
+  zur Auswahl (Claude)» (`assistant.models`) and «Modelle zur Auswahl (Knovas LLM)» (`assistant.knovas_llm_models`),
+  names separated by commas; empty means the one model set above. With «Knovas LLM», "Verbindung testen" lists under
+  that entry the models the gateway offers; nothing checks the released names against it.
 - **An administrator chooses «Brain-Werkzeuge»** (PMVP-20 brain-mcp, built 22 Nov, not yet verified): the answer
   mode `brain_mcp` and the company's gateway key. Claude then searches and reads the Knovas Brain itself, through the
   Knovas MCP gateway, instead of the person's own search; every statement is still checked word for word against
@@ -185,6 +200,7 @@ default.
 | PMVP-24 | waiting line, a time limit under the web server's, failure states; takes up FU-08 | built 22 Nov on `feat/pmvp-24` (from `feat/pmvp-23`); no verification verdict yet | Jannik or Siran (routine) |
 | RB-6 | the assistant as a member of roles, answering with its own claim narrowed to the person | built; no verification verdict yet | management (critical: a migration, with RB-7) |
 | PMVP-26 | a third provider «Knovas LLM» (`knovas_llm`): the Platform calls the language model Knovas hosts itself (the secured API's address, the firm's certificate, its key for the model); a pseudonym per person in place of the person; requests and tokens counted per person and day; an administrator resolves a pseudonym, every call audited. **What leaves the installation with it:** the instruction, the passages the person's search returned, the question, the chat so far and the pseudonym; nothing else about the person | built 29 Nov on `feat/pmvp-26`, tested against a fake server only (the other side is planned, not built); not verified; not integrated | critical (a secret, a migration: one new table) |
+| PMVP-27 | «Fragen» and «Suchen» as two menu entries; the search page only searches; a chat start page («Was möchten Sie wissen?», one large box, the model picker at its bottom left, the send button at its right) and the same box under a chat; a real model picker: an administrator allows models (`assistant.models`, `assistant.knovas_llm_models`), the server answers with the chosen allowed one and refuses any other; deleting a chat (and every other confirmation) asks in a Knovas dialog, never the browser's (founding engineer, 30 Nov) | built 30 Nov on `feat/pmvp-27` (the frozen acceptance test and the changed PMVP-11 test pass); not verified; no migration | sensitive (navigation, the model the server sends) |
 
 ## Decisions taken
 
@@ -204,6 +220,7 @@ default.
 | 22 Nov | coordinator | After the demo tenant's question 4 lost every statement: the model is told to take numbers, dates and file numbers only from a passage's text, never from its title or file name; «ein/eine/einen…» counts as the number 1 only before a unit or quantity word (Tag, Monat, Jahr, Franken, Prozent, Hälfte, Seite, …), otherwise it is the article and not checked; an em dash before a number is no minus sign |
 | 22 Nov | founder | «Brain-Werkzeuge»: the LLM with access to the Brain's MCP tools, as an answer mode now; only without «Ein» |
 | 30 Nov | founding engineer | «Knovas LLM» (PMVP-26): the usage table is `llm_usage` with the columns `input_count` and `output_count`; the audit row of a resolved pseudonym does not name the person; usage stands on «Einstellungen»; no temperature is sent; a changed settings key stops the provider until the old key is back, and no new secret can be started |
+| 30 Nov | founding engineer | PMVP-27: «Fragen» and «Suchen» apart, a chat start page («Was möchten Sie wissen?»), an administrator allows the models people may choose (Anthropic: `assistant.models`; Knovas LLM: `assistant.knovas_llm_models`, not checked against the gateway; Knovas (the Core): no picker); the server answers with the chosen allowed model and refuses any other; the default is preselected and nothing about the model is stored; the picker names models, answers stay «Knovas Assistent»; a Knovas dialog instead of the browser's for every confirmation |
 
 ## Known limits and open points
 

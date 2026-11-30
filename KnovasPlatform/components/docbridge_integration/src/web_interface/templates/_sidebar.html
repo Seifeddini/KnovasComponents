@@ -6,8 +6,12 @@
    Expects: app_title, company_name. Everything else is optional, and what is missing draws nothing:
    - nav_area ('work' | 'admin'): the area. The web app sets it from the address (a page under /admin is
      'admin'). Without it, a page that names its Admin page (admin_tab) is 'admin', every other one 'work'.
-   - Workspace: active_nav ('suche' marks the search as the current page); console_url (the first Admin page
-     the person may open) and builder_nav (the person may open the Builder) draw the two area links.
+   - Workspace: the menu «Fragen» (/fragen, the Knovas Assistent's chat start page) then «Suchen» (/, the
+     document search; PMVP-27). «Fragen» is drawn only while assistant_menu_on() says the start page answers
+     (web_interface/assistant_routes.py: the switch assistant.enabled and personal accounts). active_nav ('fragen'
+     marks «Fragen», set by the start page, a chat and the page of all chats; 'suche' marks «Suchen»);
+     console_url (the first Admin page the person may open) and builder_nav (the person may open the Builder)
+     draw the two area links.
    - Verwaltung: admin_pages (the Admin pages the person may open, each with key, label, url and
      if_doc_fields) and admin_tab (the key of the current one; each Admin template sets it before this include).
      An entry with if_doc_fields is drawn only while Knovas offers document fields (doc_fields_capability, from
@@ -19,7 +23,7 @@
    them (founder, 2026-11-20); their addresses answer as before.
 
    The person's chats (PMVP-23, Workspace only): assistant_chats(open_chat) (web_interface/assistant_routes.py)
-   hands in «+ Neue Frage», the newest 20 chats grouped by their last change, and «Alle Gespräche» when there are
+   hands in «+ Neue Frage» (to the start page, PMVP-27), the newest 20 chats grouped by their last change, and «Alle Gespräche» when there are
    more; None (the assistant off, nobody signed in, the list unreadable) draws nothing. open_chat, set by a chat's
    page, marks that chat. The block stands after the menu and after the script that follows it (the script finds
    the menu as its previous sibling), in a <nav> of its own: the first <nav> stays the menu. Titles are the
@@ -52,9 +56,14 @@
         {% endfor %}
     </nav>
     {% else %}
+    {% set nav_now = active_nav if active_nav is defined else '' %}
     <nav class="app-nav" aria-label="Hauptnavigation">
-        <a href="{{ url_for('index') }}" class="app-nav-item{% if active_nav is defined and active_nav == 'suche' %} active{% endif %}"
-           {% if active_nav is defined and active_nav == 'suche' %}aria-current="page"{% endif %}>Suche{{ icon('search') }}</a>
+        {% if assistant_menu_on is defined and assistant_menu_on() %}
+        <a href="{{ url_for('assistant.start') }}" class="app-nav-item{% if nav_now == 'fragen' %} active{% endif %}"
+           {% if nav_now == 'fragen' %}aria-current="page"{% endif %}>Fragen{{ icon('chat') }}</a>
+        {% endif %}
+        <a href="{{ url_for('index') }}" class="app-nav-item{% if nav_now == 'suche' %} active{% endif %}"
+           {% if nav_now == 'suche' %}aria-current="page"{% endif %}>Suchen{{ icon('search') }}</a>
     </nav>
     {% endif %}
     {# Narrow windows: the entries stand in a row that scrolls in itself (shell.css). Move the current entry to
