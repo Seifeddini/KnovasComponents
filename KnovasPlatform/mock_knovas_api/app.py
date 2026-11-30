@@ -60,6 +60,17 @@ is 502, and without the variable both paths answer the unknown-route 404. The
 request log keeps no body of these paths (prompts are customer text).
 `MOCK_LLM_TIMEOUT` (seconds, default 180) bounds one relayed request.
 
+`MOCK_DEMO_CORPUS=kanzlei` (env, read when the app is created) adds six
+invented documents of a law firm (a lease and its second amendment, a memo
+on the notice periods, staff rules, a fee agreement, a mandate agreement),
+German, each with one passage of text, so the Platform's assistant has
+something to cite in a test environment. `MOCK_SEARCH=words` (env, read at
+call time) makes `/secured/query` match by words instead of the whole query
+string: a document matches when its title or text holds a word of the query
+(at least four letters, not a common German word; a word of six or more
+letters matches by its first six), best match first. Without them the mock
+answers exactly as before.
+
 `MOCK_RECORD_PARTS=1` (env, read at call time) keeps every init's title,
 path, identifier and fields and every part's number, text and page/sentence
 numbers, per transmission, for an end-to-end check against a running mock:
@@ -193,6 +204,101 @@ _HONORIFIC = re.compile(
     r"|(?:herr|frau|madame|monsieur|mister|miss)(?=$|[\s_\-./])|(?:dr|prof)_(?=[a-z]))",
     re.IGNORECASE)
 _MOCK_NS = uuid.UUID("6b1d3e5c-2f0a-4c51-9d55-3f7e0c1a9b42")
+
+
+#: MOCK_DEMO_CORPUS=kanzlei: invented documents of a law firm (no real firm, person or matter).
+KANZLEI_DOCUMENTS: List[Dict[str, Any]] = [
+    {
+        "doc_id": "kanzlei/mandate/2026-0142/Mietvertrag_Seefeldstrasse_48.docx",
+        "title": "Mietvertrag Seefeldstrasse 48",
+        "path": "mandate/2026-0142/Mietvertrag_Seefeldstrasse_48.docx",
+        "type": "contract",
+        "snippet": ("Die Limmat Immobilien AG vermietet der Muster AG die Gesch\u00e4ftsr\u00e4ume im 2. Obergeschoss der "
+                    "Seefeldstrasse 48 in Z\u00fcrich. Das Mietverh\u00e4ltnis beginnt am 1. Oktober 2022 und gilt fest bis "
+                    "zum 30. September 2027. Danach kann es von beiden Parteien unter Einhaltung einer Frist von "
+                    "sechs Monaten auf Ende M\u00e4rz oder Ende September gek\u00fcndigt werden. Die K\u00fcndigung bedarf der "
+                    "Schriftform und ist mit eingeschriebenem Brief zuzustellen. Der Mietzins betr\u00e4gt CHF 8'400 "
+                    "netto pro Monat, zahlbar monatlich im Voraus."),
+        "timestamp": "2022-09-12T09:00:00Z",
+    },
+    {
+        "doc_id": "kanzlei/mandate/2026-0142/Nachtrag_2_2023-03-14.pdf",
+        "title": "Nachtrag 2 zum Mietvertrag Seefeldstrasse 48",
+        "path": "mandate/2026-0142/Nachtrag_2_2023-03-14.pdf",
+        "type": "contract",
+        "snippet": ("Gest\u00fctzt auf den Anstieg des Referenzzinssatzes auf 1.75 Prozent wird der Nettomietzins ab dem "
+                    "1. Juli 2023 auf CHF 8'610 pro Monat erh\u00f6ht. Alle \u00fcbrigen Bestimmungen des Mietvertrags "
+                    "bleiben unver\u00e4ndert. Der Nachtrag wurde am 14. M\u00e4rz 2023 von Anna Keller f\u00fcr die Limmat "
+                    "Immobilien AG und von Marco Brunner f\u00fcr die Muster AG unterzeichnet."),
+        "timestamp": "2023-03-14T10:00:00Z",
+    },
+    {
+        "doc_id": "kanzlei/mandate/2026-0142/Memo_Kuendigungsmoeglichkeiten.docx",
+        "title": "Memo K\u00fcndigungsm\u00f6glichkeiten Seefeldstrasse",
+        "path": "mandate/2026-0142/Memo_Kuendigungsmoeglichkeiten.docx",
+        "type": "memo",
+        "snippet": ("Eine ordentliche K\u00fcndigung ist fr\u00fchestens auf den 30. September 2027 m\u00f6glich. Damit die Frist "
+                    "von sechs Monaten gewahrt ist, muss die K\u00fcndigung sp\u00e4testens am 31. M\u00e4rz 2027 bei der Limmat "
+                    "Immobilien AG eintreffen. Wir empfehlen, die K\u00fcndigung bis Mitte M\u00e4rz 2027 eingeschrieben zu "
+                    "versenden. Eine vorzeitige R\u00fcckgabe mit Ersatzmieter ist nur mit Zustimmung der Vermieterin "
+                    "m\u00f6glich."),
+        "timestamp": "2026-11-18T15:00:00Z",
+    },
+    {
+        "doc_id": "kanzlei/intern/Personalreglement_2025.pdf",
+        "title": "Personalreglement 2025",
+        "path": "intern/Personalreglement_2025.pdf",
+        "type": "policy",
+        "snippet": ("Mitarbeitende haben Anspruch auf 25 Ferientage pro Kalenderjahr. Ab dem vollendeten 50. "
+                    "Altersjahr betr\u00e4gt der Ferienanspruch 30 Tage. Die Probezeit dauert drei Monate. Nach der "
+                    "Probezeit betr\u00e4gt die K\u00fcndigungsfrist im ersten Dienstjahr einen Monat, vom zweiten bis zum "
+                    "neunten Dienstjahr zwei Monate und danach drei Monate, jeweils auf Ende eines Monats."),
+        "timestamp": "2025-01-01T08:00:00Z",
+    },
+    {
+        "doc_id": "kanzlei/mandate/2026-0142/Honorarvereinbarung_Muster_AG_2025.pdf",
+        "title": "Honorarvereinbarung Muster AG 2025",
+        "path": "mandate/2026-0142/Honorarvereinbarung_Muster_AG_2025.pdf",
+        "type": "agreement",
+        "snippet": ("Die Kanzlei rechnet nach Aufwand ab. Der Stundensatz betr\u00e4gt CHF 380 f\u00fcr Partnerinnen und "
+                    "Partner und CHF 280 f\u00fcr Associates. Die Rechnungsstellung erfolgt quartalsweise. Rechnungen "
+                    "sind innert 30 Tagen zahlbar. Barauslagen werden separat und ohne Zuschlag verrechnet."),
+        "timestamp": "2025-02-03T09:30:00Z",
+    },
+    {
+        "doc_id": "kanzlei/mandate/2026-0142/Mandatsvereinbarung_2026-0142.pdf",
+        "title": "Mandatsvereinbarung 2026-0142",
+        "path": "mandate/2026-0142/Mandatsvereinbarung_2026-0142.pdf",
+        "type": "agreement",
+        "snippet": ("Die Muster AG beauftragt die Kanzlei mit der Pr\u00fcfung und Beendigung des Mietverh\u00e4ltnisses an "
+                    "der Seefeldstrasse 48. Ausschliesslicher Gerichtsstand ist Z\u00fcrich. Die Kanzlei bewahrt die "
+                    "Mandatsakten w\u00e4hrend zehn Jahren nach Abschluss des Mandats auf. Die Zustelladresse der "
+                    "Gegenpartei ist die Limmat Immobilien AG, Postfach, 8034 Z\u00fcrich."),
+        "timestamp": "2026-01-20T14:00:00Z",
+    },
+]
+
+#: MOCK_SEARCH=words: words of a query that never decide a match.
+_COMMON_WORDS = frozenset("""
+aber alle auch bitte dann dass dazu denn diese dieser dieses doch eine einem einen einer eines etwas gibt habe
+haben hat ihre ihren ihrer kann kannst koennen k\u00f6nnen mehr nach noch oder sein seine sind steht stehen ueber \u00fcber
+unsere viel waren warum welche welcher welches wann werden wird wieso wird wurde zwei drei dokument dokumente
+dokumenten quellen unterlagen bitte sagen erklaere erkl\u00e4re zeige zeig gilt gelten
+""".split())
+
+
+def _query_words(queries: List[str]) -> List[str]:
+    words = []
+    for query in queries:
+        for word in re.findall(r"\w+", query.casefold()):
+            if len(word) >= 4 and word not in _COMMON_WORDS and word not in words:
+                words.append(word)
+    return words
+
+
+def _word_score(words: List[str], hay: str) -> int:
+    """How many of ``words`` the casefolded ``hay`` holds (a word of six or more letters by its first six)."""
+    return sum(1 for word in words if (word[:6] if len(word) >= 6 else word) in hay)
 
 
 def stable_id(kind: str, name: str) -> str:
@@ -1319,6 +1425,8 @@ def create_app(doc_fields: Optional[str] = None, calibrated: bool = True,
         auto_scope = os.environ.get("MOCK_AUTO_SCOPE", "off")
     app = Flask(__name__)
     state = MockState(doc_fields, calibrated, refuse_init_fields, brokered, auto_scope)
+    if os.environ.get("MOCK_DEMO_CORPUS", "").strip().lower() == "kanzlei":
+        state.documents.extend(copy.deepcopy(KANZLEI_DOCUMENTS))
     app.extensions["knovas_mock"] = state
 
     # -- plumbing -----------------------------------------------------------
@@ -1507,9 +1615,16 @@ def create_app(doc_fields: Optional[str] = None, calibrated: bool = True,
             queries = [str(query_input)]
 
         results = []
-        for doc in ([] if short_circuit else state.documents):
+        candidates = [] if short_circuit else state.documents
+        by_words = os.environ.get("MOCK_SEARCH", "").strip().lower() == "words"
+        if by_words and queries:
+            words = _query_words(queries)
+            scored = [(_word_score(words, (d.get("title", "") + " " + d.get("snippet", "")).casefold()), i, d)
+                      for i, d in enumerate(candidates)]
+            candidates = [d for score, _, d in sorted(scored, key=lambda t: (-t[0], t[1])) if score > 0]
+        for doc in candidates:
             hay = (doc.get("title", "") + " " + doc.get("snippet", "")).lower()
-            if not queries or any(q.lower() in hay for q in queries):
+            if by_words or not queries or any(q.lower() in hay for q in queries):
                 if where_sent and not state.matches(doc["doc_id"], resolved["clauses"]):
                     continue
                 results.append(

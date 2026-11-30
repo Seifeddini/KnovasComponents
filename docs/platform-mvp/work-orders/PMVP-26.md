@@ -357,3 +357,8 @@ hosted model's entrance: with `MOCK_LLM_UPSTREAM` set it relays `POST /llm/v1/ch
 `GET /llm/v1/models` to the upstream's `/v1/...`, the body and `Authorization` as sent, nothing else, and answers
 with the upstream's status and body (502 when unreachable; without the variable both paths are 404). The request log
 keeps no body of these paths. The Platform is unchanged. Tests: `mock_knovas_api/tests/test_mock_hosted_llm.py`.
+
+Then: `MOCK_DEMO_CORPUS=kanzlei` adds six invented law-firm documents (lease Seefeldstrasse 48, its second
+amendment, a memo on the notice periods, staff rules, a fee agreement, a mandate agreement), and `MOCK_SEARCH=words`
+lets `/secured/query` match by words, best match first, so the assistant has passages to cite in the test
+environment. Without them the mock answers as before. Tests: `mock_knovas_api/tests/test_mock_demo_corpus.py`.
