@@ -11,9 +11,9 @@ and measured in [`docs/superpowers/reports/2026-10-27-views-final-report.md`](..
 Builder from a branch's released images; [section 5](#5-step-by-step-the-knovas-site-knovas-link-and-the-sync-component)
 installs the Knovas site (Knovas Link and the sync component) beside it. Sections 1 to 3 are the reference.
 How the parts fit together: [../connection-layer.md](../connection-layer.md). Knovas's internal owner page for the
-whole connection layer (the Brain's side, trust boundaries, flows, what is live in production):
-[`docs/Docs/04_COMPONENTS/connection_layer.md`](https://github.com/Seifeddini/KnowledgeBase/blob/cl/jolly-fermat-ro3vkk/docs/Docs/04_COMPONENTS/connection_layer.md)
-in KnowledgeBase.
+whole connection layer was KnowledgeBase's `docs/Docs/04_COMPONENTS/connection_layer.md`; since DEC-0087
+(2026-11-22) it is archived (`docs/archive/Docs/04_COMPONENTS/connection_layer.md` on `develop`), and the
+connection layer's documentation lives in the Knovas GmbH Brain folder (`MOD-CONNECTION`).
 
 ## Where it runs today (30 Oct 2026)
 
@@ -26,6 +26,13 @@ Two things exist instead:
 
 - **The demo stack on the workstation.** The compose project `knovascomponents` in the KnovasComponents checkout is the demo setup: `KNOVAS_API_URL=http://knovas-mock:5000`, `COMPOSE_PROFILES=mock,experiments`, `IDENTITY_ENABLED=false`. It talks to the mock, not to the tenant, and has been stopped since 20 Oct 2026.
 - **A development server.** The views were built and measured against the tenant with `src/web_interface/app.py` run directly (section 3 below), on `http://127.0.0.1:5077` without accounts and `http://127.0.0.1:5078` with accounts.
+
+**How the tenant's Brain is filled (2026-11-30, SS-953).** Without Knovas Link: KnowledgeBase's
+`scripts/client_zero/brain_mapping_local.sh`, which a person runs on server01, plans and applies the mappings and calls
+the Brain directly with the tenant certificate. Its `jira` mode runs this repository's Jira connector only to dump the
+record stream of the Jira project; its `brain` mode reads the Knovas GmbH Brain folder. Whether a Knovas site with
+Link runs anywhere is not recorded here. Moving these paths behind Link is SS-953's work (order decided 2026-11-30:
+Jira, then the Knovas repositories, then files and Microsoft 365).
 
 ## 1. Run it with Docker Compose (recommended)
 
@@ -414,7 +421,7 @@ The values used below:
 
 | Placeholder | What |
 |---|---|
-| `<branch>` | the KnovasComponents branch to deploy, today `cl/jolly-fermat-ro3vkk` |
+| `<branch>` | the KnovasComponents branch to deploy, today `main` (`cl/jolly-fermat-ro3vkk` is merged into it since 2026-11-13) |
 | `<commit>` | the full commit the release run built (its summary names it) |
 | `<fqdn>` | the Platform's public name on this machine, e.g. a name under knovas.ch with its DNS A record pointing here |
 | `<machine>` | how you reach the machine with `ssh` |
@@ -441,7 +448,7 @@ The values used below:
 ### 4.1 Build the images from the branch (workstation)
 
 ```bash
-gh workflow run release-images.yml --repo Seifeddini/KnovasComponents --ref cl/jolly-fermat-ro3vkk -f images=all
+gh workflow run release-images.yml --repo Seifeddini/KnovasComponents --ref main -f images=all
 sleep 10
 gh run list --repo Seifeddini/KnovasComponents --workflow release-images.yml --limit 1
 gh run watch <run id from the line above> --repo Seifeddini/KnovasComponents --exit-status
@@ -452,7 +459,7 @@ You should see three jobs (`platform`, `knovas-link`, `sync-component`) end gree
 **Summary**, three sections. Write down: the **commit**, the `DOCBRIDGE_WEB_IMAGE=…` line, `KNOVAS_LINK_DIGEST=…` and
 `SYNC_COMPONENT_DIGEST=…` (the last two are for section 5).
 
-**Stop if** `gh workflow run` says the workflow is not found (it is not on `main` yet: 4.0), or a job is red: the
+**Stop if** `gh workflow run` says the workflow is not found (4.0, "Once per repository"), or a job is red: the
 summary of [release-images.md, "Run it"](release-images.md#run-it) says which setting is missing.
 
 ### 4.2 The checkout at that commit (machine)

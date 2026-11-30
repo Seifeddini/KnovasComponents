@@ -260,5 +260,5 @@ or type in Link's code, image or this page.
   [connector protocol v1.1](../KnovasPlatform/docs/connector-protocol-v1.md), "Sites and Knovas Link").
 
 Built since this page first listed them: the install package and the Builder's site page (MVP-23, MVP-28) and the
-sync component's link mode (MVP-20). No image is released yet: see
-[release-images.md](../KnovasPlatform/docs/deployment/release-images.md).
+sync component's link mode (MVP-20). The release workflow is on `main` since 2026-11-13; which images were released
+is recorded in its runs: see [release-images.md](../KnovasPlatform/docs/deployment/release-images.md).

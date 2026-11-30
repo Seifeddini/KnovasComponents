@@ -1,0 +1,8 @@
+starlette<2,>=1.7
+uvicorn<1,>=0.54
+httpx<0.29,>=0.28
+jsonschema<5,>=4.26
+cryptography<50,>=42
+
+[dev]
+pytest<9,>=7.4
