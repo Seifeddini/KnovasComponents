@@ -1,6 +1,6 @@
 """What the Knovas Assistent used of a language model: requests and tokens, in the Platform's own database (PMVP-26).
 
-One row per person, day, provider and model (table ``assistant_usage``, migration 0029): how many answers the
+One row per person, day, provider and model (table ``llm_usage``, migration 0029): how many answers the
 provider gave and how many tokens went in and came out, read from the ``usage`` of each answer. Numbers only. The
 table holds no question, no answer, no passage, no chat id and no pseudonym, and it does not hang on the chats:
 deleting a chat leaves the usage as it is; removing the person removes their rows (``ON DELETE CASCADE``).
@@ -121,19 +121,19 @@ class UsageStore:
         tokens_out = _count(output_tokens, "output_tokens")
         on = local_today() if day is None else _day(day)
         self._conn.execute(
-            "INSERT INTO assistant_usage (user_id, day, provider, model, requests, input_count, output_count) "
+            "INSERT INTO llm_usage (user_id, day, provider, model, requests, input_count, output_count) "
             "VALUES (%s, %s, %s, %s, %s, %s, %s) "
             "ON CONFLICT (user_id, day, provider, model) DO UPDATE SET "
-            "requests = assistant_usage.requests + EXCLUDED.requests, "
-            "input_count = assistant_usage.input_count + EXCLUDED.input_count, "
-            "output_count = assistant_usage.output_count + EXCLUDED.output_count",
+            "requests = llm_usage.requests + EXCLUDED.requests, "
+            "input_count = llm_usage.input_count + EXCLUDED.input_count, "
+            "output_count = llm_usage.output_count + EXCLUDED.output_count",
             (person, on, provider, model, requests, tokens_in, tokens_out))
 
     def of_person(self, user_id: Any, *, start: date, end: date) -> Usage:
         """This person's usage from ``start`` up to, not including, ``end``, over every provider and model."""
         row = self._conn.execute(
             "SELECT COALESCE(sum(requests), 0), COALESCE(sum(input_count), 0), COALESCE(sum(output_count), 0) "
-            "FROM assistant_usage WHERE user_id = %s AND day >= %s AND day < %s",
+            "FROM llm_usage WHERE user_id = %s AND day >= %s AND day < %s",
             (_person(user_id), _day(start), _day(end))).fetchone()
         return Usage(int(row[0]), int(row[1]), int(row[2]))
 
@@ -141,7 +141,7 @@ class UsageStore:
         """The sum of everybody's usage from ``start`` up to, not including, ``end``: numbers, never a person."""
         row = self._conn.execute(
             "SELECT COALESCE(sum(requests), 0), COALESCE(sum(input_count), 0), COALESCE(sum(output_count), 0) "
-            "FROM assistant_usage WHERE day >= %s AND day < %s",
+            "FROM llm_usage WHERE day >= %s AND day < %s",
             (_day(start), _day(end))).fetchone()
         return Usage(int(row[0]), int(row[1]), int(row[2]))
 

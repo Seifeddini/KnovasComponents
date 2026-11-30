@@ -14,11 +14,14 @@
 -- refuses any new column whose name holds "key", "secret", "hash" or "token" (its check that no credential is
 -- stored). Nothing here is a credential.
 --
+-- The table is named llm_usage, not assistant_...: PMVP-21's tests of the chat store count the tables whose name
+-- begins with assistant_ and expect the three chat tables (the founding engineer, 2026-11-30).
+--
 -- New table only: no existing table, column, index, constraint or trigger changes.
 --
 -- Plan: BET-2026-11-platform-mvp, item PMVP-26; work order docs/platform-mvp/work-orders/PMVP-26.md.
 
-CREATE TABLE IF NOT EXISTS assistant_usage (
+CREATE TABLE IF NOT EXISTS llm_usage (
     user_id       UUID   NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     day           DATE   NOT NULL,
     provider      TEXT   NOT NULL CHECK (char_length(provider) BETWEEN 1 AND 40),
@@ -30,4 +33,4 @@ CREATE TABLE IF NOT EXISTS assistant_usage (
 );
 
 -- "The installation's sum of a month": read by day, whatever the person.
-CREATE INDEX IF NOT EXISTS idx_assistant_usage_day ON assistant_usage (day);
+CREATE INDEX IF NOT EXISTS idx_llm_usage_day ON llm_usage (day);

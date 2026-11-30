@@ -16,7 +16,7 @@ source_paths:
 - KnovasPlatform/components/docbridge_integration/src/web_interface/static/js/ask.js
 - KnovasPlatform/components/docbridge_integration/src/identity/assistant_usage.py
 - KnovasPlatform/components/docbridge_integration/src/identity/pseudonyms.py
-- KnovasPlatform/components/docbridge_integration/src/identity/migrations/0029_assistant_usage.sql
+- KnovasPlatform/components/docbridge_integration/src/identity/migrations/0029_llm_usage.sql
 - KnovasPlatform/components/docbridge_integration/src/web_interface/assistant_usage_routes.py
 purpose: The one company assistant of the Platform's Workspace, which answers a signed-in person's question only from the passages that person's own search returns, shows only statements whose references it could check, and keeps that person's past chats.
 responsible_for:
@@ -80,7 +80,7 @@ responsible_for:
     person''s.'
   code:
   - KnovasPlatform/components/docbridge_integration/src/identity/assistant_usage.py
-  - KnovasPlatform/components/docbridge_integration/src/identity/migrations/0029_assistant_usage.sql
+  - KnovasPlatform/components/docbridge_integration/src/identity/migrations/0029_llm_usage.sql
   - KnovasPlatform/components/docbridge_integration/src/web_interface/assistant_usage_routes.py
 - id: L2-PLATFORM-ASSISTANT/R-8
   statement: 'The way back from a pseudonym (PMVP-26): an administrator gives a pseudonym and reads the person it
@@ -664,7 +664,7 @@ contract:
         - test_the_pseudonyms_secret_never_reaches_a_page
     - id: L2-PLATFORM-ASSISTANT/*/P-14
       statement: 'Usage (PMVP-26): every answer of the provider knovas_llm adds one request and its tokens in and out
-        to the asking person''s count of that day, provider and model (table assistant_usage, a new table; no existing
+        to the asking person''s count of that day, provider and model (table llm_usage, a new table; no existing
         one changes): numbers only, no text, no chat, no pseudonym. The count is right after three answers, stays
         when the chat is deleted and goes with the person. A person reads their own usage of the running and the last
         month; an administrator reads the installation''s sum and no single person''s.'
@@ -1302,6 +1302,48 @@ contract:
         - test_a_model_the_list_does_not_name_says_so
         - test_without_a_certificate_the_test_says_so_and_calls_nothing
         - test_the_test_sends_no_pseudonym_and_no_assertion
+  call.assistant.providers.knovas_llm_model_problem:
+    promises:
+    - id: L2-PLATFORM-ASSISTANT/call.assistant.providers.knovas_llm_model_problem/P-1
+      statement: 'For a name of letters, digits and . _ : / - of at most 100 characters it returns nothing; for any other
+        text it returns the German sentence the settings page shows, and the settings registry refuses the value.'
+      risk_class: low
+      evidence:
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_settings_knovas_llm.py
+        checks:
+        - test_a_model_name_that_is_not_a_name_is_refused
+        - test_a_model_name_is_saved
+  call.web_interface.assistant_usage_routes.page_values:
+    promises:
+    - id: L2-PLATFORM-ASSISTANT/call.web_interface.assistant_usage_routes.page_values/P-1
+      statement: 'It gives the settings page the signed-in person''s own usage of the running and the last month
+        (while the provider knovas_llm is chosen or one of the two months holds usage) and, for an administrator
+        only, the installation''s sum of the same months, never a single person''s. It never raises: usage that cannot
+        be read says so on its card, and without personal accounts there is no card.'
+      risk_class: standard
+      evidence:
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_assistant_usage_pages.py
+        checks:
+        - test_a_person_sees_their_own_usage_and_nothing_of_the_installation
+        - test_an_administrator_sees_the_sum_and_no_single_persons_usage
+        - test_the_last_month_stands_beside_the_running_one
+        - test_with_another_provider_and_no_usage_a_person_has_no_card
+        - test_usage_that_cannot_be_read_says_so_and_the_page_still_loads
+        - test_without_personal_accounts_the_settings_page_is_as_it_was
+  call.web_interface.assistant_usage_routes.create_assistant_usage_blueprint:
+    promises:
+    - id: L2-PLATFORM-ASSISTANT/call.web_interface.assistant_usage_routes.create_assistant_usage_blueprint/P-1
+      statement: 'It registers one address, POST /settings/pseudonym (http.POST.settings.pseudonym, whose contract
+        holds), and draws its answer with the settings page the caller hands it.'
+      risk_class: low
+      evidence:
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_assistant_usage_pages.py
+        checks:
+        - test_an_administrator_resolves_a_pseudonym_and_the_call_is_audited
+        - test_the_form_post_needs_no_header_token_only_its_own_field
 uses:
 - component: EXT-BRAIN-API
   method: 'POST /secured/query (the person''s own search), GET /secured/document/<uuid>/text (the text around each hit, only for the documents that search returned, under the founder''s limits of 2026-11-22; PMVP-20 context) and POST /secured/llm/generate (one whole answer, no streaming), through the Platform''s client (knovas_client.py) on the Platform''s certificate, as the Knovas Assistent for the signed-in person: its own claim narrowed to her and the declared actor (plan § 5.2; RB-6)'
@@ -1345,7 +1387,7 @@ hides:
 - How the prompt is worded and how an answer is split into statements before the check.
 - Which provider writes the answer; the service and the check take the same generate either way.
 - How a pseudonym is made and where its secret lies (identity/pseudonyms.py; the settings' table, sealed).
-- The layout of the table assistant_usage (migration 0029) and how its days and months are cut.
+- The layout of the table llm_usage (migration 0029) and how its days and months are cut.
 - How «Brain-Werkzeuge» turn the gateway's tool results into passages and a document's title into a passage number
   before the unchanged check.
 decisions:
@@ -1386,8 +1428,9 @@ risks:
   mitigation: Off and knovas by default; only an administrator chooses knovas_llm and enters the key. In place of the
     person the model gets a pseudonym only the installation can turn back, by an administrator, with an audit row per
     call. The routes and the error mapping are each in one place (knovas_client.HOSTED_LLM_PATHS,
-    providers._knovas_llm_failure). A secret that no longer opens stops the provider and is said on the settings
-    page; it is never replaced by itself. Critical under the repository's CLAUDE.md (a secret, a migration).
+    providers._knovas_llm_failure). A secret that no longer opens stops the provider until the old settings key is
+    back; there is no way to start a new one (the founding engineer, 2026-11-30), and the log line and «Pseudonym
+    auflösen» say that it does not open. Critical under the repository's CLAUDE.md (a secret, a migration).
 review:
 - at: /owner
   why: Proposed owner, as for every card in this repository; one role per component is confirmed by a person (Software Map K4).
@@ -1464,10 +1507,11 @@ review:
     assumption, kept in UsageStore''s two read methods and assistant_usage_routes.page_values. The cards are drawn by
     the web app''s settings.html (no card), from the values this card''s route module hands it. The two token columns
     are named input_count and output_count because the frozen acceptance test of RB-6/RB-7 refuses any later column
-    with "token" in its name.'
+    with "token" in its name, and the table llm_usage, not assistant_..., because PMVP-21''s tests of the chat store
+    count the tables whose name begins with assistant_ (both the founding engineer''s decisions of 2026-11-30).'
 - at: L2-PLATFORM-ASSISTANT/R-8
   why: 'PMVP-26, not verified. The audit row names the administrator, the pseudonym and the result, not the person
-    found (the order''s list; whether it should name her is open). The form is on the web app''s settings page and its
+    found (the order''s list, confirmed by the founding engineer on 2026-11-30). The form is on the web app''s settings page and its
     endpoint is in app.py''s list of endpoints that check their own field.'
 - at: L2-PLATFORM-ASSISTANT/*/P-12
   why: 'Critical (what leaves the installation about a person). PMVP-26, not verified. Every check runs against

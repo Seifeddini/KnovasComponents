@@ -205,8 +205,8 @@ Authorization: Bearer <assistant.knovas_llm_api_key>
   client attaches **no principal assertion, no declared actor and no signature header** on these paths, whoever is
   signed in and whatever `asserting_for` names (the pages run every answer inside the assistant's claim, RB-6; this
   call does not carry it), and it does not send its own `api.api_key`. No `stream`, no `cache_salt` (the other side
-  sets it and overwrites one that is sent), no `temperature` (the order's list of fields has none; the Core's own
-  path sends 0.2).
+  sets it and overwrites one that is sent), no `temperature` (the order's list of fields has none, and the founding
+  engineer kept it so on 2026-11-30; the Core's own path sends 0.2).
 - **The pseudonym** (`identity/pseudonyms.py`): `HMAC-SHA256(the installation's secret, the person's id)` as
   lower-case hex. The same person always has the same one, two people different ones. `pseudonym()` is a callable
   the pages give (`assistant_routes.install_assistant`: the signed-in person's); it returns None for nobody.
@@ -214,8 +214,16 @@ Authorization: Bearer <assistant.knovas_llm_api_key>
   name in its place. The secret is 32 random bytes, made once per installation the first time a pseudonym is
   needed, sealed by the `SecretBox` in the settings' table (`platform_settings`, key `assistant.pseudonym_secret`,
   tenant `''`). It is not an entry of the registry, so the settings page neither shows nor changes it; it never
-  leaves the Platform and is never replaced (a secret that no longer opens is an error, not a reason for a new
-  one). It needs the installation's `PLATFORM_SETTINGS_KEY`, as the key does.
+  leaves the Platform and is never replaced. It needs the installation's `PLATFORM_SETTINGS_KEY`, as the key does.
+- **If `PLATFORM_SETTINGS_KEY` changes, `knovas_llm` stops until the old key is back** (the founding engineer,
+  2026-11-30). The secret no longer opens (`PseudonymUnavailable("not_readable")`), so `pseudonym()` gives None,
+  nothing is sent and every answer is `failed` (`knovas_llm_no_pseudonym`; before that `knovas_llm_key_missing`,
+  because the key for the model is sealed with the same settings key). **There is no way to start a new secret**:
+  no function, command or page replaces the row, and `PseudonymSecret.ensure` never writes over one that exists,
+  readable or not. A new secret would change every pseudonym, and those already in Knovas's records could never be
+  resolved. What says so: the route's log line (`no pseudonym for the hosted language model (not_readable)`),
+  «Pseudonym auflösen» (its own words for a secret that does not open) and, for the model's key, the settings page
+  ("gesetzt, aber mit diesem Schlüssel nicht lesbar"); the settings page has no line for the secret itself.
 - **Thinking off, and removed.** `chat_template_kwargs.enable_thinking` is false, and `providers.strip_thinking`
   removes every `<think>...</think>` block from the answer (and one that was opened but not closed, to the end).
   The Core does this for `knovas`; this path goes past the Core.
@@ -247,7 +255,7 @@ angeboten" (only when the answer is a list of models in the OpenAI shape that do
 Zertifikat eingerichtet (gesicherte Knovas-API)", "Fehler des Knovas LLM (HTTP n)". The page says next to the key
 when `knovas_llm` is chosen without it, and next to the provider when the installation has no settings key.
 
-**Usage** (`identity/assistant_usage.py`, table `assistant_usage`, migration `0029_assistant_usage`): requests,
+**Usage** (`identity/assistant_usage.py`, table `llm_usage`, migration `0029_llm_usage`): requests,
 tokens in and tokens out per person, day (the installation's zone), provider and model. Numbers only, no text. It
 does not hang on the chats: deleting a chat leaves it; removing the person removes it. Counted for `knovas_llm`
 only (the table takes other providers). A person sees their own usage of the running and the last month on

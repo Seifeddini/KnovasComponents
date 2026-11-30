@@ -226,7 +226,7 @@ def test_no_table_keeps_a_pseudonym_beside_a_person(platform_db, box, people):
     tables = [r[0] for r in platform_db.execute(
         "SELECT table_name FROM information_schema.tables WHERE table_schema = %s AND table_type = 'BASE TABLE'",
         (schema,))]
-    assert "assistant_usage" in tables
+    assert "llm_usage" in tables
     for table in tables:
         rows = platform_db.execute(f'SELECT row_to_json(t)::text FROM "{table}" t').fetchall()
         for (text,) in rows:

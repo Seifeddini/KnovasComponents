@@ -141,7 +141,7 @@ components:
       - KnovasPlatform/components/docbridge_integration/src/web_interface/static/js/ask.js
       - KnovasPlatform/components/docbridge_integration/src/identity/assistant_usage.py
       - KnovasPlatform/components/docbridge_integration/src/identity/pseudonyms.py
-      - KnovasPlatform/components/docbridge_integration/src/identity/migrations/0029_assistant_usage.sql
+      - KnovasPlatform/components/docbridge_integration/src/identity/migrations/0029_llm_usage.sql
       - KnovasPlatform/components/docbridge_integration/src/web_interface/assistant_usage_routes.py
     why: >-
       The Knovas Assistent: its service package (src/assistant/: the service, the check, the switch and, since

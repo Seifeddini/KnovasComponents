@@ -1,5 +1,5 @@
 """PMVP-26: what the Knovas Assistent used of a language model, counted per person (identity/assistant_usage.py,
-migration 0029_assistant_usage).
+migration 0029_llm_usage).
 
 The migration (a new table only, numbers only, hanging on the person and on nothing else), the counts (requests and
 tokens per person, day, provider and model; right after three answers; two answers at once both count), the two
@@ -52,14 +52,14 @@ def tom(identity_repo):
 
 def _rows(conn):
     return conn.execute("SELECT user_id, day, provider, model, requests, input_count, output_count "
-                        "FROM assistant_usage ORDER BY day, provider, model").fetchall()
+                        "FROM llm_usage ORDER BY day, provider, model").fetchall()
 
 
 # --- the migration ------------------------------------------------------------------------------------
 
 
 def _migration_sql():
-    [m] = [m for m in migrate.discover() if m.version == "0029_assistant_usage"]
+    [m] = [m for m in migrate.discover() if m.version == "0029_llm_usage"]
     return m.sql
 
 
@@ -70,15 +70,15 @@ def _statements(sql):
 
 def test_the_migration_is_the_next_number_and_the_newest():
     versions = [m.version for m in migrate.discover()]
-    assert [v for v in versions if v.startswith("0029_")] == ["0029_assistant_usage"]
-    assert versions.index("0029_assistant_usage") == versions.index("0028_agents") + 1
+    assert [v for v in versions if v.startswith("0029_")] == ["0029_llm_usage"]
+    assert versions.index("0029_llm_usage") == versions.index("0028_agents") + 1
 
 
 def test_the_migration_only_creates_its_own_table_and_index():
     statements = _statements(_migration_sql())
     assert len(statements) == 2
-    assert statements[0].startswith("CREATE TABLE IF NOT EXISTS assistant_usage (")
-    assert statements[1].startswith("CREATE INDEX IF NOT EXISTS idx_assistant_usage_day ON assistant_usage ")
+    assert statements[0].startswith("CREATE TABLE IF NOT EXISTS llm_usage (")
+    assert statements[1].startswith("CREATE INDEX IF NOT EXISTS idx_llm_usage_day ON llm_usage ")
     # Both statements create; nothing in them alters, drops or writes (the one DELETE is the cascade's).
     joined = " ".join(statements).upper().replace("ON DELETE CASCADE", "")
     for forbidden in ("ALTER ", "DROP ", "UPDATE ", "DELETE ", "INSERT ", "TRUNCATE ", "TRIGGER", "CREATE OR REPLACE"):
@@ -120,19 +120,19 @@ def test_the_migration_adds_one_table_and_changes_no_existing_one():
         finally:
             conn.execute(f'DROP SCHEMA "{schema}" CASCADE')
     assert {table: after.get(table) for table in before} == before
-    assert set(after) - set(before) == {"assistant_usage"}
+    assert set(after) - set(before) == {"llm_usage"}
 
 
 @needs_db
 def test_the_table_holds_numbers_and_hangs_on_the_person_only(platform_db):
     columns = dict(platform_db.execute(
-        "SELECT column_name, data_type FROM information_schema.columns WHERE table_name = 'assistant_usage' "
+        "SELECT column_name, data_type FROM information_schema.columns WHERE table_name = 'llm_usage' "
         "AND table_schema = current_schema()").fetchall())
     assert columns == {"user_id": "uuid", "day": "date", "provider": "text", "model": "text",
                        "requests": "bigint", "input_count": "bigint", "output_count": "bigint"}
     references = platform_db.execute(
         "SELECT pg_get_constraintdef(k.oid) FROM pg_constraint k JOIN pg_class c ON c.oid = k.conrelid "
-        "JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relname = 'assistant_usage' AND k.contype = 'f' "
+        "JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relname = 'llm_usage' AND k.contype = 'f' "
         "AND n.nspname = current_schema()").fetchall()
     assert [r[0] for r in references] == ["FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE"]
 
@@ -317,6 +317,6 @@ def test_the_usage_goes_with_the_person(store, mia, tom, platform_db):
 @needs_db
 def test_the_table_holds_no_text(store, mia, platform_db):
     store.add(mia.id, input_tokens=1000, output_tokens=100, **LLM)
-    ((row,),) = platform_db.execute("SELECT row_to_json(t)::text FROM assistant_usage t").fetchall()
+    ((row,),) = platform_db.execute("SELECT row_to_json(t)::text FROM llm_usage t").fetchall()
     assert set(__import__("json").loads(row)) == {"user_id", "day", "provider", "model", "requests", "input_count",
                                                   "output_count"}

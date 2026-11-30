@@ -203,6 +203,7 @@ default.
 | 22 Nov | coordinator | A follow-up searches the chat's last question and the follow-up together (D1); the sidebar shows the newest 20 chats and «Alle Gespräche» (D4) |
 | 22 Nov | coordinator | After the demo tenant's question 4 lost every statement: the model is told to take numbers, dates and file numbers only from a passage's text, never from its title or file name; «ein/eine/einen…» counts as the number 1 only before a unit or quantity word (Tag, Monat, Jahr, Franken, Prozent, Hälfte, Seite, …), otherwise it is the article and not checked; an em dash before a number is no minus sign |
 | 22 Nov | founder | «Brain-Werkzeuge»: the LLM with access to the Brain's MCP tools, as an answer mode now; only without «Ein» |
+| 30 Nov | founding engineer | «Knovas LLM» (PMVP-26): the usage table is `llm_usage` with the columns `input_count` and `output_count`; the audit row of a resolved pseudonym does not name the person; usage stands on «Einstellungen»; no temperature is sent; a changed settings key stops the provider until the old key is back, and no new secret can be started |
 
 ## Known limits and open points
 
@@ -233,10 +234,14 @@ default.
 - **The component card** still says "planned" and names withdrawn test files (FU-18).
 - **«Knovas LLM» (PMVP-26) is built against a fake.** The routes (`/llm/v1/chat/completions`, `/llm/v1/models`) and
   the meaning of the answers 400 and 403 are the planner's assumptions; so is who sees usage (a person their own, an
-  administrator the sum). Each is kept in one place to change. The audit row of a resolved pseudonym names the
-  administrator, the pseudonym and the result, not the person found (the order's list); whether it should name her
-  is open. If the installation's settings key changes, the pseudonyms' secret no longer opens: the assistant then
-  sends nothing to «Knovas LLM» and says so on the settings page; it never makes a new secret by itself.
+  administrator the sum). Each is kept in one place to change. Decided on 30 November (the founding engineer): the
+  audit row of a resolved pseudonym names the administrator, the pseudonym and the result, **not the person found**;
+  usage stands on «Einstellungen»; no temperature is sent. **If the installation's settings key
+  (`PLATFORM_SETTINGS_KEY`) changes, «Knovas LLM» stops until the old key is back**: the pseudonyms' secret and the
+  key for the model no longer open, the assistant sends nothing and every answer reads "konnte gerade keine Antwort
+  erstellen". There is no way to start a new secret (every pseudonym would change, and those already in Knovas's
+  records could never be turned back). The settings page then marks the key for the model as not readable; for the
+  pseudonyms' secret itself only the log line and «Pseudonym auflösen» say that it does not open.
 - **Decided by the founder on 22 Nov (PMVP-23), built:** a stored chat keeps the text of its passages (owner only,
   deleted with it); chats are deleted automatically 90 days after their last message (the coordinator's reading of
   "90 days").

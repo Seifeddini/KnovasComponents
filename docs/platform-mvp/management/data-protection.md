@@ -62,21 +62,28 @@ installation, as 64 hex characters. What that means:
 - **One person, one pseudonym; two people, two.** Knovas can count and limit per person and cannot tell who it is.
 - **The secret** is 32 random bytes made once per installation, stored encrypted with the installation's settings
   key like the provider keys, in the Platform's own database. It is no entry of the settings page: nobody sees or
-  changes it there, it never leaves the Platform, it is never written to a log, and it is not replaced. If the
-  settings key changes so that the secret no longer opens, the assistant sends nothing to «Knovas LLM» and says so;
-  it does not make a new secret, which would silently change every pseudonym.
+  changes it there, it never leaves the Platform, it is never written to a log, and it is not replaced.
+- **If the installation's settings key (`PLATFORM_SETTINGS_KEY`) changes, «Knovas LLM» stops until the old key is
+  back** (the founding engineer, 30 November). The secret then no longer opens (nor does the key for the model,
+  sealed with the same key): no pseudonym can be made, so nothing is sent and every answer fails with the plain
+  message. **There is no way to start a new secret**, by hand or by itself: a new one would change every person's
+  pseudonym, and the pseudonyms already in Knovas's records could never be turned back into people. The settings
+  key therefore has to be kept as carefully as the database. What says so: the settings page marks the key for the
+  model as not readable; for the pseudonyms' secret itself the Platform's log line and «Pseudonym auflösen» say that
+  it does not open (the settings page has no line of its own for it).
 - **The way back is for administrators only**, on «Einstellungen» («Pseudonym auflösen»). The Platform keeps no
   list of pseudonyms beside people: it computes each person's pseudonym again and compares. **Every call is in the
   audit log**: who asked, when, which pseudonym, with which result; also "not found", a refusal (not an
   administrator), an aborted call (an expired form, a text that is no pseudonym) and an error. When the audit row
-  cannot be written, nothing is resolved or shown. The row does not name the person found (open, see the
-  assistant's page). A person who was removed can no longer be found by her pseudonym.
+  cannot be written, nothing is resolved or shown. **The row does not name the person found** (the founding
+  engineer, 30 November), so the audit log does not become a list of pseudonyms beside people. A person who was
+  removed can no longer be found by her pseudonym.
 - **The key for the model** is the firm's own, stored encrypted like the Claude API key, entered on the settings
   page only (no environment variable, no file), never shown, logged or put into an error.
 - **Without a signed-in person, a key, a pseudonym or the firm's certificate no request is made.**
 
 **Usage counts** (PMVP-26). For every answer of «Knovas LLM» the Platform adds one request and the tokens in and out
-to a table of its own (`assistant_usage`): per person, day, provider and model. **Numbers only**: no question, no
+to a table of its own (`llm_usage`): per person, day, provider and model. **Numbers only**: no question, no
 answer, no passage, no chat and no pseudonym. The count does not hang on the chats (deleting a chat, by hand or
 after 90 days, leaves it) and is removed with the person. A person sees her own two months; an administrator sees
 the installation's sum, **not the usage of single people** (the planner's assumption; no page or function lists it
@@ -248,6 +255,7 @@ reaches the Core is in the audit log by id (who, from, to, or the Core's reason 
 | 22 Nov | founder | One administrator alone switches enforcement, with a confirmation and an audit row; the gate for «Ein» is the Core's (CR-R7, CR-R8); the Platform keeps no record of rights runs (PMVP-42) |
 | 22 Nov | founder | A chat keeps its passages (owner only, deleted with it); chats are deleted automatically after 90 days, read by the coordinator as 90 days after the last message (PMVP-23) |
 | 22 Nov | founder | «Brain-Werkzeuge»: Claude may answer through the Knovas MCP gateway with the company's key, now; only without «Ein» (PMVP-20 brain-mcp) |
+| 30 Nov | founding engineer | «Knovas LLM» (PMVP-26): the audit row of a resolved pseudonym does not name the person found; a changed settings key stops the provider until the old key is back, and there is no way to start a new pseudonym secret; usage stands on «Einstellungen», in a table of numbers (`llm_usage`) |
 
 ## Known limits and open points
 

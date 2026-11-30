@@ -448,7 +448,7 @@ def test_a_failed_answer_counts_nothing_and_shows_the_plain_message(app, people,
         answer = _ask(mia)
         assert answer.status_code == 200
         assert message in html_lib.unescape(answer.get_data(as_text=True))
-    assert platform_db.execute("SELECT count(*) FROM assistant_usage").fetchone()[0] == 0
+    assert platform_db.execute("SELECT count(*) FROM llm_usage").fetchone()[0] == 0
     assert "FEHLERTEXT" not in answer.get_data(as_text=True)
 
 
