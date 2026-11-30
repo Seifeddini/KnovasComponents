@@ -1,0 +1,51 @@
+/* The Platform's values on top of the brand's file (PMVP-13).
+
+   knovas-tokens.css is the brand's own file and stays unchanged; this file comes directly after it. Its values
+   are the Builder's light theme (builder/tokens.css): the founding engineer chose the Builder's menu and parts as
+   the Platform's starting point, set in Inter Tight. tests/test_pmvp13_brand_acceptance.py reads both files and
+   fails when a colour here differs from the Builder's, so a later change of colour is made in both. Controls are
+   4px, surfaces 8px, tags a pill. */
+:root {
+  --k-color-page: #F5F7FB;
+  --k-color-surface: #FFFFFF;
+  --k-color-surface-raised: #FFFFFF;
+  --k-color-surface-sunken: #EDF0F7;
+  --k-color-surface-hover: #F0F3FA;
+  --k-color-border: #D6DCE8;
+  --k-color-border-strong: #A6B0C4;
+
+  --k-color-text: #1F2A3A;
+  --k-color-text-strong: #1F2A3A;
+  --k-color-text-muted: #536175;
+  --k-color-text-disabled: #8C97A8;
+
+  --k-color-accent: #1A45C7;
+  --k-color-accent-hover: #193284;
+  --k-color-accent-soft: #E4EAFA;
+  --k-color-accent-soft-text: #193284;
+  --k-color-focus: #3B79F2;
+  --k-color-scrim: rgba(31, 42, 58, 0.32);
+
+  --k-success: #1A6B4A;
+  --k-success-bg: #E1F2E9;
+  --k-warning: #8A5A00;
+  --k-warning-bg: #FBEFD5;
+  --k-danger: #B42318;
+  --k-danger-bg: #FBE5E3;
+
+  --k-radius-xs: 4px;
+  --k-radius-sm: 4px;
+  --k-radius-md: 4px;
+  --k-radius-lg: 8px;
+  --k-radius-xl: 8px;
+  --k-radius-2xl: 8px;
+
+  --k-shadow-raised: 0 1px 2px rgba(31, 42, 58, 0.06), 0 4px 16px rgba(31, 42, 58, 0.10);
+  --k-shadow-overlay: 0 8px 32px rgba(31, 42, 58, 0.18);
+
+  --k-control-height: 32px;
+  --k-control-height-lg: 40px;
+
+  --k-font-sans: 'Inter Tight', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --k-tracking-tight: 0;
+}

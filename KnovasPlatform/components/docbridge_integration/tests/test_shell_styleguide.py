@@ -84,7 +84,7 @@ def test_the_page_is_in_german_with_its_sections(admin_client):
 def test_every_token_on_the_page_is_in_the_tokens_file_with_its_value(admin_client):
     page = _page(admin_client)
     tokens = {**shell_routes.root_declarations((CSS / "knovas-tokens.css").read_text(encoding="utf-8")),
-              **shell_routes.root_declarations((CSS / "knovas-website-tokens.css").read_text(encoding="utf-8"))}
+              **shell_routes.root_declarations((CSS / "knovas-platform-tokens.css").read_text(encoding="utf-8"))}
     named = set(re.findall(r"--k-[a-z0-9-]+", page))
     assert named, "the page names no token"
     assert named <= set(tokens), f"not in the tokens file: {sorted(named - set(tokens))}"

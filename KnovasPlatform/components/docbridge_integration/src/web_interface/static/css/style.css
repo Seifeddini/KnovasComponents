@@ -6,7 +6,7 @@
    unchanged (KnowledgeBase brand/knovas-brand/css/knovas-tokens.css); change
    a value there, never here. An @import has to stay the first rule. */
 @import url('knovas-tokens.css');
-@import url('knovas-website-tokens.css'); /* the website's values (PMVP-13): directly after the brand's */
+@import url('knovas-platform-tokens.css'); /* the Platform's values, the Builder's (PMVP-13): directly after the brand's */
 @import url('parts.css'); /* the shared page parts (PMVP-12): after the tokens they take */
 /* The navigation's rules (PMVP-11), in a file of their own; they use the tokens above. */
 @import url('shell.css');
@@ -131,12 +131,12 @@
     --callout: var(--k-color-accent);              /* the bar at the left of a notice; the reference's cited passage (.peek) has it in Knovas Blue */
     --highlight: var(--k-color-accent-soft);       /* found passages, the current entry, chips: the reference's tinted fill (.ref, .tag.acc) */
     --text-primary: var(--k-color-text);
-    --text-primary-rgb: 40, 54, 71;                /* the triple of --text-primary (#283647), for rgba() */
-    --text-secondary: var(--k-gray-600);           /* labels, meta lines, navigation entries; 6.2:1 on the page, 7.4:1 on a card */
+    --text-primary-rgb: 31, 42, 58;                /* the triple of --text-primary (#1F2A3A), for rgba() */
+    --text-secondary: var(--k-color-text-muted);   /* labels, meta lines: the Builder's muted text; 5.5:1 or better on the three backgrounds */
     --text-muted: var(--k-color-text-muted);
     --border-color: var(--k-color-border);
-    --radius: var(--k-radius-md);                  /* 8px: buttons, inputs, navigation entries */
-    --radius-lg: var(--k-radius-xl);               /* 16px: cards, panels */
+    --radius: var(--k-radius-md);                  /* 4px: buttons, inputs, navigation entries (the Builder's controls) */
+    --radius-lg: var(--k-radius-lg);               /* 8px: cards, panels (the Builder's surfaces) */
     /* --gutter is the side edge every section's content lines up on, and
        --pad-section a card's padding (without them search, Cortex and the
        settings had drifted apart). The gutter stays at 20px, written on the
@@ -176,7 +176,8 @@ body {
     font-family: var(--font-body);
     background-color: var(--bg-color);
     color: var(--text-primary);
-    line-height: 1.55;
+    font-size: var(--k-text-sm);
+    line-height: 1.43;
     -webkit-font-smoothing: antialiased;
 }
 
@@ -188,7 +189,7 @@ a {
 h1,
 h2 {
     font-family: var(--font-heading);
-    font-weight: 400;
+    font-weight: var(--k-weight-semibold);
 }
 
 .container {
@@ -261,8 +262,7 @@ main {
     background: var(--card-bg);
     padding: var(--pad-section);
     border-radius: var(--radius-lg);
-    border: 1px solid transparent;
-    box-shadow: var(--k-shadow-xs);
+    border: 1px solid var(--border-color);
     margin-bottom: 20px;
 }
 
@@ -274,36 +274,45 @@ main {
 
 #searchInput {
     flex: 1;
-    padding: 13px 16px;
-    border: 1px solid var(--k-gray-500);
+    min-height: var(--k-control-height-lg);
+    padding: 0 12px;
+    border: 1px solid var(--k-color-border-strong);
     border-radius: var(--radius);
-    font-size: 1rem;
+    font-size: var(--k-text-sm);
     background: var(--card-bg);
-    transition: border-color 0.2s, box-shadow 0.2s;
+    color: var(--text-primary);
+    transition: border-color 0.2s;
 }
 
-#searchInput:focus {
-    outline: none;
+#searchInput:hover { border-color: var(--text-muted); }
+
+#searchInput:focus-visible {
+    outline: 2px solid var(--k-color-focus);
+    outline-offset: 0;
     border-color: var(--accent);
-    box-shadow: 0 0 0 3px var(--k-color-accent-soft);
 }
 
+/* Buttons as the Builder's (.b-button): 32px high, 4px corners, medium weight; filled for the one main action,
+   white with a line for the others. */
 .btn {
-    padding: 13px 22px;
-    border: none;
-    /* Vollrund: 999px statt 50%, damit der Radius bei jeder Breite gleich
-       bleibt -- 50% wuerde bei breiten Buttons zu Ellipsen fuehren. */
-    border-radius: 999px;
-    font-size: 0.95rem;
-    font-weight: 500;
+    min-height: var(--k-control-height);
+    padding: 0 16px;
+    border: 1px solid transparent;
+    border-radius: var(--radius);
+    font-size: var(--k-text-sm);
+    font-weight: var(--k-weight-medium);
+    line-height: 20px;
     cursor: pointer;
-    transition: background 0.2s, transform 0.15s;
+    transition: background 0.2s, border-color 0.2s;
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    justify-content: center;
+    gap: 8px;
     white-space: nowrap;
     text-decoration: none;
 }
+
+.btn:focus-visible { outline: 2px solid var(--k-color-focus); outline-offset: 2px; }
 
 .btn-primary {
     background-color: var(--primary-color);
@@ -315,21 +324,29 @@ main {
 }
 
 .btn-primary:disabled {
-    opacity: 0.65;
+    background-color: var(--surface-sunken);
+    border-color: var(--border-color);
+    color: var(--k-color-text-disabled);
     cursor: not-allowed;
 }
 
-.btn-secondary {
-    background-color: var(--border-color);
+.btn-secondary,
+.btn-outline {
+    background: var(--card-bg);
+    border: 1px solid var(--k-color-border-strong);
     color: var(--text-primary);
+}
+
+.btn-secondary:hover:not(:disabled),
+.btn-outline:hover:not(:disabled) {
+    background: var(--k-color-surface-hover);
+    border-color: var(--text-muted);
 }
 
 .btn-success {
     background-color: var(--primary-color);
     color: var(--k-color-accent-contrast);
     border: 1px solid var(--primary-color);
-    padding: 9px 16px;
-    font-size: 0.875rem;
 }
 
 .btn-success:hover:not(:disabled) {
@@ -337,13 +354,6 @@ main {
     border-color: var(--primary-hover);
 }
 
-.btn-outline {
-    background: transparent;
-    border: 1px solid var(--border-color);
-    color: var(--text-primary);
-    padding: 9px 16px;
-    font-size: 0.875rem;
-}
 
 /* Results */
 .results-section {
@@ -429,9 +439,8 @@ main {
     gap: 16px;
     align-items: flex-start;
     background: var(--card-bg);
-    border: 1px solid transparent;
+    border: 1px solid var(--border-color);
     border-radius: var(--radius-lg);
-    box-shadow: var(--k-shadow-xs);
     padding: 14px 16px;
     transition: border-color 0.2s;
     cursor: pointer;
@@ -680,8 +689,7 @@ mark.context-snippet-match,
     max-width: 400px;
     background: var(--card-bg);
     border-radius: var(--radius-lg);
-    border: 1px solid transparent;
-    box-shadow: var(--k-shadow-xs);
+    border: 1px solid var(--border-color);
     padding: 32px;
 }
 
@@ -728,19 +736,20 @@ mark.context-snippet-match,
 
 .login-form input[type="text"],
 .login-form input[type="password"] {
-    padding: 12px 14px;
-    border: 1px solid var(--k-gray-500);
+    min-height: var(--k-control-height-lg);
+    padding: 0 12px;
+    border: 1px solid var(--k-color-border-strong);
     border-radius: var(--radius);
     background: var(--card-bg);
-    font-size: 1rem;
+    font-size: var(--k-text-sm);
     margin-bottom: 8px;
 }
 
 .login-form input[type="text"]:focus,
-.login-form input[type="password"]:focus {
-    outline: none;
+.login-form input[type="password"]:focus-visible {
+    outline: 2px solid var(--k-color-focus);
+    outline-offset: 0;
     border-color: var(--accent);
-    box-shadow: 0 0 0 3px var(--k-color-accent-soft);
 }
 
 .login-submit {
@@ -1292,9 +1301,8 @@ mark.context-snippet-match,
 .settings-layout { display: flex; flex-direction: column; gap: 16px; max-width: 640px; }
 .settings-card {
     background: var(--card-bg);
-    border: 1px solid transparent;
+    border: 1px solid var(--border-color);
     border-radius: var(--radius-lg);
-    box-shadow: var(--k-shadow-xs);
     padding: var(--pad-section);
 }
 .settings-card h2 { font-size: 1rem; margin-bottom: 12px; }
@@ -1784,11 +1792,11 @@ mark.context-snippet-match,
 .platform-setting-label { font-weight: 600; }
 .platform-setting-field { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0; }
 .platform-setting-field input[type=text], .platform-setting-field input[type=password] {
-    min-width: 28rem; max-width: 100%; padding: 8px 12px;
-    border: 1px solid var(--k-gray-500); border-radius: var(--radius); background: var(--card-bg); color: var(--text-primary);
+    min-width: 28rem; max-width: 100%; min-height: var(--k-control-height); padding: 0 8px;
+    border: 1px solid var(--k-color-border-strong); border-radius: var(--radius); background: var(--card-bg); color: var(--text-primary);
 }
-.platform-setting-field input[type=text]:focus, .platform-setting-field input[type=password]:focus {
-    outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--k-color-accent-soft);
+.platform-setting-field input[type=text]:focus-visible, .platform-setting-field input[type=password]:focus-visible {
+    outline: 2px solid var(--k-color-focus); outline-offset: 0; border-color: var(--accent);
 }
 .platform-setting-origin, .platform-settings-note { font-size: 12px; color: var(--text-secondary); margin: 2px 0; }
 .platform-settings-roles { display: grid; gap: 6px; }

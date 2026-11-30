@@ -254,7 +254,7 @@ def test_a_shown_colour_has_the_value_the_tokens_file_writes():
     """Read the files a second way: the first plain hex a name is given, which is the light theme's; the
     website's file (PMVP-13) comes after the brand's and wins."""
     written: dict[str, str] = {}
-    for sheet in ("knovas-tokens.css", "knovas-website-tokens.css"):
+    for sheet in ("knovas-tokens.css", "knovas-platform-tokens.css"):
         css = re.sub(r"/\*.*?\*/", "", _text(CSS / sheet), flags=re.S)
         first: dict[str, str] = {}
         for name, value in re.findall(r"(--k-[a-z0-9-]+)\s*:\s*(#[0-9A-Fa-f]{6})\s*;", css):

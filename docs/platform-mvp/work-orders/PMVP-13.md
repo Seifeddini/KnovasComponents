@@ -285,3 +285,26 @@ At 390 pixels the chat page runs past the right edge, before and after alike; he
 - **Builder (c):** unchanged; it follows the system's dark mode (the screenshot shows it dark) and its own tokens.
 - **Experimente, views, Cortex (d, e):** not opened.
 
+
+### Round 2 (2026-11-30): the Builder's menu and parts
+
+The founding engineer, 2026-11-30, on how far point 7 goes: «Menü + Builder-Bausteine». The coordinator session
+rewrote the test (`6d5ea0c9`, frozen on his word) and rebuilt stage a:
+
+| Part | What changed |
+|---|---|
+| Values | `knovas-website-tokens.css` became `knovas-platform-tokens.css`: the Builder's light theme (page `#F5F7FB`, white surfaces, borders `#D6DCE8` / `#A6B0C4`, text `#1F2A3A` / `#536175`, accent `#1A45C7`, soft `#E4EAFA`, focus `#3B79F2`, states good / warning / critical with soft fills), the brand's radius steps set to 4px for controls and 8px for surfaces, the Builder's control heights and two shadows. The test reads `builder/tokens.css`, so a later change of colour is made in both files or fails |
+| Type | the Builder is set in Inter Tight too (`builder/tokens.css`); body text 14px as in the Builder |
+| Icons | one icon set for Platform and Builder: `templates/_icons.html` (the Builder's icons and eleven new ones); `builder/_icons.html` draws from it |
+| Menu | `_sidebar.html`: an icon before every entry, the way back and the links to Verwaltung and Builder; `shell.css` as the Builder's rail: a white column, entries 14px medium on 4px corners, the current one on the accent's soft fill, group names small and muted, the foot under a line, the avatar on the soft fill |
+| Parts | buttons as `.b-button` (32px, 4px, medium; secondary and outline white with a line); fields as `.b-input` (line `#A6B0C4`, 2px focus outline); cards white with a 1px line and 8px corners, no shadow; headings and titles semibold; section titles and fold titles small, medium, muted, not in capitals; the «Fragen / Suchen» switch as `.b-segmented` |
+| Back from round 1 | the website's grey, pills, borderless 16px cards, mono capitals and the navy chip are gone; Inter Tight, letter-spacing 0 and `style.css` without colours of its own stay |
+
+Builder's own tests changed with it (not frozen): `test_shell_nav_styles.py` (the rail's look; tokens from both
+files), `test_shell_tokens.py`, `test_shell_styleguide.py`, `test_shell_parts_css.py` (the file name).
+
+Checks without the database (Colima was off): the frozen test, `test_shell_*` (non-page), `test_builder_*`:
+1250 passed, 74 skipped, 5 errors (the five tests that need the database), 1 failed
+(`test_builder_sources.py::TestTheRoutes::test_the_credential_is_written_only`, failing on `feat/platform-mvp`
+too: brain-runner is not installed locally). The page tests, the styleguide, screenshots and the card checks wait
+for the database.

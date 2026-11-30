@@ -1,10 +1,10 @@
 /* The Platform's navigation (templates/_sidebar.html): one element that shows the area the page is in (PMVP-11).
 
-   style.css loads this file with an @import, after the brand tokens; every page that has the navigation loads
-   style.css. Every colour, radius, shadow and duration here is a brand token (knovas-tokens.css); the look
-   follows the reference screens (docs/platform-mvp/reference-screens/app.css, "sidebar"): a quiet sunken
-   column, the group heading in small capitals, the current entry on a white tile, the way back at the top, the
-   links to the other areas at the foot above the person.
+   style.css loads this file with an @import, after the tokens; every page that has the navigation loads
+   style.css. Every colour, radius, shadow and duration here is a token (knovas-tokens.css with
+   knovas-platform-tokens.css). The look is the Builder's rail (builder.css, .b-rail; PMVP-13): a white column
+   with a line at its right, an icon before every entry, the current entry on the accent's soft fill, the name of
+   a group in small muted type, the links to the other areas at the foot above the person.
 
    Why every selector starts at .app-shell .app-sidebar: admin.css restyles the navigation on the console's
    pages (.admin-page .app-sidebar and below) and is loaded later. It is not this item's file, so these
@@ -21,8 +21,8 @@
     display: flex;
     flex-direction: column;
     gap: 0;
-    padding: 22px 14px 14px;
-    background: var(--k-color-page);
+    padding: 24px 16px 16px;
+    background: var(--k-color-surface);
     border-right: 1px solid var(--k-color-border);
 }
 
@@ -30,7 +30,7 @@
     align-self: flex-start;
     display: inline-flex;
     align-items: center;
-    margin: 0 8px 22px;
+    margin: 0 8px 24px;
     padding: 0;
     line-height: 0;
     border-radius: var(--k-radius-xs);
@@ -39,99 +39,105 @@
 
 .app-shell .app-sidebar .app-nav { display: flex; flex-direction: column; gap: 2px; }
 
-/* The name of the area, above its entries. The reference draws it in --k-gray-400; that is 2.4 to 1 on the
-   sunken surface, so it takes the muted text colour (4.5 to 1). */
+/* The name of a group, above its entries: the Builder's "Stufen". */
 .app-shell .app-sidebar .app-nav-group {
-    margin: 12px 9px 4px;
-    font-family: var(--k-font-mono);
-    font-size: 0.72rem;
+    margin: 16px 8px 4px;
+    font-family: inherit;
+    font-size: var(--k-text-xs);
     font-weight: var(--k-weight-normal);
-    letter-spacing: var(--k-tracking-label);
-    text-transform: uppercase;
+    line-height: 16px;
+    letter-spacing: normal;
+    text-transform: none;
     color: var(--k-color-text-muted);
 }
 
-/* An entry, the way back and the links to the other areas are one kind of line. */
+/* An entry, the way back and the links to the other areas are one kind of line: an icon, then the name. */
 .app-shell .app-sidebar .app-nav-item {
     display: flex;
     align-items: center;
     gap: 8px;
     min-height: 0;
-    padding: 6px 9px;
-    border-radius: var(--k-radius-md);
-    color: var(--k-gray-600);
-    font-size: 0.84rem;
-    font-weight: var(--k-weight-normal);
-    line-height: 1.5;
+    padding: 6px 8px;
+    border-radius: var(--k-radius-sm);
+    color: var(--k-color-text);
+    font-size: var(--k-text-sm);
+    font-weight: var(--k-weight-medium);
+    line-height: 20px;
     text-decoration: none;
     white-space: nowrap;
     transition: background-color var(--k-transition-fast), color var(--k-transition-fast);
 }
+.app-shell .app-sidebar .app-nav-item > svg { flex: none; }
 .app-shell .app-sidebar .app-nav-item:hover {
-    background: var(--k-gray-100);
+    background: var(--k-color-surface-hover);
     color: var(--k-color-text);
 }
 .app-shell .app-sidebar .app-nav-item.active,
 .app-shell .app-sidebar .app-nav-item.active:hover {
-    background: var(--k-color-surface);
-    color: var(--k-color-text-strong);
-    font-weight: var(--k-weight-medium);
-    box-shadow: var(--k-shadow-xs);
+    background: var(--k-color-accent-soft);
+    color: var(--k-color-accent-soft-text);
+    font-weight: var(--k-weight-semibold);
+    box-shadow: none;
 }
 .app-shell .app-sidebar .app-brand:focus-visible,
 .app-shell .app-sidebar .app-nav-item:focus-visible,
 .app-shell .app-sidebar .app-user:focus-visible {
-    outline: 2px solid var(--k-color-accent);
-    outline-offset: 1px;
+    outline: 2px solid var(--k-color-focus);
+    outline-offset: 2px;
 }
 
-/* The foot: the links to the other areas (only for a person who may open a page there), then the person. */
+/* The foot: the links to the other areas (only for a person who may open a page there), then the person; a line
+   above it, as the Builder's rail has above its links. */
 .app-shell .app-sidebar .app-sidebar-foot {
     margin-top: auto;
-    padding-top: 12px;
+    padding-top: 16px;
+    border-top: 1px solid var(--k-color-border);
     display: flex;
     flex-direction: column;
-    gap: 0;
+    gap: 8px;
 }
 .app-shell .app-sidebar .app-areas { display: flex; flex-direction: column; gap: 2px; }
+.app-shell .app-sidebar .app-areas .app-nav-item { color: var(--k-color-text-muted); }
+.app-shell .app-sidebar .app-areas .app-nav-item:hover { color: var(--k-color-text); }
 
 .app-shell .app-sidebar .app-user {
     display: flex;
     align-items: center;
-    gap: 9px;
-    margin-top: 8px;
-    padding: 11px 8px 0;
-    border-top: 1px solid var(--k-color-border);
+    gap: 8px;
+    margin-top: 0;
+    padding: 4px 8px 0;
+    border-top: 0;
     border-radius: 0;
-    color: var(--k-gray-700);
+    color: var(--k-color-text-muted);
     text-decoration: none;
     transition: color var(--k-transition-fast);
 }
-.app-shell .app-sidebar .app-user:hover { background: none; color: var(--k-color-text-strong); }
+.app-shell .app-sidebar .app-user:hover { background: none; color: var(--k-color-text); }
 .app-shell .app-sidebar .app-avatar {
     flex: none;
-    width: 26px;
-    height: 26px;
+    width: var(--k-control-height);
+    height: var(--k-control-height);
     display: grid;
     place-items: center;
     border-radius: var(--k-radius-full);
-    background: var(--k-navy);
-    color: var(--k-color-text-inverse);
+    background: var(--k-color-accent-soft);
+    color: var(--k-color-accent-soft-text);
     font-family: inherit;
-    font-size: 0.68rem;
+    font-size: var(--k-text-xs);
     font-weight: var(--k-weight-semibold);
 }
 .app-shell .app-sidebar .app-user-text { display: flex; flex-direction: column; min-width: 0; }
 .app-shell .app-sidebar .app-user-name {
-    font-size: 0.82rem;
+    font-size: var(--k-text-sm);
     font-weight: var(--k-weight-medium);
     line-height: 1.3;
+    color: var(--k-color-text);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 .app-shell .app-sidebar .app-user-role {
-    font-size: 0.7rem;
+    font-size: var(--k-text-xs);
     line-height: 1.3;
     color: var(--k-color-text-muted);
 }
@@ -166,6 +172,7 @@
         gap: 4px;
         margin: 0 0 0 auto;
         padding: 0;
+        border-top: 0;
         min-width: 0;
     }
     .app-shell .app-sidebar .app-areas { flex-direction: row; gap: 2px; min-width: 0; }
@@ -189,7 +196,7 @@
 
 /* The person's chats under the menu (PMVP-23, _sidebar.html's block <nav data-chats>): "+ Neue Frage" as the one
    filled button, then the chats by their last change ("Heute", "Diese Woche", "Frueher") as entries of the menu,
-   the open one on the current entry's white tile, "Alle Gespraeche" when there are more. The block is hooked on
+   the open one marked as the current entry, "Alle Gespraeche" when there are more. The block is hooked on
    its data attributes, so the menu's own rules stay as they are. A title is one line, cut with an ellipsis. */
 .app-shell .app-sidebar [data-chats] {
     display: flex;
@@ -200,8 +207,9 @@
 }
 .app-shell .app-sidebar [data-chats] [data-chats-new] {
     justify-content: center;
+    min-height: var(--k-control-height);
     margin-bottom: 8px;
-    border-radius: var(--k-radius-full);
+    border-radius: var(--k-radius-sm);
     background: var(--k-color-accent);
     color: var(--k-color-text-inverse);
     font-weight: var(--k-weight-medium);

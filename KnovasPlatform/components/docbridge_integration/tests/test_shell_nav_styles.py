@@ -86,8 +86,8 @@ def _navigation(name: str) -> list[tuple[str, str, dict[str, str]]]:
 
 def test_style_css_loads_the_tokens_first_and_then_the_navigation():
     imports = re.findall(r"@import\s+url\(\s*['\"]?([^'\")]+)['\"]?\s*\)\s*;", _css("style.css"))
-    # parts.css: PMVP-12, merged beside this item; knovas-website-tokens.css: PMVP-13
-    assert imports == ["knovas-tokens.css", "knovas-website-tokens.css", "parts.css", "shell.css"]
+    # parts.css: PMVP-12, merged beside this item; knovas-platform-tokens.css: PMVP-13
+    assert imports == ["knovas-tokens.css", "knovas-platform-tokens.css", "parts.css", "shell.css"]
     # an @import counts only before every other rule
     before = _css("style.css")[:_css("style.css").index("shell.css")]
     assert "{" not in before
@@ -127,7 +127,8 @@ def test_shell_css_names_no_colour_of_its_own():
 
 
 def test_every_token_shell_css_uses_is_in_the_brands_file():
-    tokens = set(re.findall(r"(--k-[a-z0-9-]+)\s*:", _css("knovas-tokens.css")))
+    # the brand's file and the Platform's values on top of it (PMVP-13)
+    tokens = set(re.findall(r"(--k-[a-z0-9-]+)\s*:", _css("knovas-tokens.css") + _css("knovas-platform-tokens.css")))
     used = set(re.findall(r"var\(\s*(--[A-Za-z0-9_-]+)\s*\)", _css("shell.css")))
     assert used and used <= tokens, sorted(used - tokens)
     assert "var(--" not in re.sub(r"var\(\s*--[A-Za-z0-9_-]+\s*\)", "", _css("shell.css"))   # no fallback values
@@ -161,41 +162,40 @@ def _declared(part: str, media: str = "") -> dict[str, str]:
     return found
 
 
-def test_the_navigation_is_a_quiet_column_in_the_pages_colour():
+def test_the_navigation_is_a_white_column_with_a_line_as_the_builders_rail():
     column = _declared(".app-sidebar")
-    assert column["background"] == "var(--k-color-page)"      # PMVP-13: the page's colour and a line, as the website's side menu
+    assert column["background"] == "var(--k-color-surface)"   # PMVP-13: the Builder's rail
     assert column["border-right"] == "1px solid var(--k-color-border)"
     assert column["flex"] == "0 0 212px" and column["flex-direction"] == "column"
     assert column["position"] == "sticky" and column["height"] == "100vh"
 
 
-def test_the_areas_name_is_set_in_small_capitals():
+def test_the_areas_name_is_set_small_and_muted_as_the_builders_stufen():
     group = _declared(".app-nav-group")
-    assert group["text-transform"] == "uppercase"
-    assert group["letter-spacing"] == "var(--k-tracking-label)"
-    assert float(group["font-size"].removesuffix("rem")) < 0.75
-    assert group["color"] == "var(--k-color-text-muted)"        # 4.5 to 1 on the sunken surface; gray-400 is not
+    assert group["text-transform"] == "none"
+    assert group["font-size"] == "var(--k-text-xs)"
+    assert group["color"] == "var(--k-color-text-muted)"
 
 
-def test_the_current_entry_stands_on_a_white_tile():
+def test_the_current_entry_stands_on_the_accents_soft_fill():
     entry, current = _declared(".app-nav-item"), _declared(".app-nav-item.active")
-    assert entry["color"] == "var(--k-gray-600)" and "background" not in entry
-    assert current["background"] == "var(--k-color-surface)"
-    assert current["box-shadow"] == "var(--k-shadow-xs)"
-    assert current["color"] == "var(--k-color-text-strong)"
-    assert current["font-weight"] == "var(--k-weight-medium)"
+    assert entry["color"] == "var(--k-color-text)" and "background" not in entry
+    assert current["background"] == "var(--k-color-accent-soft)"
+    assert current["box-shadow"] == "none"
+    assert current["color"] == "var(--k-color-accent-soft-text)"
+    assert current["font-weight"] == "var(--k-weight-semibold)"
     # hovering over the current entry keeps the tile
     assert _declared(".app-nav-item.active:hover") == current
 
 
 def test_a_link_shows_where_the_keyboard_is():
     for part in (".app-brand:focus-visible", ".app-nav-item:focus-visible", ".app-user:focus-visible"):
-        assert _declared(part)["outline"] == "2px solid var(--k-color-accent)"
+        assert _declared(part)["outline"] == "2px solid var(--k-color-focus)"
 
 
-def test_the_foot_is_pushed_to_the_end_and_the_person_stands_under_a_line():
+def test_the_foot_is_pushed_to_the_end_under_a_line():
     assert _declared(".app-sidebar-foot")["margin-top"] == "auto"
-    assert _declared(".app-user")["border-top"] == "1px solid var(--k-color-border)"
+    assert _declared(".app-sidebar-foot")["border-top"] == "1px solid var(--k-color-border)"
 
 
 def test_in_a_narrow_window_the_entries_stand_in_a_row_that_scrolls_in_itself():

@@ -6,8 +6,8 @@ plain parts that exist today. Administrators only, by the console's rule (admin.
 caller is sent to sign-in, anyone without the role admin gets 403.
 
 Every name and value on the page is read, per request, from the stylesheets themselves:
-static/css/knovas-tokens.css (the brand's own file), static/css/knovas-website-tokens.css (the website's values
-on top of it, PMVP-13) and the :root block of static/css/style.css. So the page
+static/css/knovas-tokens.css (the brand's own file), static/css/knovas-platform-tokens.css (the Platform's values,
+the Builder's, on top of it, PMVP-13) and the :root block of static/css/style.css. So the page
 cannot drift from them, and a token the page asks for that the file no longer has is an error, not a blank.
 
 The route logs nothing of its own.
@@ -22,7 +22,7 @@ from flask import Blueprint, abort, redirect, render_template, request, url_for
 
 CSS_DIR = Path(__file__).resolve().parent / "static" / "css"
 TOKENS_FILE = CSS_DIR / "knovas-tokens.css"
-WEBSITE_TOKENS_FILE = CSS_DIR / "knovas-website-tokens.css"
+PLATFORM_TOKENS_FILE = CSS_DIR / "knovas-platform-tokens.css"
 STYLE_FILE = CSS_DIR / "style.css"
 
 # What the page shows, by name only; the values come from the files.
@@ -136,7 +136,7 @@ def styleguide_sections(tokens_css: str | None = None, style_css: str | None = N
     """What the styleguide template draws: every shown name with its written and its resolved value."""
     if tokens_css is None:
         tokens = {**root_declarations(TOKENS_FILE.read_text(encoding="utf-8")),
-                  **root_declarations(WEBSITE_TOKENS_FILE.read_text(encoding="utf-8"))}
+                  **root_declarations(PLATFORM_TOKENS_FILE.read_text(encoding="utf-8"))}
     else:
         tokens = root_declarations(tokens_css)
     platform = root_declarations(STYLE_FILE.read_text(encoding="utf-8") if style_css is None else style_css)
