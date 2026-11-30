@@ -71,3 +71,11 @@ def test_without_word_search_the_whole_query_must_match(monkeypatch):
     client = testing.load_mock_app().test_client()
     assert _pointers(client, "Bis wann kann die Muster AG den Mietvertrag k\u00fcndigen?") == []
     assert LEASE in _pointers(client, "Seefeldstrasse 48")
+
+
+def test_a_hit_carries_its_text_as_the_server_serves_it(kanzlei):
+    body = kanzlei.post("/secured/query", json={"Input": "Mietzins Seefeldstrasse"}).get_json()
+    lease = next(r for r in body["results"] if r["pointer"] == LEASE)
+    (chunk,) = lease["top_chunks"]
+    assert "CHF 8'400 netto pro Monat" in chunk["original_text"]
+    assert lease["snippet"] == chunk["snippet"] == chunk["original_text"][:240]

@@ -1641,6 +1641,15 @@ def create_app(doc_fields: Optional[str] = None, calibrated: bool = True,
                         "top_chunks": [],
                     }
                 )
+                if by_words and doc.get("snippet"):
+                    # As the server serves a hit (QUERY_RETURN_CHUNK_SNIPPETS): the chunk's original_text, a
+                    # window of it as the chunk's and the hit's snippet. Only with the word search, so the
+                    # default answer stays as it was.
+                    text = doc["snippet"]
+                    results[-1]["snippet"] = text[:240]
+                    results[-1]["top_chunks"] = [{
+                        "chunk_uuid": stable_id("chunk", doc["doc_id"]), "original_text": text,
+                        "snippet": text[:240], "page_number": 1, "sentence_number": 1, "final_score": 0.9}]
 
         body = {
             "status": "success",
