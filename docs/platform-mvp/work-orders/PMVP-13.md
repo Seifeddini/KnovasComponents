@@ -335,6 +335,15 @@ der Tenant angezeigt wird". Buttons are pills again on every page of stage a, th
 under the logo on the panel, white, no longer under «Anmelden». Checks: the frozen test, `test_web_login*.py`,
 `test_shell_*`, `test_assistant_page_static.py`, `test_assistant_chats_list.py`: 529 passed, 1 skipped.
 
+Then the title (founding engineer, 2026-11-30): from a contact sheet of eight he chose 5, «Alles, was Ihr Unternehmen
+weiss» with «An einem Ort, jede Antwort mit ihrer Quelle.» under it, and asked for a step list as in his model:
+"anmelden -> Inhaltsuche -> Schneller fertig". The panel now reads, from the top of its lower part: the logo, the
+firm's name, the title, the line under it, three step cards in a row («1 Anmelden» on a white card as the current
+step, «2 Fragen oder suchen», «3 Schneller fertig» translucent; «Fragen oder suchen» names the two menu entries of
+PMVP-27). One new token, `--k-login-ink` (the gradient's dark blue for the white card's text, the same in both
+themes). In a narrow window the band keeps only the logo and the firm's name. Checks: both frozen tests,
+`test_web_login*.py`, `test_shell_*`: green.
+
 ### Light, dark and system (2026-11-30)
 
 The founding engineer: "Bitte auch light und dark mode / system switcher aktivieren für die ganze Plattform". A

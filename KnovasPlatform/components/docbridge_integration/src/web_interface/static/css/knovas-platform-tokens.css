@@ -55,6 +55,9 @@
   --k-control-height: 32px;
   --k-control-height-lg: 40px;
 
+  /* The ink on the sign-in panel's light step card: the gradient's dark blue, the same in both themes. */
+  --k-login-ink: #141F4F;
+
   /* The sign-in page's panel: the website's fog gradient into its dark blue (founding engineer's choice B,
      2026-11-30), and a fine grain over it. */
   --k-login-gradient:
