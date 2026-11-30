@@ -420,7 +420,7 @@ a:hover { color: var(--color-accent-hover); }
     height: var(--control-height);
     padding: 0 var(--space-2);
     border: var(--border-width) solid transparent;
-    border-radius: var(--radius-s);
+    border-radius: var(--radius-pill);
     font: inherit;
     font-weight: var(--weight-medium);
     text-decoration: none;

@@ -344,6 +344,10 @@ PMVP-27). One new token, `--k-login-ink` (the gradient's dark blue for the white
 themes). In a narrow window the band keeps only the logo and the firm's name. Checks: both frozen tests,
 `test_web_login*.py`, `test_shell_*`: green.
 
+The Builder's buttons (founding engineer, 2026-11-30: "Builder-Buttons auch als Pille"): `.b-button` takes
+`--radius-pill`, as the Platform's buttons; fields and cards keep their corners. Stages b to e come after the pilot
+on 15 December (founding engineer, same day).
+
 ### Light, dark and system (2026-11-30)
 
 The founding engineer: "Bitte auch light und dark mode / system switcher aktivieren für die ganze Plattform". A
