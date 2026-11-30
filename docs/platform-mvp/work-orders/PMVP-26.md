@@ -349,3 +349,11 @@ The three assumptions of the planner, as built and each in one place: who sees u
   `settings-note`, `platform-setting-field`, `platform-setting-label`, `btn btn-outline`, `platform-settings-ok`,
   `platform-settings-error`); no new colour, font, radius or letter-spacing; no new CSS.
 - No verification: a separate session does it. The class is critical (a secret, a migration).
+
+## A test environment with LiteLLM (coordinator, 2026-11-30)
+
+To try `knovas_llm` against a LiteLLM without a Knovas Core, the mock Core (`KnovasPlatform/mock_knovas_api`) plays the
+hosted model's entrance: with `MOCK_LLM_UPSTREAM` set it relays `POST /llm/v1/chat/completions` and
+`GET /llm/v1/models` to the upstream's `/v1/...`, the body and `Authorization` as sent, nothing else, and answers
+with the upstream's status and body (502 when unreachable; without the variable both paths are 404). The request log
+keeps no body of these paths. The Platform is unchanged. Tests: `mock_knovas_api/tests/test_mock_hosted_llm.py`.

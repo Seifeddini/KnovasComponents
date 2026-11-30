@@ -50,6 +50,16 @@ every effective field. Deliberately stricter than the server: GET doc-values
 refuses a pointer in the query string (the server still reads it there), so a
 client test catches a pointer that would land in gateway logs.
 
+`MOCK_LLM_UPSTREAM` (env, read at call time; e.g. `http://litellm:4000`) plays the
+hosted language model's entrance (PMVP-26; on the server the secured gateway
+relays exactly these two paths to LiteLLM): `POST /llm/v1/chat/completions`
+and `GET /llm/v1/models` go to the upstream's `/v1/...` with the body and the
+`Authorization` header as sent (the tenant's key for the model), nothing else;
+the upstream's status and body come back as they are, an unreachable upstream
+is 502, and without the variable both paths answer the unknown-route 404. The
+request log keeps no body of these paths (prompts are customer text).
+`MOCK_LLM_TIMEOUT` (seconds, default 180) bounds one relayed request.
+
 `MOCK_RECORD_PARTS=1` (env, read at call time) keeps every init's title,
 path, identifier and fields and every part's number, text and page/sentence
 numbers, per transmission, for an end-to-end check against a running mock:
@@ -79,7 +89,10 @@ from decimal import Decimal
 from typing import Any, Dict, List, Optional, Tuple
 from uuid import uuid4
 
-from flask import Flask, abort, jsonify, request
+import urllib.error
+import urllib.request
+
+from flask import Flask, Response, abort, jsonify, request
 from werkzeug.exceptions import HTTPException
 
 DOCUMENTS: List[Dict[str, Any]] = [
@@ -1336,10 +1349,11 @@ def create_app(doc_fields: Optional[str] = None, calibrated: bool = True,
 
     @app.before_request
     def _record_and_gate():
+        hosted = request.path.startswith("/llm/")
         state.requests.append({
             "method": request.method, "path": request.path,
-            "query": request.args.to_dict(flat=True), "body": request.get_data(cache=True),
-            "json": request.get_json(silent=True),
+            "query": request.args.to_dict(flat=True), "body": b"" if hosted else request.get_data(cache=True),
+            "json": None if hosted else request.get_json(silent=True),
         })
         if state.mode == "off" and any(request.path == p or request.path.startswith(p + "/")
                                        for p in OWNED_PREFIXES):
@@ -1373,6 +1387,34 @@ def create_app(doc_fields: Optional[str] = None, calibrated: bool = True,
         if not _recording():
             abort(404)
         return jsonify({"documents": list(recorded.values())})
+
+    # -- the hosted language model's entrance (PMVP-26) ----------------------
+
+    @app.post("/llm/v1/chat/completions")
+    @app.get("/llm/v1/models")
+    def hosted_llm() -> Any:
+        upstream = os.environ.get("MOCK_LLM_UPSTREAM", "").strip().rstrip("/")
+        if not upstream:
+            abort(404)
+        headers = {"Content-Type": "application/json", "Accept": "application/json"}
+        if request.headers.get("Authorization"):
+            headers["Authorization"] = request.headers["Authorization"]
+        relayed = urllib.request.Request(
+            upstream + request.path[len("/llm"):], headers=headers, method=request.method,
+            data=request.get_data() if request.method == "POST" else None)
+        try:
+            timeout = float(os.environ.get("MOCK_LLM_TIMEOUT") or 180)
+        except ValueError:
+            timeout = 180.0
+        try:
+            with urllib.request.urlopen(relayed, timeout=timeout) as answer:
+                return Response(answer.read(), status=answer.status,
+                                content_type=answer.headers.get("Content-Type", "application/json"))
+        except urllib.error.HTTPError as refused:
+            return Response(refused.read(), status=refused.code,
+                            content_type=refused.headers.get("Content-Type", "application/json"))
+        except (urllib.error.URLError, OSError):
+            return jsonify({"error": {"message": "upstream unreachable", "code": "llm_upstream_unreachable"}}), 502
 
     # -- routes that predate document fields --------------------------------
 
