@@ -127,6 +127,8 @@ _NO_ANSWER_WHOLE = frozenset({"nichtsgefunden", "keineangaben", "keineinformatio
 MIN_QUOTE_WORDS = 3
 #: The most characters of a statement, as shown.
 MAX_STATEMENT_CHARS = 500
+#: The most characters of a statement's headline (``title``); a longer one is left out, the statement stays.
+MAX_TITLE_CHARS = 90
 #: How alike (``difflib`` ratio, compared as quotes are) the closest piece of a passage must be to a quote that
 #: does not stand there word for word, for the statement to be shown with that piece; below it the quote is not found.
 LOOSE_QUOTE_LIKENESS = 0.6
@@ -159,15 +161,20 @@ class Statement:
     wording until ``check_quote`` has found it; from then on it is the
     passage's own characters. Of a statement whose quote was not found word for
     word, ``quote`` is the passage's piece most like it (``closest_quote``).
+    ``title`` is its short headline (key ``title``, at most ``MAX_TITLE_CHARS``,
+    else ""), ``attention`` whether the model marked it ``"flag": "attention"``
+    (the founder, 2026-11-30: findings with a headline, exceptions marked).
     """
 
     text: str
     source: int
     quote: str
+    title: str = ""
+    attention: bool = False
 
 
 def check_answer(text: str, passages: Mapping[int, str], *,
-                 word_for_word: bool = False) -> Tuple[List[Statement], Dict[str, int]]:
+                 word_for_word: bool = True) -> Tuple[List[Statement], Dict[str, int]]:
     """``(statements to show, removed counts per reason)`` for a generated answer.
 
     ``passages`` maps each retrieved passage's number to its text. Every
@@ -203,7 +210,7 @@ class Removed:
     at: Optional[int] = None
 
 
-def check_answer_keeping(text: str, passages: Mapping[int, str], *, word_for_word: bool = False
+def check_answer_keeping(text: str, passages: Mapping[int, str], *, word_for_word: bool = True
                          ) -> Tuple[List[Statement], Dict[str, int], List[Removed]]:
     """``check_answer``, and the statements it removed (``Removed``, in the order of the answer). The shown
     statements and the counts are exactly ``check_answer``'s."""
@@ -247,7 +254,7 @@ def check_answer_keeping(text: str, passages: Mapping[int, str], *, word_for_wor
     return shown, removed_by, removed
 
 
-def removed_statements(text: str, passages: Mapping[int, str], *, word_for_word: bool = False) -> List[Removed]:
+def removed_statements(text: str, passages: Mapping[int, str], *, word_for_word: bool = True) -> List[Removed]:
     """The statements ``check_answer`` removes from ``text``, as ``Removed``: a second reading, after
     ``check_answer`` itself has decided what is shown and counted (so that stays the one unchanged check)."""
     return check_answer_keeping(text, passages, word_for_word=word_for_word)[2]
@@ -429,7 +436,14 @@ def check_form(value: Any, passages: Container[int]) -> Optional[Statement]:
         return None
     if says_no_answer(shown):
         return None
-    return Statement(text=shown, source=source, quote=quote)
+    title = value.get("title")
+    title = shown_text(title, passages) if isinstance(title, str) else ""
+    if title and (len(title) > MAX_TITLE_CHARS or not all(
+            char in _LETTERS_TOO or unicodedata.name(char, "").startswith("LATIN")
+            for char in title if char.isalpha())):
+        title = ""
+    return Statement(text=shown, source=source, quote=quote, title=title,
+                     attention=value.get("flag") == "attention")
 
 
 def shown_text(statement: str, marks: Container[int]) -> str:

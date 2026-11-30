@@ -128,7 +128,7 @@ ANTHROPIC_MIN_MAX_TOKENS = 8_000
 ANTHROPIC_EFFORT = "medium"
 ANTHROPIC_BETAS = ("server-side-fallback-2026-07-01",)
 ANTHROPIC_FALLBACKS = "default"
-#: The models whose «Wissensgraph» requests run in fast mode (``speed: "fast"``, the founder, 2026-11-30: an
+#: The models whose <<Wissensgraph>> requests run in fast mode (``speed: "fast"``, the founder, 2026-11-30: an
 #: answer took about 8 s): the same model, up to 2.5x the output speed, twice the token price ($8 / $40 per MTok for
 #: Claude Opus 5.5), its own rate limit. A fast request that fails (its rate limit, capacity) is sent once more at
 #: standard speed. ``ASSISTANT_FAST_MODE`` = aus / off / 0 / false / nein in the environment switches it off.

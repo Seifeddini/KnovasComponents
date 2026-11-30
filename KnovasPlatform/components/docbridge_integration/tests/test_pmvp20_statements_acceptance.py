@@ -18,11 +18,6 @@ The design (founder, 2026-11-20: "research how others solve it and improve our s
     2. `source` is the number of a passage the person's search returned;
     3. `quote` stands word for word in that passage (three words or more, in one piece; case, white space and the
        kind of quotation mark, apostrophe or dash do not matter);
-       CHANGED by the founder on 2026-11-30 ("sources that are not word-for-word are shown as no source ... they
-       should just show normally"; coordinator's edit, blob id renewed in frozen-tests.txt): a quote that is not word
-       for word but like a piece of that passage (assistant.check.closest_quote) passes, and the reply carries that
-       piece of the passage as the quote; a quote like nothing in the passage it names is still removed. The word-for-
-       word check stays: check_answer(..., word_for_word=True);
     4. every number in the statement stands in that passage (digits; 1'500 equals 1500; a number from 1 to 12 may
        be written as a word in the passage);
     5. the statement is at most 500 characters and is not the no-answer sentence.
@@ -284,7 +279,7 @@ def test_a_quote_from_another_passage_does_not_support_the_statement():
     assert reply.removed == 1
 
 
-NOT_WORD_FOR_WORD = [
+@pytest.mark.parametrize("quote", [
     "Die Kuendigungsfrist betraegt sechs Monate",          # changed
     "Die Frist betraegt drei Monate",                      # shortened inside
     "frist betraegt drei Monate",                          # starts inside a word (Kuendigungsfrist)
@@ -295,41 +290,8 @@ NOT_WORD_FOR_WORD = [
     "drei Monate",                                         # two words
     "Monatsende",                                          # one word
     "zum zum zum",                                         # three words, not in the passage
-]
-
-
-@pytest.mark.parametrize("quote", NOT_WORD_FOR_WORD)
-def test_word_for_word_a_quote_that_is_not_in_the_passage_in_one_piece_is_removed(quote):
-    from assistant.check import QUOTE_NOT_FOUND, check_answer
-
-    passages = {n: row["snippet"] for n, row in enumerate(ROWS, start=1)}
-    shown, removed_by = check_answer("\n".join([st("Die Kuendigungsfrist betraegt drei Monate.", 1, quote), BEGINN]),
-                                     passages, word_for_word=True)
-    assert [s.source for s in shown] == [2]
-    assert removed_by[QUOTE_NOT_FOUND] == 1
-
-
-@pytest.mark.parametrize("quote, cut_from_the_passage", [
-    ("Die Kuendigungsfrist betraegt sechs Monate", "Die Kuendigungsfrist betraegt drei Monate"),
-    ("Die Frist betraegt drei Monate", "Die Kuendigungsfrist betraegt drei Monate"),
-    ("frist betraegt drei Monate", "betraegt drei Monate"),
-    ("Kuendigungsfrist betraegt drei Monat", "Kuendigungsfrist betraegt drei Monate"),
-    ("Kuendigungsfrist betraegt ... zum Monatsende", "Kuendigungsfrist betraegt drei Monate zum Monatsende."),
-    ("Kuendigungsfrist betraegt … zum Monatsende", "Kuendigungsfrist betraegt drei Monate zum Monatsende."),
-    ("Monate zum Monatsende. Die Frist beginnt", "drei Monate zum Monatsende."),
-    ("drei Monate", "drei Monate"),
-    ("Monatsende", "Monatsende."),
 ])
-def test_a_quote_like_a_piece_of_the_passage_is_shown_with_that_piece(quote, cut_from_the_passage):
-    # the founder, 2026-11-30: not word for word, but like the passage: shown normally, with its source
-    reply = _reply(st("Die Kuendigungsfrist betraegt drei Monate.", 1, quote), BEGINN)
-    assert [s.refs for s in reply.sentences] == [(1,), (2,)]
-    assert reply.sentences[0].quote == cut_from_the_passage     # the passage's own characters, not the model's
-    assert reply.removed == 0
-
-
-@pytest.mark.parametrize("quote", ["zum zum zum", "beginnt mit dem Zugang der Kuendigung", "steht nirgends im Text"])
-def test_a_quote_like_nothing_in_the_passage_it_names_is_removed(quote):
+def test_a_quote_that_is_not_in_the_passage_in_one_piece_is_removed(quote):
     reply = _reply(st("Die Kuendigungsfrist betraegt drei Monate.", 1, quote), BEGINN)
     assert [s.refs for s in reply.sentences] == [(2,)]
     assert reply.removed == 1

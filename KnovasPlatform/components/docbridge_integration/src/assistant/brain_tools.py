@@ -221,9 +221,11 @@ class BrainToolsService:
 
     def __init__(self, *, ask: AskFn, clock: Callable[[], float] = time.monotonic,
                  deadline_seconds: float = ANSWER_DEADLINE_SECONDS, min_seconds: float = MIN_GENERATE_SECONDS,
-                 max_tokens: int = DEFAULT_MAX_TOKENS, deadline: Any = None) -> None:
+                 max_tokens: int = DEFAULT_MAX_TOKENS, deadline: Any = None, word_for_word: bool = True) -> None:
         if not callable(ask):
             raise TypeError("ask must be a callable")
+        # The strict check unless the Platform asks otherwise (core.make_service, the founder, 2026-11-30).
+        self.word_for_word = bool(word_for_word)
         self._ask = ask
         self._clock = clock
         self._deadline = deadline
@@ -286,15 +288,15 @@ class BrainToolsService:
             stats.reply = said.kind if said is not None else "-"
             return finished([], removed_by, said, answered_passages=(), nearest_passages=(), make=ToolsReply)
         numbered = {p.number: p.text for p in found.passages}
-        resolved = resolve_sources(text, found.passages)
-        statements, removed_by = check.check_answer(resolved, numbered)
+        resolved = resolve_sources(text, found.passages, word_for_word=self.word_for_word)
+        statements, removed_by = check.check_answer(resolved, numbered, word_for_word=self.word_for_word)
         sentences, passages = cited(statements, found.passages)
         said, dropped = check_replies(text, list(found.passages) + found.seen, statements_shown=len(sentences))
         removed_by[check.REPLY_DROPPED] += dropped
         stats.reply = (said.kind or "lead_in") if said is not None else "-"
         reply = finished(sentences, removed_by, said, answered_passages=passages,
                          nearest_passages=closest(found.passages), make=ToolsReply)
-        return with_unchecked(reply, resolved, found.passages)
+        return with_unchecked(reply, resolved, found.passages, word_for_word=self.word_for_word)
 
 
 # ---------------------------------------------------------------------------
@@ -486,13 +488,13 @@ def final_text(responses: Sequence[Any]) -> str:
 # ---------------------------------------------------------------------------
 
 
-def resolve_sources(text: str, passages: Sequence[Passage]) -> str:
+def resolve_sources(text: str, passages: Sequence[Passage], *, word_for_word: bool = True) -> str:
     """The answer's lines with each statement's ``source`` (a document's title) as the number of one passage of
     that document, for ``check.check_answer``.
 
     The passage is the first of the document's, shortest first, on which ``check.check_answer`` alone shows the
-    statement with its quote word for word; else the first on which it shows it at all (quote not word for word);
-    else the document's first passage (the check then removes it). A title no tool returned, a number
+    statement with its quote word for word; with ``word_for_word`` False (the live assistant) else the first on
+    which the lenient check shows it; else the document's first passage (the strict check then removes it). A title no tool returned, a number
     and anything else become 0, which no passage has. Lines are read as the check reads them
     (``check.read_answer``) and written back one JSON value per line; a line that is not JSON stays one.
     """
@@ -503,7 +505,7 @@ def resolve_sources(text: str, passages: Sequence[Passage]) -> str:
     for value in check.read_answer(text):
         if isinstance(value, dict) and "source" in value:
             value = dict(value)
-            value["source"] = _source_number(value, documents)
+            value["source"] = _source_number(value, documents, word_for_word=word_for_word)
         try:
             lines.append(json.dumps(value, ensure_ascii=False))
         except (TypeError, ValueError):
@@ -511,16 +513,16 @@ def resolve_sources(text: str, passages: Sequence[Passage]) -> str:
     return "\n".join(lines)
 
 
-def _source_number(value: Dict[str, Any], documents: Dict[str, List[Passage]]) -> int:
+def _source_number(value: Dict[str, Any], documents: Dict[str, List[Passage]], *, word_for_word: bool = True) -> int:
     pointer = _document_named(value.get("source"), documents)
     if pointer is None:
         return 0
     candidates = documents[pointer]
     ordered = sorted(candidates, key=lambda p: (len(p.text), p.number))
-    for word_for_word in (True, False):  # a passage that holds the quote word for word first (2026-11-30)
+    for strict in ((True,) if word_for_word else (True, False)):  # a passage holding the quote word for word first
         for passage in ordered:
             line = json.dumps({**value, "source": passage.number}, ensure_ascii=False)
-            shown, _removed = check.check_answer(line, {passage.number: passage.text}, word_for_word=word_for_word)
+            shown, _removed = check.check_answer(line, {passage.number: passage.text}, word_for_word=strict)
             if shown:
                 return passage.number
     return candidates[0].number
@@ -555,7 +557,8 @@ def cited(statements: Sequence[check.Statement],
         if statement.source not in new_number:
             new_number[statement.source] = len(kept) + 1
             kept.append(replace(by_number[statement.source], number=len(kept) + 1))
-        sentences.append(Sentence(text=statement.text, refs=(new_number[statement.source],), quote=statement.quote))
+        sentences.append(Sentence(text=statement.text, refs=(new_number[statement.source],), quote=statement.quote,
+                                  title=statement.title, attention=statement.attention))
     return sentences, kept
 
 

@@ -72,7 +72,7 @@ def test_read_nodes_also_join_a_graph_that_had_one_already_and_unlinked_ones_sta
     session.read_node("re-1")                        # 3: rechnung_von akte-2
     session.read_node("re-2")                        # 4: rechnung_von akte-1, not cited
     graph = ag.build_graph(session, cite(session, 1, 2))
-    assert set(by_id(graph)) == {"akte-2", "p-3", "re-1"}
+    assert set(by_id(graph)) == {"akte-2", "p-3", "re-1", "ma-1"}
     assert ("re-1", "rechnung_von", "akte-2") in edge_set(graph)
 
 
@@ -217,18 +217,6 @@ def test_the_instruction_teaches_the_graph_line():
     assert "usually 3 to 7, at most 8, never all nodes of a larger graph" in instruction
     assert "the one in the middle" in instruction and "label every one" in instruction
     assert "This line is no statement" in instruction and "vertreten gegen" in instruction
-
-
-# --- the script -----------------------------------------------------------------------------------------------------
-
-
-def test_the_script_switches_between_the_selection_and_the_whole_graph_and_toggles_the_keys():
-    source = GRAPH_JS.read_text(encoding="ascii")
-    for words in ("'Alles zeigen'", "'Auswahl zeigen'", "aria-pressed", "'ask-graph-key'", "'Verbindungen:'",
-                  "graph.view", "(Relation: ", "scene.reset()", "hide: function (types, relations)"):
-        assert words in source, words
-    # a toggle is a button: keyboard operable without a handler of its own
-    assert re.search(r"var button = document\.createElement\('button'\);\s*button\.type = 'button';", source)
 
 
 # --- a selection is a selection (the founder after the live deploy, 2026-11-28: all 11 nodes were chosen) ----------

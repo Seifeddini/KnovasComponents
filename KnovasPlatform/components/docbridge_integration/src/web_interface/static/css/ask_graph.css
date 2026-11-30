@@ -1,0 +1,218 @@
+/* <<Im Wissensgraphen>> under an answer of <<Wissensgraph>> (PMVP-20 brain-graph; 2026-11-30 the story look).
+   The block (a collapsible card), the SVG static/js/ask_graph.js draws (sizes set there as attributes), its legend
+   and the quiet line under it; without the script the list of nodes. The card is light with a faint dot grid in
+   both themes' terms: its colours are the --ag-* properties below, redefined for data-theme="dark". The type
+   colours come from the script (the views' palette). ASCII-only. */
+
+.ask-graph {
+    --ag-card: #FFFFFF;
+    --ag-grid: rgba(44, 74, 194, 0.10);
+    --ag-blue: #2C4AC2;
+    --ag-underlay: #D3DBF7;
+    --ag-branch: #8C9BD6;
+    --ag-pill-border: #B9C4EA;
+    --ag-pill-text: #1E293B;
+    --ag-name: #0A1628;
+    --ag-sub: #475569;
+    --ag-excl-line: #C2671B;
+    --ag-excl: #B45309;
+    --ag-border: var(--k-color-border, #E2E8F0);
+    min-width: 0;
+    margin: var(--k-space-md, 16px) 0 0;
+    padding: var(--k-space-sm, 12px) var(--k-space-md, 16px);
+    border: 1px solid var(--ag-border);
+    border-radius: var(--k-radius-lg, 12px);
+    background-color: var(--ag-card);
+    background-image: radial-gradient(var(--ag-grid) 1px, transparent 1.2px);
+    background-size: 18px 18px;
+}
+[data-theme='dark'] .ask-graph {
+    --ag-card: var(--k-color-surface, #1B2333);
+    --ag-grid: rgba(185, 196, 234, 0.10);
+    --ag-blue: #6F86E8;
+    --ag-underlay: rgba(111, 134, 232, 0.25);
+    --ag-branch: #8C9BD6;
+    --ag-pill-border: #4A5A93;
+    --ag-pill-text: #E2E8F0;
+    --ag-name: #F1F5F9;
+    --ag-sub: #A3B1C6;
+    --ag-excl-line: #E08A3C;
+    --ag-excl: #C2671B;
+}
+.ask-graph-title {
+    font-size: var(--k-text-2xs, 11px);
+    font-weight: var(--k-weight-semibold, 600);
+    letter-spacing: var(--k-tracking-label, 0.06em);
+    text-transform: uppercase;
+    color: var(--k-color-text-muted, #64748B);
+    cursor: pointer;
+}
+.ask-graph-title:focus-visible { outline: 2px solid var(--ag-blue); outline-offset: 2px; }
+.ask-graph-caption {
+    margin: var(--k-space-2xs, 4px) 0 0;
+    font-size: var(--k-text-sm, 13px);
+    font-style: italic;
+    color: var(--k-color-text-muted, #64748B);
+    overflow-wrap: anywhere;
+}
+.ask-graph-canvas { min-width: 0; margin-top: var(--k-space-xs, 8px); }
+.ask-graph-stage { min-width: 0; }
+.ask-graph-svg {
+    display: block;
+    width: 100%;
+    height: auto;
+    overflow: visible;
+    font-family: 'IBM Plex Sans', var(--k-font-sans, sans-serif);
+}
+.ask-graph-svg text { pointer-events: none; }
+
+/* The edges: the spine thick and blue on a pale underlay, the branches (bus, other edges) lighter, an exclusion
+   orange and dashed. */
+.ask-graph-underlay { fill: none; stroke: var(--ag-underlay); stroke-width: 12; stroke-linecap: round; }
+.ask-graph-wire { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.ask-graph-wire.is-spine { stroke: var(--ag-blue); stroke-width: 4; }
+.ask-graph-wire.is-branch { stroke: var(--ag-branch); stroke-width: 2.5; }
+.ask-graph-wire.is-excl { stroke: var(--ag-excl-line); stroke-width: 2.5; stroke-dasharray: 7 5; }
+.ask-graph-wire.is-spine.is-excl { stroke-width: 4; }
+
+/* The pills on the edges: the step's number in a round badge, then the relation. */
+.ask-graph-pill-box { fill: #FFFFFF; stroke: var(--ag-pill-border); stroke-width: 1.5; }
+.ask-graph-pill-text { font-size: 13px; font-weight: 600; fill: var(--ag-pill-text); }
+.ask-graph-pill-badge { fill: var(--ag-blue); }
+.ask-graph-pill-num {
+    font-family: 'IBM Plex Mono', var(--k-font-mono, monospace);
+    font-size: 11px;
+    font-weight: 600;
+    fill: #FFFFFF;
+}
+[data-theme='dark'] .ask-graph-pill-box { fill: var(--ag-card); }
+.ask-graph-pill.is-spine .ask-graph-pill-box { fill: var(--ag-blue); stroke: var(--ag-blue); }
+.ask-graph-pill.is-spine .ask-graph-pill-text { fill: #FFFFFF; }
+.ask-graph-pill.is-spine .ask-graph-pill-badge { fill: #FFFFFF; }
+.ask-graph-pill.is-spine .ask-graph-pill-num { fill: var(--ag-blue); }
+.ask-graph-pill.is-excl .ask-graph-pill-box { fill: var(--ag-excl); stroke: var(--ag-excl); }
+.ask-graph-pill.is-excl .ask-graph-pill-text { fill: #FFFFFF; }
+.ask-graph-pill.is-excl .ask-graph-pill-badge { fill: #FFFFFF; }
+.ask-graph-pill.is-excl .ask-graph-pill-num { fill: var(--ag-excl); }
+
+/* The nodes: a dot in its type's colour, a white rim and a soft halo; the name and the type by it. */
+.ask-graph-node { cursor: default; outline: none; }
+.ask-graph-node.is-link { cursor: pointer; }
+.ask-graph-halo { opacity: 0.16; }
+.ask-graph-dot { stroke: #FFFFFF; stroke-width: 3; }
+.ask-graph-name { font-size: 15px; font-weight: 600; fill: var(--ag-name); }
+.ask-graph-name.is-unnamed { font-style: italic; font-weight: 400; fill: var(--ag-sub); }
+.ask-graph-sub { font-size: 13px; fill: var(--ag-sub); }
+.ask-graph-node.is-link:hover .ask-graph-name { text-decoration: underline; }
+.ask-graph-node:focus-visible .ask-graph-dot { stroke: var(--ag-blue); stroke-width: 4; }
+.ask-graph-node:focus-visible .ask-graph-halo { opacity: 0.35; }
+
+/* The steps: not yet played (off), another step highlighted (dim), an earlier one (past), in no step (context). */
+.ask-graph-svg .is-off { opacity: 0; }
+.ask-graph-svg .is-dim { opacity: 0.15; }
+.ask-graph-svg .is-past { opacity: 0.4; }
+.ask-graph-svg .is-context { opacity: 0.45; }
+.ask-graph-svg .is-draws { stroke-dasharray: 1; stroke-dashoffset: 0; }
+.ask-graph-svg .is-draws.is-off,
+.ask-graph-svg .is-off .is-draws { stroke-dashoffset: 1; }
+@media (prefers-reduced-motion: no-preference) {
+    .ask-graph-node, .ask-graph-pill, .ask-graph-edge, .ask-graph-underlay, .ask-graph-wire {
+        transition: opacity 0.35s ease, stroke-dashoffset 0.6s ease;
+    }
+    .is-playing .ask-graph-pill { transition-delay: 0.25s; }
+    .is-playing .ask-graph-svg .is-draws.is-off,
+    .is-playing .ask-graph-svg .is-off .is-draws { transition: none; }
+}
+
+/* The legend under the drawing. */
+.ask-graph-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 16px;
+    margin: var(--k-space-xs, 8px) 0 0;
+    padding: 0;
+    list-style: none;
+    font-size: 13px;
+    color: var(--ag-sub);
+}
+.ask-graph-legend li { display: inline-flex; align-items: center; gap: 6px; }
+.ask-graph-swatch { display: inline-block; width: 12px; height: 12px; border-radius: 999px; }
+.ask-graph-swatch.is-type { box-shadow: 0 0 0 3px rgba(44, 74, 194, 0.08); }
+.ask-graph-swatch.is-spine-key { width: 22px; height: 4px; border-radius: 2px; background: var(--ag-blue); }
+.ask-graph-swatch.is-excl-key {
+    width: 22px;
+    height: 0;
+    border-radius: 0;
+    border-top: 2.5px dashed var(--ag-excl-line);
+}
+
+/* The quiet line: a dot per step, the step shown, "Nochmals abspielen". */
+.ask-graph-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 12px;
+    margin-top: var(--k-space-xs, 8px);
+    padding-top: var(--k-space-xs, 8px);
+    border-top: 1px solid var(--ag-border);
+}
+.ask-graph-bar[hidden] { display: none; }
+.ask-graph-dots { display: inline-flex; gap: 6px; }
+.ask-graph-dot-button {
+    width: 12px;
+    height: 12px;
+    padding: 0;
+    border: 1.5px solid var(--ag-blue);
+    border-radius: 999px;
+    background: transparent;
+    cursor: pointer;
+}
+.ask-graph-dot-button.is-flag { border-color: var(--ag-excl); }
+.ask-graph-dot-button.is-current,
+.ask-graph-dot-button[aria-pressed='true'] { background: var(--ag-blue); }
+.ask-graph-dot-button.is-flag.is-current,
+.ask-graph-dot-button.is-flag[aria-pressed='true'] { background: var(--ag-excl); }
+.ask-graph-dot-button:focus-visible { outline: 2px solid var(--ag-blue); outline-offset: 2px; }
+.ask-graph-step {
+    flex: 1 1 12rem;
+    min-width: 0;
+    margin: 0;
+    font-size: 13px;
+    color: var(--ag-name);
+    overflow-wrap: anywhere;
+}
+.ask-graph-step-eyebrow {
+    margin-right: 8px;
+    font-family: 'IBM Plex Mono', var(--k-font-mono, monospace);
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--ag-sub);
+}
+.ask-graph-step-title { font-weight: 600; }
+.ask-graph-step.is-flag .ask-graph-step-title { color: var(--ag-excl); }
+.ask-graph-replay {
+    padding: 2px 4px;
+    border: 0;
+    background: transparent;
+    font: inherit;
+    font-size: 13px;
+    color: var(--ag-blue);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    cursor: pointer;
+}
+.ask-graph-replay:hover { color: var(--ag-name); }
+.ask-graph-replay:focus-visible { outline: 2px solid var(--ag-blue); outline-offset: 2px; }
+
+/* Without the script: the list of nodes. */
+.ask-graph-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 16px;
+    margin: var(--k-space-xs, 8px) 0 0;
+    padding: 0;
+    list-style: none;
+    font-size: var(--k-text-sm, 13px);
+}
+.ask-graph-item { min-width: 0; overflow-wrap: anywhere; }

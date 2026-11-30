@@ -11,6 +11,9 @@ graph the answer stands on:
   ``neighbours`` count) or, for a count over a type (``list_nodes``), to the cited nodes among its matches;
 - **the node asked about** of a cited count (``cited: false`` unless it is cited itself), and the matches of a cited
   count of at most ``SMALL_COUNT`` (their names stand in the count's passage, "Treffer: ...");
+- **named neighbours** (``cited: false``): a node of the topology joined by an edge to a cited node whose name
+  (``MIN_NAMED_CHARS`` up) stands in the text of a cited passage (a matter's passage lists the people on it: each
+  hangs on that one cited node), in the order the passages name them (``named_neighbours``);
 - **connecting nodes** (``cited: false``): a node of the topology the answer read that is joined by an edge to two
   or more of the nodes above (the single hop between them), most joined first;
 - **edges**: the topology's edges among those nodes (``from`` -> ``to`` as the relation reads, the relation's name),
@@ -58,6 +61,30 @@ def count_label(total: int, type_name: str) -> str:
 def _cut(text: Any, limit: int) -> str:
     value = " ".join(str(text if text is not None else "").replace("\x00", "").split())
     return value if len(value) <= limit else value[:limit - 1].rstrip() + "\u2026"
+
+
+#: The shortest name a passage must show for a cited node's neighbour to be drawn by it (``named_neighbours``).
+MIN_NAMED_CHARS = 3
+
+
+def named_neighbours(topo: Any, cited: Sequence[str], texts: Sequence[str]) -> List[str]:
+    """The nodes joined by an edge to one of ``cited`` (either direction) whose name (``MIN_NAMED_CHARS`` up) stands
+    in one of ``texts``, not cited themselves: ordered by the first text that shows the name, then where it stands."""
+    cited_set = set(cited)
+    found: Dict[str, Tuple[int, int, str]] = {}
+    for node_id in cited:
+        for _relation, other in list(topo.out.get(node_id, ())) + list(topo.inc.get(node_id, ())):
+            if other in cited_set or other in found or other not in topo.nodes:
+                continue
+            name = topo.nodes[other].name or ""
+            if len(name.strip()) < MIN_NAMED_CHARS:
+                continue
+            for k, text in enumerate(texts):
+                at = text.find(name)
+                if at >= 0:
+                    found[other] = (k, at, other)
+                    break
+    return sorted(found, key=lambda n: found[n])
 
 
 def build_graph(session: Any, passages: Sequence[Any]) -> Optional[Dict[str, Any]]:
@@ -132,6 +159,15 @@ def build_graph(session: Any, passages: Sequence[Any]) -> Optional[Dict[str, Any
             for match in asked.matched:
                 if match in topo.nodes:
                     add_read(match)
+
+    # 2b. the named neighbours of a cited node: a node joined by an edge to a cited node whose name stands in the text
+    #     of a cited passage (a passage lists its connections "<relation> -> ...: <name>": the node hangs on that one
+    #     cited node and was shown). In the order the passages name them.
+    for node_id in named_neighbours(topo, [n for n in nodes if nodes[n].get("cited") and n in topo.nodes],
+                                    shown_texts):
+        if len(nodes) >= MAX_NODES:
+            break
+        add_read(node_id)
     held = [n for n in nodes if n in topo.nodes]
 
     # 3. the count nodes' edges, then the edges among the nodes held
