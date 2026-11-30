@@ -64,7 +64,8 @@ def test_the_stylesheet_names_no_colour():
 
 
 def test_the_stylesheet_takes_only_tokens_the_brand_declares():
-    declared = set(re.findall(r"(--k-[a-z0-9-]+)\s*:", _read(TOKENS)))
+    # the brand's file and the Platform's values on top of it (PMVP-13)
+    declared = set(re.findall(r"(--k-[a-z0-9-]+)\s*:", _read(TOKENS) + _read(TOKENS.parent / "knovas-platform-tokens.css")))
     used = set(re.findall(r"var\((--[a-z0-9-]+)\)", _css_without_comments()))
     assert used and used <= declared, sorted(used - declared)
 

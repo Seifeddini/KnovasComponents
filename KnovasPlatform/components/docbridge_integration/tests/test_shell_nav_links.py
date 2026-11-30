@@ -105,7 +105,7 @@ def _into(hrefs, prefix):
 def _entries(html):
     """The Admin menu's entries as (address, name, marked as the current page)."""
     return [(href, name.strip(), 'aria-current="page"' in tag)
-            for tag, href, name in re.findall(r'(<a href="([^"]+)" class="app-nav-item[^>]*>)([^<]+)</a>', _nav(html))]
+            for tag, href, name in re.findall(r'(<a href="([^"]+)" class="app-nav-item[^>]*>)(?:<svg\b.*?</svg>)?([^<]+)</a>', _nav(html), re.S)]  # PMVP-13: the icon before the name
 
 
 # --- 1: the links are what the server lets the person open ------------------------------------------------
@@ -149,7 +149,7 @@ def test_builder_is_offered_exactly_to_a_person_the_builder_lets_in(app, identit
 def test_the_area_links_stand_at_the_foot_above_the_person(app, identity_repo, urls):
     sidebar = _sidebar(_html(_client(app, identity_repo, ("admin",)), urls["index"]))
     foot = sidebar[sidebar.index('class="app-sidebar-foot"'):]
-    assert re.findall(r'<a href="([^"]+)" class="app-nav-item">([^<]+)</a>', foot) == [
+    assert re.findall(r'<a href="([^"]+)" class="app-nav-item">(?:<svg\b.*?</svg>)?([^<]+)</a>', foot, re.S) == [  # PMVP-13: icon
         (urls["admin.people"], "Verwaltung"), (urls["builder.home"], "Builder")]
     assert foot.index("Builder") < foot.index('class="app-user"')
     assert urls["settings_page"] in _hrefs(foot)               # the person's block still leads to the settings

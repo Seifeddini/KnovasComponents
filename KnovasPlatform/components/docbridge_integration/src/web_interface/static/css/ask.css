@@ -524,12 +524,12 @@
 .ask-switch-label {
     display: inline-flex;
     align-items: center;
-    height: 26px;
+    height: calc(var(--k-control-height) - var(--k-space-2xs) - 2px);
     padding: 0 var(--k-space-xs);
     border-radius: 3px;
     font-size: var(--k-text-xs);
     font-weight: var(--k-weight-medium);
-    line-height: 16px;
+    line-height: var(--k-leading-snug);
     color: var(--k-color-text-muted);
     cursor: pointer;
 }
