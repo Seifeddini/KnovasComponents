@@ -221,6 +221,14 @@ def load_config(*, validate: bool = True, force_reload: bool = False) -> AppConf
             for problem in reextract_problems:
                 print(f"  - {problem}", file=sys.stderr)
             sys.exit(1)
+        from sync.deletion_guard import config_problems as _guard_problems
+
+        guard_problems = _guard_problems()
+        if guard_problems:
+            print("Deletion guard misconfigured:", file=sys.stderr)
+            for problem in guard_problems:
+                print(f"  - {problem}", file=sys.stderr)
+            sys.exit(1)
 
     roots_raw = (os.environ.get("RC_WATCH_ROOTS") or "").strip()
     roots = tuple(r.strip() for r in roots_raw.split(",") if r.strip())

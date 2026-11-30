@@ -54,6 +54,7 @@ def uploads():
 
     uploader.upload_file.side_effect = upload_file
     with patch("sync.sync_scheduler.SemantixUploader", return_value=uploader), \
+            patch("platform_link.operations.SemantixUploader", return_value=uploader), \
             patch("sync.sync_executor.ensure_mtls_certificate_freshness"):
         yield sent, uploader
 
@@ -112,13 +113,14 @@ class TestApply:
         (share / "Akten" / "neu.md").write_text("neu", encoding="utf-8")
         assert ops.dry_run(_config()).added == 1
 
-    def test_it_removes_nothing_from_the_brain(self, share, ops, uploads):
-        _, uploader = uploads
+    def test_the_upload_itself_never_removes_anything(self, share, ops, uploads):
+        # The run the apply starts is told not to prune (ingestion.delete_on_remove false): only the removals a dry
+        # run listed leave, after the apply's own step (TestRemovals). Until 2026-11-30 nothing was ever removed
+        # (SS-1184: a document deleted at the source stayed searchable).
+        sent, uploader = uploads
         ops.dry_run(_config())
         ops.apply(_config())
-        (share / "Akten" / "eins.md").unlink()
-        ops.dry_run(_config())
-        ops.apply(_config())
+        assert sent[0][1]["ingestion"]["delete_on_remove"] is False
         uploader.delete_by_pointer.assert_not_called()
 
     def test_access_groups_reach_the_upload(self, share, ops, uploads):
@@ -146,6 +148,98 @@ class TestApply:
         outcome = ops.apply(_config())
         assert outcome.status == "failed" and outcome.errors >= 1
         assert "eins.md" not in json.dumps(outcome.__dict__)
+
+
+def _tracked(share, ops, uploads, names):
+    """Send these documents to the Brain through a dry run and an apply; they are tracked afterwards."""
+    for name in names:
+        (share / "Akten" / name).write_text(name, encoding="utf-8")
+    ops.dry_run(_config())
+    ops.apply(_config())
+
+
+class TestRemovals:
+    """SS-1184, GI-CONN-02: a document a complete scan no longer finds is shown in the dry run and removed by the
+    apply, under the deletion guard; a held set waits for a person's approve_plan."""
+
+    def test_a_document_deleted_at_the_source_is_shown_and_then_removed(self, share, ops, uploads):
+        _, uploader = uploads
+        _tracked(share, ops, uploads, [])
+        (share / "Akten" / "eins.md").unlink()
+        dry = ops.dry_run(_config())
+        assert (dry.status, dry.retired, dry.held) == ("ok", 1, [])
+        uploader.delete_by_pointer.assert_not_called()
+        applied = ops.apply(_config())
+        assert (applied.status, applied.retired) == ("ok", 1)
+        assert [c.args[0].rsplit("/", 1)[-1] for c in uploader.delete_by_pointer.call_args_list] == ["eins.md"]
+        assert "eins.md" not in json.dumps(dry.__dict__) + json.dumps(applied.__dict__)
+
+    def test_too_many_removals_are_held_and_the_uploads_still_go(self, share, ops, uploads):
+        sent, uploader = uploads
+        _tracked(share, ops, uploads, ["drei.md", "vier.md", "fuenf.md"])
+        for name in ("eins.md", "zwei.txt", "drei.md"):
+            (share / "Akten" / name).unlink()
+        (share / "Akten" / "neu.md").write_text("neu", encoding="utf-8")
+        dry = ops.dry_run(_config())
+        assert (dry.status, dry.retired) == ("held", 3)
+        assert dry.held == [{"mapping": "documents", "retire": {"document": 3}, "share": 0.6}]
+        assert dry.codes == ["guard.share"]
+        sent.clear()
+        applied = ops.apply(_config())
+        assert (applied.status, applied.retired, applied.codes) == ("held", 0, ["apply.removals_held"])
+        assert {Path(rel).name for rel, _ in sent} == {"neu.md"}
+        uploader.delete_by_pointer.assert_not_called()
+        assert "drei.md" in ops.held_path.read_text(encoding="utf-8")
+        assert stat.S_IMODE(ops.held_path.stat().st_mode) == 0o600
+
+    def test_a_persons_approval_removes_exactly_the_held_ones_once(self, share, ops, uploads):
+        _, uploader = uploads
+        _tracked(share, ops, uploads, ["drei.md", "vier.md", "fuenf.md"])
+        for name in ("eins.md", "zwei.txt", "drei.md"):
+            (share / "Akten" / name).unlink()
+        ops.dry_run(_config())
+        ops.apply(_config())
+        approved = ops.approve(_config())
+        assert (approved.status, approved.retired) == ("ok", 3)
+        assert sorted(c.args[0].rsplit("/", 1)[-1] for c in uploader.delete_by_pointer.call_args_list) == [
+            "drei.md", "eins.md", "zwei.txt"]
+        assert ops.approve(_config()).codes == ["approve.nothing_held"], "an approval is used once"
+
+    def test_an_approval_straight_after_the_dry_run_applies_with_the_removals(self, share, ops, uploads):
+        _, uploader = uploads
+        _tracked(share, ops, uploads, ["drei.md", "vier.md", "fuenf.md"])
+        for name in ("eins.md", "zwei.txt", "drei.md"):
+            (share / "Akten" / name).unlink()
+        assert ops.dry_run(_config()).status == "held"
+        approved = ops.approve(_config())
+        assert (approved.status, approved.retired) == ("ok", 3)
+        assert uploader.delete_by_pointer.call_count == 3
+
+    def test_a_rejection_drops_the_held_removals(self, share, ops, uploads):
+        _, uploader = uploads
+        _tracked(share, ops, uploads, ["drei.md", "vier.md", "fuenf.md"])
+        for name in ("eins.md", "zwei.txt", "drei.md"):
+            (share / "Akten" / name).unlink()
+        ops.dry_run(_config())
+        ops.apply(_config())
+        ops.reject()
+        assert not ops.held_path.exists()
+        assert ops.approve(_config()).codes == ["approve.nothing_held"]
+        uploader.delete_by_pointer.assert_not_called()
+
+    def test_a_source_folder_that_came_back_empty_stops_the_dry_run(self, share, ops, uploads):
+        # Two sources; the second came back empty (an unmounted share looks like this). The source check refuses an
+        # empty folder before any scan, so its document is never listed for removal.
+        (share / "Post").mkdir()
+        (share / "Post" / "brief.md").write_text("Brief", encoding="utf-8")
+        two = {"sources": _config()["sources"] + [{"workspace": "w", "key": "post", "kind": "knovas_connector",
+                                                    "settings": {"folder": "Post", "access_groups": "alle"}}],
+               "mappings": []}
+        ops.dry_run(two)
+        ops.apply(two)
+        (share / "Post" / "brief.md").unlink()
+        assert ops.check(two["sources"][1], two)[0] == "fetch.folder_empty"
+        assert ops.dry_run(two).codes == ["fetch.folder_empty"]
 
 
 class TestWhatToRead:
