@@ -110,6 +110,17 @@ operations:
 contract:
   '*':
     always:
+    - id: L3-SYNC-COMPONENT/*/A-8
+      statement: The GitHub connector's declaration (protocol 2.0) names the conformance report committed beside it
+        (conformance-report.json) and the sync component's package digest, never a zero hash; the committed report
+        equals a fresh suite run on this package, and the image is not built when it does not.
+      risk_class: critical
+      evidence:
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_sync_component_github_v2.py
+        checks:
+        - test_the_committed_report_is_a_fresh_run_on_this_package
+        - test_the_running_declaration_names_the_report_and_the_package_never_a_zero_hash
     - id: L3-SYNC-COMPONENT/*/A-1
       statement: Logs, reports, events and checks carry codes, counts, versions, hashes and durations only - never a
         path, a file name, a value, a repository, an address or a token.
