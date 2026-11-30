@@ -37,7 +37,7 @@ Jira, then the Knovas repositories, then files and Microsoft 365).
 ## 1. Run it with Docker Compose (recommended)
 
 This uses the same stack as a firm deployment ([../setup.md](../setup.md)), with two differences:
-- **Start only the Platform services.** Never start Knovas Connector against the Knovas tenant: it syncs `KNOVAS_DOCUMENTS_PATH` into the tenant, and an empty folder read as a share prunes the tenant's documents.
+- **Start only the Platform services.** Never start Knovas Connector against the Knovas tenant: it syncs `KNOVAS_DOCUMENTS_PATH` into the tenant. Since 2026-11-30 its deletion guard holds a large removal for a person (SS-1184), but the folder's documents would still be sent to the tenant.
 - **Turn on the graph source.** The views read the tenant's Knowledge Graph.
 
 ### Certificates (never in the repository)

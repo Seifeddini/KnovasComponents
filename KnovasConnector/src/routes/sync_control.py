@@ -85,6 +85,11 @@ def sync_status():
     # Re-extraction (spec L6): documents an older extraction produced, those
     # queued, and the per-cycle bound -- counts only.
     status["extraction"].update(reextract_status())
+    # Removals the deletion guard holds (SS-1184): counts, share, reasons and
+    # whether a person approved them; never a path.
+    from sync.deletion_guard import HeldRemovals
+
+    status["removals_held"] = HeldRemovals().status()
     if request.args.get("live") == "1":
         body = load_last_sync_body()
         if body:
@@ -122,6 +127,31 @@ def sync_status():
                     "deep_scan_required_for_full_inventory": True,
                 }
     return jsonify(status), 200
+
+
+@sync_control_bp.route("/sync/removals/approve", methods=["POST"])
+@_apply_decorators
+def sync_removals_approve():
+    """A person approves the removals the deletion guard holds (SS-1184, GI-CONN-02).
+
+    ``{"count": n}``: n must equal the held count that ``GET /sync/status``
+    shows under ``removals_held``, so the approval is for what the person saw.
+    The next cycle removes exactly that set; a set that changed meanwhile is
+    held again with its new count. Answers ``{"approved": n}``, or 409 when
+    nothing is held or the count differs.
+    """
+    from sync.deletion_guard import HeldRemovals
+
+    body = request.get_json(silent=True) if request.is_json else None
+    count = body.get("count") if isinstance(body, dict) else None
+    if not isinstance(count, int) or isinstance(count, bool) or count < 1:
+        return jsonify({"error": "count must be the held count, a positive integer", "status": "error"}), 400
+    held = HeldRemovals()
+    if not held.approve(count):
+        return jsonify({"error": "nothing held with this count", "status": "error",
+                        "removals_held": held.status()}), 409
+    request_cycle_now()
+    return jsonify({"approved": count}), 200
 
 
 @sync_control_bp.route("/sync/doc-fields/requeue", methods=["POST"])

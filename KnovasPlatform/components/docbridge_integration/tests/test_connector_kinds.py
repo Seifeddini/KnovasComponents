@@ -30,6 +30,7 @@ from sync_component.identity import Store as SyncStore  # noqa: E402
 
 from platform_link import bootstrap  # noqa: E402
 from platform_link.agent import Agent as LinkAgent, Outcome  # noqa: E402
+from platform_link.agent import CAPABILITIES as CAPABILITIES_OF_LINK_AGENT  # noqa: E402
 from platform_link.client import PlatformClient as LinkClient  # noqa: E402
 from platform_link.identity import Store as LinkStore  # noqa: E402
 
@@ -80,6 +81,13 @@ class Ops:
 
     def check(self, source, config):
         return "source.ok", {"files": 12}
+
+    def approve(self, config):
+        self.calls.append(("approve", []))
+        return Outcome(retired=4)
+
+    def reject(self):
+        self.calls.append(("reject", []))
 
     def stop(self):
         self.stopped += 1
@@ -483,6 +491,44 @@ class TestConnectorLink:
         agent.tick()
         assert ops.calls[-1][0] == "apply"
         assert FOLDER not in json.dumps(platform.store.events(made["id"], 50), default=str)
+
+    def test_held_removals_wait_for_a_persons_approval_in_the_builder(self, platform, tmp_path):
+        """SS-1184: a dry run whose removals the deletion guard held is a held plan in the Platform; the person who
+        approves it, with a reason, sends approve_plan, and only then the connector removes (reported as an apply)."""
+        made, _, client, _ = self.linked(platform, tmp_path)
+
+        class Holding(Ops):
+            def dry_run(self, config):
+                self.calls.append(("dry_run", []))
+                return Outcome(status="held", added=1, retired=4, codes=["guard.share"],
+                               held=[{"mapping": "documents", "retire": {"document": 4}, "share": 0.4}])
+
+        ops = Holding()
+        agent = LinkAgent(client, ops, background=False)
+        assert "held_plans" in CAPABILITIES_OF_LINK_AGENT
+        platform.store.add_command(made["id"], "run", {"kind": "dry_run"}, None)
+        agent.tick()
+        run = platform.store.component_runs(made["id"])[0]
+        assert (run["kind"], run["status"], run["retired"]) == ("dry_run", "held", 4)
+        [plan] = platform.store.held_plans(made["id"])
+        assert (plan["mapping"], plan["retire"], plan["state"]) == ("documents", {"document": 4}, "held")
+        url = f"/builder/api/components/{made['id']}/plans/{plan['id']}"
+        assert platform.http.post(url, json={"approve": True}).status_code == 400, "an approval needs a reason"
+        assert platform.http.post(url, json={"approve": True, "reason": "Ordner umgezogen"}).status_code == 200
+        agent.tick()
+        assert ops.calls[-1] == ("approve", [])
+        run = platform.store.component_runs(made["id"])[0]
+        assert (run["kind"], run["status"], run["retired"]) == ("apply", "ok", 4)
+
+    def test_a_rejected_hold_drops_the_removals(self, platform, tmp_path):
+        made, _, client, _ = self.linked(platform, tmp_path)
+        ops = Ops()
+        agent = LinkAgent(client, ops, background=False)
+        plan = platform.store.add_held(made["id"], mapping="documents", retire={"document": 4}, share=0.4)
+        url = f"/builder/api/components/{made['id']}/plans/{plan}"
+        assert platform.http.post(url, json={"approve": False}).status_code == 200
+        agent.tick()
+        assert ops.calls == [("reject", [])]
 
     def test_a_schedule_only_ever_dry_runs(self, platform, tmp_path):
         made, _, client, _ = self.linked(platform, tmp_path)

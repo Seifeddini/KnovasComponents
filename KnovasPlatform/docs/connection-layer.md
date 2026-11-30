@@ -131,7 +131,10 @@ network is closed (`builder/sites.py`).
   Link"). A site that also runs the Knovas Connector has a second program that talks to Knovas: the Connector enrols
   with the Platform itself (`KnovasConnector/src/platform_link/`) and uploads and deletes documents with a tenant
   certificate of its own (`KnovasConnector/src/sync/knovas_uploader.py`, `semantix_cert.py`), outside this protocol, until it moves behind Link
-  (SS-580). "Only Link talks to Knovas" holds for a site without it.
+  (SS-580). "Only Link talks to Knovas" holds for a site without it. Its removals pass a deletion guard of its own since
+  2026-11-30 (SS-1184, `KnovasConnector/src/sync/deletion_guard.py`, the rule and defaults of brain-runner's), so
+  GI-CONN-02 holds on that path too; the Alloy model of every path into the Brain is
+  `lifecycles/brain_write_paths.als` (KnowledgeBase, SS-1189). Its card: [L3-knovas-connector](../../docs/components/L3-knovas-connector.md).
 
 ## Where to read next
 

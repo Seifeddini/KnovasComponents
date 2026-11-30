@@ -346,6 +346,15 @@ Read by `config.py`; see [operations.md](operations.md#re-extraction-after-an-ex
 |----------|---------|---------|
 | `RC_REEXTRACT_PER_CYCLE` | `100` | Documents re-extracted per cycle after `POST /sync/reextract/requeue` (the Platform's *Neu extrahieren*), on top of `RC_FIELDS_REUPLOAD_PER_CYCLE` and within `max_files_per_cycle` (range 1–10000; outside it the boot stops). Only a document whose upload would change is sent again — each such upload is billed. |
 
+### Deletion guard
+
+Read by `sync/deletion_guard.py`; see [operations.md](operations.md#stop-sync) ("Documents removed from the source"). An invalid value stops the boot.
+
+| Variable | Default | Meaning |
+|----------|---------|---------|
+| `RC_DELETE_GUARD_MAX_SHARE` | `0.2` | A cycle whose removals are more than this share of the tracked documents (and at least `RC_DELETE_GUARD_MIN`) removes nothing until a person approves (range 0–1). |
+| `RC_DELETE_GUARD_MIN` | `3` | Fewer removals than this never trip the share rule (range 1–1000000). A source that came back empty holds any removal. |
+
 ## Microsoft 365 (OneDrive / SharePoint) as the document source
 
 | Variable | Meaning |
