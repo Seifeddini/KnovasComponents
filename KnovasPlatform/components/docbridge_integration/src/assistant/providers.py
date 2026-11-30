@@ -63,6 +63,7 @@ This module is ASCII-only: umlauts are ``\\u`` escapes.
 from __future__ import annotations
 
 import logging
+import os
 import re
 import time
 from typing import Any, Callable, Dict, List, Optional, Union
@@ -127,6 +128,21 @@ ANTHROPIC_MIN_MAX_TOKENS = 8_000
 ANTHROPIC_EFFORT = "medium"
 ANTHROPIC_BETAS = ("server-side-fallback-2026-07-01",)
 ANTHROPIC_FALLBACKS = "default"
+#: The models whose «Wissensgraph» requests run in fast mode (``speed: "fast"``, the founder, 2026-11-30: an
+#: answer took about 8 s): the same model, up to 2.5x the output speed, twice the token price ($8 / $40 per MTok for
+#: Claude Opus 5.5), its own rate limit. A fast request that fails (its rate limit, capacity) is sent once more at
+#: standard speed. ``ASSISTANT_FAST_MODE`` = aus / off / 0 / false / nein in the environment switches it off.
+ANTHROPIC_FAST_MODELS = frozenset({"claude-opus-5-5"})
+FAST_MODE_ENV = "ASSISTANT_FAST_MODE"
+_FAST_MODE_OFF = frozenset({"aus", "off", "0", "false", "nein", "no"})
+
+
+def fast_mode_for(name: str) -> bool:
+    """Whether a request to model ``name`` asks for fast mode: one of ``ANTHROPIC_FAST_MODELS``, unless the
+    environment switches fast mode off."""
+    if name not in ANTHROPIC_FAST_MODELS:
+        return False
+    return os.environ.get(FAST_MODE_ENV, "").strip().lower() not in _FAST_MODE_OFF
 
 
 def model_fields(name: str, extra_betas: tuple = ()) -> Dict[str, Any]:
@@ -467,11 +483,12 @@ def _request_by_deadline(factory: ClientFactory, key: str, request: Dict[str, An
         # context.
         raise failure
     usage = getattr(response, "usage", None)
-    logger.info("Knovas Assistent: anthropic model=%s served_by=%s stop=%s input_tokens=%s output_tokens=%s ms=%d",
+    logger.info("Knovas Assistent: anthropic model=%s served_by=%s stop=%s input_tokens=%s output_tokens=%s "
+                "speed=%s ms=%d",
                 name, _safe_name(getattr(response, "model", None)),
                 _safe_name(getattr(response, "stop_reason", None)),
                 _count(getattr(usage, "input_tokens", None)), _count(getattr(usage, "output_tokens", None)),
-                _ms(started))
+                _safe_name(getattr(usage, "speed", None)), _ms(started))
     return response
 
 
@@ -606,8 +623,17 @@ def make_brain_graph_turn(*, api_key: Value, model: Value = DEFAULT_ANTHROPIC_MO
         }
         import anthropic  # the SDK; imported here so that the settings page does not load it
 
-        response = _request_by_deadline(client_factory or _sdk_client, key, request, deadline_at, clock, anthropic,
-                                        name)
+        factory = client_factory or _sdk_client
+        if fast_mode_for(name):
+            try:
+                response = _request_by_deadline(factory, key, {**request, "speed": "fast"}, deadline_at, clock,
+                                                anthropic, name)
+            except CoreError as exc:
+                logger.warning("Knovas Assistent: fast mode request failed (%s), again at standard speed model=%s",
+                               type(exc).__name__, name)
+                response = _request_by_deadline(factory, key, request, deadline_at, clock, anthropic, name)
+        else:
+            response = _request_by_deadline(factory, key, request, deadline_at, clock, anthropic, name)
         if getattr(response, "stop_reason", None) == "refusal":
             raise CoreFailed("anthropic_refusal")
         return response
