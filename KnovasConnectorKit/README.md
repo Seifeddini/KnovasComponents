@@ -18,7 +18,7 @@ runner or the Platform (SPEC-write-back-13).
 | `knovas_connector_kit.canonical` | Canonical JSON (RFC 8785, for the values the protocol allows) and the parameter hash a permit binds |
 | `knovas_connector_kit.permits` | Decoding and verifying permits (JWS compact, Ed25519, the key's window checked at the permit's `iat`; only the one canonical encoding; an unreadable token is `permit_bad_signature`, never an error), the pinned key ring |
 | `knovas_connector_kit.connector` | `Connector`: the base class; `handle(job)` checks the job and the answer against the contract, re-checks that each permit binds its own step, and turns an exception into `failed internal` logged by its type only |
-| `knovas_connector_kit.gate` | `LinkGate`: a reference of Knovas Link's checks in the Alloy model's order, with the used-permit store (a permit reserved before the connector runs, its first result never replaced) and the write log (every refusal too), for tests and the suite (Link has its own implementation) |
+| `knovas_connector_kit.gate` | `LinkGate`: a reference of Knovas Link's checks in the Alloy model's order, with the used-permit store (a permit reserved before the connector runs, its first result never replaced) and the write log (every refusal too), for tests and the suite. It covers every step of "What Knovas Link checks" (1 to 8); Link has its own implementation, and `KnovasLink/tests/test_protocol_v2.py::test_links_verdicts_agree_with_the_kits_reference` holds the two together, refusal by refusal |
 | `knovas_connector_kit.example` | A fake source of records and an example connector over it, with its harness |
 | `knovas_connector_kit.conformance` | The conformance suite: seven properties, a report with its SHA-256 |
 
