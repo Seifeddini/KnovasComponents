@@ -47,3 +47,7 @@ title is «Hey <first name>, was möchtest du wissen?», the first word of the p
 `test_pmvp27_ask_and_search_acceptance.py`: `START_TITLE` is the part after the greeting, and
 `test_the_start_page_has_its_title_and_one_box` asks for one `<h1>` that is "Hey", an optional name and that part.
 The rest of the Platform still says «Sie»; only this title says «du», as he wrote it.
+
+Later the same day the founding engineer chose «Sie» throughout ("Alles auf Sie zurück"): the title is «Guten Tag
+<first name>, was möchten Sie wissen?», «Guten Tag, was möchten Sie wissen?» without a name. Frozen change: the
+test's `START_TITLE` and the greeting word in `test_the_start_page_has_its_title_and_one_box`.
