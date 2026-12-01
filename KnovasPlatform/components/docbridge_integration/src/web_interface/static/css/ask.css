@@ -19,8 +19,21 @@
 .ask-turn { min-width: 0; scroll-margin-top: var(--k-space-md); }
 .ask-turn + .ask-turn {
     margin-top: var(--k-space-xl);
-    padding-top: var(--k-space-lg);
+    padding-top: var(--k-space-xl);
     border-top: 1px solid var(--k-color-border);
+}
+/* A chat page sets its own rhythm (the parts' column puts the same gap between all its children): the turns their
+   room above, the box its room above, nothing after the last thing of a turn. */
+.k-page:has(> .ask-turn) { gap: 0; }
+.ask-turn > :last-child,
+.ask-turn > .ask-answer > :last-child { margin-bottom: 0; }
+/* The first question is the page head (h1); it looks as every later question does, with the same room under it. */
+.ask-turn > .k-page-head { margin: 0 0 var(--k-space-md); }
+.ask-turn > .k-page-head .k-title {
+    margin: 0;
+    font-size: var(--k-text-xl);
+    line-height: var(--k-leading-snug);
+    overflow-wrap: anywhere;
 }
 .ask-turn-question {
     margin: 0 0 var(--k-space-md);
@@ -337,7 +350,7 @@
 .ask-reply {
     min-width: 0;
     margin: 0 0 var(--k-space-md);
-    padding: var(--k-space-sm) var(--k-space-md);
+    padding: var(--k-space-md);
     border-radius: var(--k-radius-lg);
     background: var(--k-color-accent-soft);
 }
@@ -348,7 +361,7 @@
     flex-wrap: wrap;
     align-items: baseline;
     gap: var(--k-space-2xs) var(--k-space-sm);
-    margin: 0 0 var(--k-space-2xs);
+    margin: 0 0 var(--k-space-xs);
 }
 .ask-reply-who {
     font-size: var(--k-text-xs);
@@ -372,14 +385,13 @@
 }
 
 /* --- «Direkt»: the language model's answer without sources (PMVP-28) ------------------------------------------ */
-/* The assistant speaking, as a reply is, but set apart from a checked answer: a neutral surface with a left edge in
-   the warning tone, and beside the name the notice «Direkt vom Modell · ohne Quellen, nicht geprüft» in that tone.
+/* The assistant speaking, as a reply is, but set apart from a checked answer: a quiet card (the sunken surface, a
+   thin border all round), and beside the name the notice «Direkt vom Modell · ohne Quellen, nicht geprüft» in the
+   warning tone; the notice is the mark, the card has no coloured edge (founding engineer, 2026-12-01).
    Inside, the safe Markdown direct_markdown.render_direct draws (headings h3–h6, lists, quotes, code). Nothing in it
    is wider than the column: words wrap anywhere, a code block scrolls inside itself. Tokens only (light and dark). */
 .ask-reply.ask-direct {
     border: 1px solid var(--k-color-border);
-    border-left: 3px solid var(--k-color-warning-fg);
-    border-radius: 0 var(--k-radius-lg) var(--k-radius-lg) 0;
     background: var(--k-color-surface-sunken);
 }
 .ask-direct-note {
@@ -499,6 +511,33 @@
     border-radius: var(--k-radius-lg);
     background: var(--k-color-surface);
     box-shadow: var(--k-shadow-raised);
+}
+/* On a chat page the box follows the last turn and stays at the bottom of the window while the turns scroll under it;
+   a band of the page's colour under it and a fade over it keep text from showing round it. */
+.ask-turn ~ .ask-again,
+.ask-turn ~ .ask-pending ~ .ask-again {
+    position: sticky;
+    bottom: var(--k-space-md);
+    z-index: 2;
+    margin-top: var(--k-space-xl);
+}
+.ask-turn ~ .ask-again::before,
+.ask-turn ~ .ask-again::after {
+    content: "";
+    position: absolute;
+    left: -1px;
+    right: -1px;
+    pointer-events: none;
+}
+.ask-turn ~ .ask-again::before {
+    bottom: calc(100% + 1px);
+    height: var(--k-space-lg);
+    background: linear-gradient(to bottom, transparent, var(--k-color-page));
+}
+.ask-turn ~ .ask-again::after {
+    top: calc(100% + 1px);
+    height: var(--k-space-md);
+    background: var(--k-color-page);
 }
 .ask-again:focus-within { border-color: var(--k-color-accent); outline: 2px solid var(--k-color-focus); outline-offset: 0; }
 .ask-again-input {
@@ -695,6 +734,8 @@ select.ask-model:focus-visible { outline: 2px solid var(--k-color-focus); outlin
    sunken surface with a light sweeping across them; with reduced motion the bars stand still. */
 .ask-pending { display: flex; flex-direction: column; gap: var(--k-space-md); min-width: 0; }
 .ask-pending[hidden] { display: none; }
+/* On a chat page it stands as the next turn will: under a line, with a turn's room. */
+.ask-turn ~ .ask-pending { margin-top: var(--k-space-xl); padding-top: var(--k-space-xl); border-top: 1px solid var(--k-color-border); }
 .ask-pending-question { margin: 0; overflow-wrap: anywhere; unicode-bidi: isolate; }
 .ask-skeleton { display: flex; flex-direction: column; gap: var(--k-space-xs); }
 .ask-skeleton--sources { flex-direction: row; flex-wrap: wrap; margin-top: var(--k-space-2xs); }
@@ -787,7 +828,7 @@ select.ask-model:focus-visible { outline: 2px solid var(--k-color-focus); outlin
 
 /* --- deleting a chat: a quiet button under the box -------------------------- */
 /* A link to the confirmation page; with JavaScript it opens the Knovas dialog (parts.css, .k-dialog). */
-.ask-delete { margin: var(--k-space-sm) 0 0; text-align: right; }
+.ask-delete { margin: var(--k-space-md) 0 0; text-align: right; }
 .ask-delete-button {
     display: inline-block;
     padding: var(--k-space-3xs) var(--k-space-xs);

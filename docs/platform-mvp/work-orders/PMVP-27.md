@@ -560,3 +560,10 @@ Antworten smooth anzeigen lassen". There is no streaming (every statement is che
 - Then (2026-12-01): the start page's title greets by first name, «Guten Tag <first name>, was möchten Sie wissen?» (first «Hey …, was möchtest du wissen?», back to Sie the same day)
   (`assistant_routes.start_title`, the first word of the display name), with 24px under it
   (`decisions/PMVP-27-menu-names.md`; the frozen title test changed by the coordinator).
+- Then (2026-12-01, the founding engineer: "das layout und abstände beim chat interface sind noch nicht gut", looked at
+  with Playwright at 1440, 1920 and 390 px, light and dark): a chat page sets its own rhythm (`ask.css`; the parts'
+  column gap is 0 there): the first question (the page head) looks as every later one (22px, 16px under it), 32px
+  above and under the line between turns, nothing after a turn's last element; the box stays at the bottom of the
+  window while the turns scroll under it (`position: sticky`, a band of the page colour under it and a fade over it);
+  «Gespräch löschen» 16px under the box; a reply has the same padding on every side; the skeleton on a chat page stands
+  as the next turn will (under a line).

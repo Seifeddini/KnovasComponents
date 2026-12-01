@@ -372,3 +372,7 @@ which is not in the venv).
 - The Core's temperature for a direct answer (0.2) may be low for general questions; a knob would be a new setting.
 - At 390 px the send button sits on its own line when the switch is shown; a compact switch (icons or shorter labels)
   would keep one line, a design question.
+
+**Note (2026-12-01).** The founding engineer did not like the yellow left edge of a direct answer: the block is now a
+quiet card (the sunken surface, a thin border all round, the reply's radius); the notice «Direkt vom Modell · ohne
+Quellen, nicht geprüft» in the warning tone beside the name is the mark (`ask.css`, `.ask-reply.ask-direct`).
