@@ -563,7 +563,7 @@ select.ask-model:focus-visible { outline: 2px solid var(--k-color-focus); outlin
 }
 .ask-start .k-page { gap: var(--k-space-md); }
 .ask-start-title {
-    margin: 0;
+    margin: 0 0 var(--k-space-lg);
     text-align: center;
     font-size: var(--k-text-2xl);
     font-weight: var(--k-weight-semibold);

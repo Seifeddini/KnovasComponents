@@ -557,3 +557,6 @@ Antworten smooth anzeigen lassen". There is no streaming (every statement is che
   only, so a chat reopened from the list shows still. With reduced motion nothing moves and the bars stand still.
 - Then: on a wide window the chat column drifted left (the shared `.container` is capped at 1360px and left-aligned
   for the search). `ask.html`'s container takes `.ask-container` (no cap), so the column stays in the middle.
+- Then (2026-12-01): the start page's title greets by first name, «Hey <first name>, was möchtest du wissen?»
+  (`assistant_routes.start_title`, the first word of the display name), with 24px under it
+  (`decisions/PMVP-27-menu-names.md`; the frozen title test changed by the coordinator).

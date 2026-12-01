@@ -38,3 +38,12 @@ In a narrow window the button stands in the top row beside the logo. Frozen chan
 `test_neue_frage_stands_after_the_menu_and_leads_to_the_start_page` became
 `test_neuer_chat_stands_above_the_menu_and_leads_to_the_start_page`, its last line asking for the link before the
 menu. A person without chats sees the button and no chat block.
+
+## Then: the start page greets by name (founding engineer, 2026-12-01)
+
+"zwischen Titel und Chat-Eingabe etwas Abstand und der Text: Hey <Name des Users>, was möchtest du wissen?". The
+title is «Hey <first name>, was möchtest du wissen?», the first word of the person's display name (`users.display_name`),
+«Hey, was möchtest du wissen?» without one; 24px more room under it. Frozen change in
+`test_pmvp27_ask_and_search_acceptance.py`: `START_TITLE` is the part after the greeting, and
+`test_the_start_page_has_its_title_and_one_box` asks for one `<h1>` that is "Hey", an optional name and that part.
+The rest of the Platform still says «Sie»; only this title says «du», as he wrote it.

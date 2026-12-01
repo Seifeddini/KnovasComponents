@@ -17,7 +17,7 @@ instead of answering from general knowledge. Answers are signed «Knovas Assiste
 ## What a person can do with it
 
 - **Ask under «Assistent»** (PMVP-27, built 30 Nov, not verified): the Workspace's menu has two entries, «Assistent» and
-  «Dokumentensuche». «Assistent» opens a chat start page: «Was möchten Sie wissen?» in the middle, one large box under it, the
+  «Dokumentensuche». «Assistent» opens a chat start page: «Hey <first name>, was möchtest du wissen?» in the middle, one large box under it, the
   model picker at its bottom left and the send button at its right; Enter sends, Shift+Enter starts a new line.
   «Dokumentensuche» is the document search and nothing else. (Until PMVP-27 one box on the search page asked or searched,
   with a switch "Fragen / Suchen", PMVP-22a.)
@@ -221,6 +221,7 @@ default.
 | 22 Nov | founder | «Brain-Werkzeuge»: the LLM with access to the Brain's MCP tools, as an answer mode now; only without «Ein» |
 | 30 Nov | founding engineer | «Knovas LLM» (PMVP-26): the usage table is `llm_usage` with the columns `input_count` and `output_count`; the audit row of a resolved pseudonym does not name the person; usage stands on «Einstellungen»; no temperature is sent; a changed settings key stops the provider until the old key is back, and no new secret can be started |
 | 30 Nov | founding engineer | PMVP-27: «Fragen» and «Suchen» apart, a chat start page («Was möchten Sie wissen?»), an administrator allows the models people may choose (Anthropic: `assistant.models`; Knovas LLM: `assistant.knovas_llm_models`, not checked against the gateway; Knovas (the Core): no picker); the server answers with the chosen allowed model and refuses any other; the default is preselected and nothing about the model is stored; the picker names models, answers stay «Knovas Assistent»; a Knovas dialog instead of the browser's for every confirmation |
+| 1 Dec | founding engineer | The start page greets by first name, «Hey <first name>, was möchtest du wissen?» (the first word of the display name; «Hey, …» without one), with more room between title and box; the coordinator changed PMVP-27's frozen title test for it (`decisions/PMVP-27-menu-names.md`) |
 | 30 Nov | founding engineer | After seeing PMVP-27's build: the two entries are named «Assistent» (the chat) and «Dokumentensuche» (the classic search), so it is clear which is which; «+ Neue Frage» becomes «+ Neuer Chat». Addresses, order and icons stay; the coordinator changed PMVP-27's and PMVP-11's frozen tests for it (`decisions/PMVP-27-menu-names.md`) |
 
 ## Known limits and open points
