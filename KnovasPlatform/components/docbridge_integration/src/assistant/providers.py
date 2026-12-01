@@ -79,6 +79,9 @@ SETTING_ENABLED = "assistant.enabled"
 SETTING_PROVIDER = "assistant.provider"
 SETTING_MODEL = "assistant.model"
 SETTING_API_KEY = "assistant.anthropic_api_key"
+#: OpenAI's key (DEC-0086). A secret of the same registry, never a second store. Further connections:
+#: ``assistant.backends``.
+SETTING_OPENAI_KEY = "assistant.openai_api_key"
 #: \u00abBrain-Werkzeuge\u00bb (PMVP-20 brain-mcp): the answer mode, the gateway's address and the company's gateway key.
 SETTING_MODE = "assistant.mode"
 SETTING_BRAIN_MCP_URL = "assistant.brain_mcp_url"
@@ -95,7 +98,8 @@ MODES = (MODE_PASSAGES, MODE_BRAIN_MCP, MODE_BRAIN_GRAPH)
 
 PROVIDER_KNOVAS = "knovas"
 PROVIDER_ANTHROPIC = "anthropic"
-PROVIDERS = (PROVIDER_KNOVAS, PROVIDER_ANTHROPIC)
+PROVIDER_OPENAI = "openai"
+PROVIDERS = (PROVIDER_KNOVAS, PROVIDER_ANTHROPIC, PROVIDER_OPENAI)
 
 #: The models the customer may choose. ``claude-haiku-4-5`` (previous generation, still served) is offered as an
 #: approximate stand-in for a smaller, self-hosted open model (the founder, 2026-11-28): it is asked without the
@@ -165,7 +169,8 @@ def chosen_mode(value: Any) -> Optional[str]:
 
 def make_anthropic_generate(*, api_key: Value, model: Value = DEFAULT_ANTHROPIC_MODEL,
                             client_factory: Optional[ClientFactory] = None,
-                            time_left: Optional[Callable[[], float]] = None) -> GenerateFn:
+                            time_left: Optional[Callable[[], float]] = None,
+                            allowed: Value = None) -> GenerateFn:
     """``generate(*, system_instruction, messages, max_tokens) -> str`` through Claude.
 
     ``api_key`` and ``model`` are values or callables giving them; callables are asked on every call (the
@@ -184,8 +189,11 @@ def make_anthropic_generate(*, api_key: Value, model: Value = DEFAULT_ANTHROPIC_
             logger.warning("Knovas Assistent: provider anthropic has no API key")
             raise CoreFailed("anthropic_key_missing")
         name = _text(_read(model)) or DEFAULT_ANTHROPIC_MODEL
-        if name not in ANTHROPIC_MODELS:
-            logger.warning("Knovas Assistent: the model is not one of %s", ", ".join(ANTHROPIC_MODELS))
+        offered = _read(allowed) if allowed is not None else ANTHROPIC_MODELS
+        if isinstance(offered, str):
+            offered = (offered,)
+        if name not in tuple(offered or ()):
+            logger.warning("Knovas Assistent: the model is not one of %s", ", ".join(tuple(offered or ())))
             raise CoreFailed("anthropic_model_unknown")
         request = {
             "model": name,
@@ -660,10 +668,15 @@ KEY_MISSING_TEXT = (
     "Anbieter anthropic ist gew\u00e4hlt, aber es ist kein lesbarer Schl\u00fcssel gesetzt: "
     "So kann der Knovas Assistent nicht antworten."
 )
+OPENAI_KEY_MISSING_TEXT = (
+    "Anbieter openai ist gew\u00e4hlt, aber es ist kein lesbarer Schl\u00fcssel gesetzt: "
+    "So kann der Knovas Assistent nicht antworten."
+)
 
 
 def connection_test(api_key: Optional[str], model: Any, *,
-                    client_factory: Optional[ClientFactory] = None) -> Dict[str, Any]:
+                    client_factory: Optional[ClientFactory] = None,
+                    allowed: Any = None) -> Dict[str, Any]:
     """One call to Claude with an invented passage and question, as the assistant would make it.
 
     ``{"ok": True, "message": "funktioniert", "model": ...}`` or ``{"ok": False, "error": <plain text>,
@@ -680,7 +693,8 @@ def connection_test(api_key: Optional[str], model: Any, *,
         passage = Passage(number=1, pointer="verbindungstest", title="Verbindungstest", page=None,
                           text=TEST_PASSAGE)
         system_instruction, messages = compose(TEST_QUESTION, [passage])
-        generate = make_anthropic_generate(api_key=api_key, model=name, client_factory=client_factory)
+        generate = make_anthropic_generate(api_key=api_key, model=name, client_factory=client_factory,
+                                           allowed=allowed)
         try:
             generate(system_instruction=system_instruction, messages=messages, max_tokens=DEFAULT_MAX_TOKENS)
         except CoreBusy as exc:
@@ -715,6 +729,8 @@ def settings_problems(settings: Any) -> Dict[str, str]:
         provider = chosen_provider(settings.value(SETTING_PROVIDER))
         if provider == PROVIDER_ANTHROPIC and not _text(settings.secret(SETTING_API_KEY)):
             problems[SETTING_API_KEY] = KEY_MISSING_TEXT
+        if provider == PROVIDER_OPENAI and not _text(settings.secret(SETTING_OPENAI_KEY)):
+            problems[SETTING_OPENAI_KEY] = OPENAI_KEY_MISSING_TEXT
         mode = chosen_mode(settings.value(SETTING_MODE))
         if mode == MODE_BRAIN_GRAPH and provider != PROVIDER_ANTHROPIC:
             problems[SETTING_MODE] = BRAIN_GRAPH_NEEDS_ANTHROPIC

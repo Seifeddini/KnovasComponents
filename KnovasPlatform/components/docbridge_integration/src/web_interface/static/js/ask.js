@@ -135,6 +135,20 @@
     // --- the boxes of the ask page: a new question or a follow-up ------------------------------------------
     Array.prototype.forEach.call(document.querySelectorAll('form.ask-again'), function (again) {
         var againWait = waiting(again, again.querySelector('button[type="submit"]'));
+        var field = again.querySelector('.ask-again-input');
+        // Enter sends. Shift+Enter keeps a new line in the box, as in a normal chat.
+        if (field && field.tagName === 'TEXTAREA') {
+            field.addEventListener('keydown', function (event) {
+                if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
+                event.preventDefault();
+                if (againWait.sending()) return;
+                if (typeof again.requestSubmit === 'function') again.requestSubmit();
+                else {
+                    var button = again.querySelector('button[type="submit"]');
+                    if (button) button.click();
+                }
+            });
+        }
         again.addEventListener('submit', function (event) {
             if (againWait.sending()) {
                 event.preventDefault();

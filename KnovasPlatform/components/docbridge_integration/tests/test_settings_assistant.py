@@ -1,9 +1,10 @@
 """PMVP-25: the Knovas Assistent's four entries on the settings page.
 
 The registry (the switch off by default and pinned by ASSISTANT_ENABLED, the provider, the model with its prices,
-the key as a secret), the page (administrators only, as every other entry; the key never comes back; the page
-says when anthropic is chosen without a key) and "Verbindung testen" (administrators only, behind the CSRF gate,
-one call with invented text, the plain outcome, the outcome class only in the log). No test reaches Anthropic.
+the Anthropic key and the OpenAI key as secrets), the page (administrators only, as every other entry; a key never
+comes back; the page says when anthropic or openai is chosen without a key) and "Verbindung testen" (administrators
+only, behind the CSRF gate, one call with invented text, the plain outcome, the outcome class only in the log).
+No test reaches Anthropic or OpenAI.
 """
 from __future__ import annotations
 
@@ -22,7 +23,8 @@ from test_assistant_providers import KEY, FakeAnthropic, message, text
 from web_interface.settings_routes import create_settings_blueprint
 
 ROLES = ("admin", "approver", "ingestion_manager", "member")
-ASSISTANT_KEYS = ("assistant.enabled", "assistant.provider", "assistant.model", "assistant.anthropic_api_key")
+ASSISTANT_KEYS = ("assistant.enabled", "assistant.provider", "assistant.model", "assistant.anthropic_api_key",
+                  "assistant.openai_api_key")
 needs_db = pytest.mark.skipif(not platform_db_reachable(), reason="No PostgreSQL for the Platform's tests")
 
 
@@ -111,18 +113,20 @@ def _save(resolver, **values):
 # --- the registry -------------------------------------------------------------------------------------
 
 
-def test_the_four_entries_are_registered_for_the_whole_installation():
+def test_the_assistant_entries_are_registered_for_the_whole_installation():
     for key in ASSISTANT_KEYS:
         s = ps.REGISTRY[key]
         assert s.scope == "installation" and s.label and s.help
     assert ps.REGISTRY["assistant.enabled"].kind == "choice"
     assert ps.REGISTRY["assistant.enabled"].choices == ("aus", "an")
     assert ps.REGISTRY["assistant.enabled"].env == ("ASSISTANT_ENABLED",)
-    assert ps.REGISTRY["assistant.provider"].choices == ("knovas", "anthropic")
+    assert ps.REGISTRY["assistant.provider"].choices == ("knovas", "anthropic", "openai")
     assert ps.REGISTRY["assistant.model"].choices == ("claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5",
                                                       "claude-haiku-4-5")
     assert ps.REGISTRY["assistant.anthropic_api_key"].kind == "secret"
     assert ps.REGISTRY["assistant.anthropic_api_key"].file_key is None     # never read from a file
+    assert ps.REGISTRY["assistant.openai_api_key"].kind == "secret"
+    assert ps.REGISTRY["assistant.openai_api_key"].file_key is None
 
 
 def test_the_page_and_the_assistant_name_the_same_entries():
@@ -131,7 +135,7 @@ def test_the_page_and_the_assistant_name_the_same_entries():
     assert (settings_routes.ASSISTANT_KEY, settings_routes.ASSISTANT_MODEL) == (providers.SETTING_API_KEY,
                                                                                 providers.SETTING_MODEL)
     assert set(ASSISTANT_KEYS) == {providers.SETTING_ENABLED, providers.SETTING_PROVIDER, providers.SETTING_MODEL,
-                                   providers.SETTING_API_KEY}
+                                   providers.SETTING_API_KEY, providers.SETTING_OPENAI_KEY}
     assert ps.REGISTRY[providers.SETTING_MODEL].choices == providers.ANTHROPIC_MODELS
     assert ps.REGISTRY[providers.SETTING_PROVIDER].choices == providers.PROVIDERS
 
@@ -163,7 +167,7 @@ def test_the_deployment_pins_the_switch(tmp_path):
         r.save(ADMIN, {"assistant.enabled": "aus"}, roles=ROLES)
 
 
-@pytest.mark.parametrize("key, raw", [("assistant.enabled", "vielleicht"), ("assistant.provider", "openai"),
+@pytest.mark.parametrize("key, raw", [("assistant.enabled", "vielleicht"), ("assistant.provider", "gemini"),
                                       ("assistant.model", "claude-3-opus")])
 def test_a_value_not_offered_is_refused(resolver, key, raw):
     with pytest.raises(ps.SettingError):

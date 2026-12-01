@@ -3,8 +3,8 @@
 {# The pages of the Knovas Assistent (PMVP-22a, PMVP-23; web_interface/assistant_routes.py).
 
    view 'turns': a chat (GET /fragen/<id>) or one reply that is not stored (busy, failed, an expired form, a write
-   that failed). Every turn in order: the first question as the page head, later ones as a heading of the next
-   level, each answer as it was drawn when new:
+   that failed). A thread, oldest first: each question is a message from the person (the first is the page's h1,
+   a later one an h2), and each answer is the assistant's reply under it, drawn as it was when new:
    answered:  the assistant's lead-in when it gave one; each statement with its numbered reference; the reference
               opens the statement's quote right under it (a card: the document's title and page, the quote, a link
               that opens the document); then, under an answer of «Wissensgraph» that has one (PMVP-20 brain-graph),
@@ -166,16 +166,28 @@
                 </p>
                 {% endif %}
             {% else %}
+                <ol class="ask-thread">
                 {% for t in turns %}
-                <section class="ask-turn"{% if t.anchor %} id="{{ t.anchor }}"{% endif %}>
-                {% if loop.first %}
-                {% if t.question %}{{ parts.page_head(t.question) }}{% endif %}
-                {% elif t.question %}
-                <h2 class="ask-turn-question" dir="auto">{{ t.question }}</h2>
+                <li class="ask-turn"{% if t.anchor %} id="{{ t.anchor }}"{% endif %}>
+                {% if t.question %}
+                <article class="ask-msg ask-msg--user">
+                    <p class="ask-msg-who">Sie</p>
+                    {% if loop.first %}
+                    {{ parts.page_head(t.question) }}
+                    {% else %}
+                    <h2 class="ask-turn-question" dir="auto">{{ t.question }}</h2>
+                    {% endif %}
+                </article>
                 {% endif %}
-                {{ answer(t) }}
-                </section>
+                {% if t.status or t.notice %}
+                <article class="ask-msg ask-msg--assistant">
+                    <p class="ask-msg-who">Knovas Assistent</p>
+                    {{ answer(t) }}
+                </article>
+                {% endif %}
+                </li>
                 {% endfor %}
+                </ol>
 
                 {% if chat_id %}
                 <form class="ask-again" method="post" action="{{ url_for('assistant.follow_up', chat_id=chat_id) }}">
@@ -184,9 +196,8 @@
                 {% endif %}
                     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                     <label class="ask-sr" for="askAgain">{% if chat_id %}Nachfrage{% else %}Neue Frage{% endif %}</label>
-                    <input class="ask-again-input" id="askAgain" name="question" type="text" autocomplete="off"
-                           value="{{ box_value }}"
-                           placeholder="{% if chat_id %}Nachfragen oder etwas Neues fragen …{% else %}Etwas Neues fragen …{% endif %}" required>
+                    <textarea class="ask-again-input" id="askAgain" name="question" rows="2" autocomplete="off"
+                              placeholder="{% if chat_id %}Nachfragen oder etwas Neues fragen …{% else %}Etwas Neues fragen …{% endif %}" required>{{ box_value }}</textarea>
                     <button type="submit" class="btn btn-primary">Fragen</button>
                 </form>
                 <p class="ask-wait" role="status" aria-live="polite" data-wait-slow-ms="20000" data-wait-giveup-ms="170000"></p>

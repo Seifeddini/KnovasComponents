@@ -9,20 +9,55 @@
 /* --- the answer ------------------------------------------------------------ */
 .ask-main { padding-top: var(--k-space-lg); }
 
-/* --- a chat: one section per turn (PMVP-23) --------------------------------- */
-/* The first question is the page head; a later one is a heading of the next level over its answer. The 303 after a
-   question lands on the newest turn's section (its id), so it keeps a little room above it. */
-.ask-turn { min-width: 0; scroll-margin-top: var(--k-space-md); }
-.ask-turn + .ask-turn {
-    margin-top: var(--k-space-xl);
-    padding-top: var(--k-space-lg);
-    border-top: 1px solid var(--k-color-border);
+/* --- a chat: a thread, oldest first (PMVP-23, a normal back-and-forth) ------ */
+/* The person's message, then the assistant's reply. The 303 after a question lands on the newest turn (its id). */
+.ask-thread {
+    display: flex;
+    flex-direction: column;
+    gap: var(--k-space-md);
+    margin: 0;
+    padding: 0;
+    list-style: none;
 }
-.ask-turn-question {
-    margin: 0 0 var(--k-space-md);
-    font-size: var(--k-text-xl);
+.ask-turn {
+    display: flex;
+    flex-direction: column;
+    gap: var(--k-space-xs);
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    scroll-margin-top: var(--k-space-md);
+}
+.ask-msg {
+    min-width: 0;
+    padding: var(--k-space-sm) var(--k-space-md);
+    border: 1px solid var(--k-color-border);
+    border-radius: var(--k-radius-lg);
+}
+.ask-msg--user {
+    align-self: flex-end;
+    width: fit-content;
+    max-width: 100%;
+    background: var(--k-color-surface-sunken);
+}
+.ask-msg--assistant {
+    align-self: stretch;
+    background: var(--k-color-surface);
+}
+.ask-msg-who {
+    margin: 0 0 var(--k-space-2xs);
+    font-size: var(--k-text-xs);
     font-weight: var(--k-weight-semibold);
-    line-height: var(--k-leading-snug);
+    color: var(--k-color-text-muted);
+}
+.ask-thread .k-page-head { margin: 0; }
+.ask-thread .k-title,
+.ask-turn-question {
+    margin: 0;
+    font-size: var(--k-text-base);
+    font-weight: var(--k-weight-medium);
+    line-height: var(--k-leading-normal);
     color: var(--k-color-text-strong);
     overflow-wrap: anywhere;
 }
@@ -411,7 +446,7 @@
 .ask-again {
     display: flex;
     gap: var(--k-space-xs);
-    align-items: center;
+    align-items: flex-end;
     margin-top: var(--k-space-md);
     padding: var(--k-space-xs) var(--k-space-xs) var(--k-space-xs) var(--k-space-md);
     border: 1px solid var(--k-color-border-strong);
@@ -423,11 +458,15 @@
 .ask-again-input {
     flex: 1 1 auto;
     min-width: 0;
+    max-height: 8rem;
     padding: var(--k-space-xs) 0;
     border: 0;
     background: transparent;
+    font: inherit;
     font-size: var(--k-text-base);
+    line-height: var(--k-leading-normal);
     color: var(--k-color-text);
+    resize: vertical;
 }
 .ask-again-input:focus { outline: none; }
 
