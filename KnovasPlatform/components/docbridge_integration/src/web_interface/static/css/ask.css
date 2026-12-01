@@ -570,6 +570,68 @@ select.ask-model:focus-visible { outline: 2px solid var(--k-color-focus); outlin
 }
 .ask-start .ask-again { margin-top: 0; }
 
+/* --- while a question is answered: the question and a skeleton of the answer ---- */
+/* ask.html's .ask-pending, shown by ask.js where the answer will stand: on a chat page right above the box, on the
+   start page in place of the title (the page then stands at the top, as the chat page it leads to). Bars on the
+   sunken surface with a light sweeping across them; with reduced motion the bars stand still. */
+.ask-pending { display: flex; flex-direction: column; gap: var(--k-space-md); min-width: 0; }
+.ask-pending[hidden] { display: none; }
+.ask-pending-question { margin: 0; overflow-wrap: anywhere; unicode-bidi: isolate; }
+.ask-skeleton { display: flex; flex-direction: column; gap: var(--k-space-xs); }
+.ask-skeleton--sources { flex-direction: row; flex-wrap: wrap; margin-top: var(--k-space-2xs); }
+.ask-skeleton-line,
+.ask-skeleton-chip {
+    position: relative;
+    display: block;
+    overflow: hidden;
+    height: var(--k-space-sm);
+    border-radius: var(--k-radius-full);
+    background: var(--k-skeleton);
+}
+.ask-skeleton-line:nth-child(2) { width: 94%; }
+.ask-skeleton-line:nth-child(3) { width: 97%; }
+.ask-skeleton-line--short { width: 58%; }
+.ask-skeleton-chip {
+    width: calc(var(--k-space-5xl) + var(--k-space-xl));
+    height: var(--k-space-lg);
+    border-radius: var(--k-radius-md);
+}
+.ask-skeleton-line::after,
+.ask-skeleton-chip::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    transform: translateX(-100%);
+    background: linear-gradient(90deg, transparent, var(--k-skeleton-sheen), transparent);
+}
+.ask-start-sent { padding-top: var(--k-space-md); }
+
+/* The round just answered (the page opens at its #runde-N after a question): the answer arrives instead of standing
+   there at once, the statements one after another, then what stands under them. Reopening a chat from the list
+   opens at no round and shows it still. */
+@media (prefers-reduced-motion: no-preference) {
+    .ask-pending:not([hidden]) { animation: ask-arrive var(--k-duration-base) var(--k-ease-out) both; }
+    .ask-skeleton-line::after,
+    .ask-skeleton-chip::after { animation: ask-sweep 1.4s linear infinite; }
+    .ask-turn:target .ask-answer > p,
+    .ask-turn:target > :not(.k-page-head):not(.ask-turn-question):not(.ask-answer):not(.ask-quote) {
+        animation: ask-arrive var(--k-duration-base) var(--k-ease-out) both;
+    }
+    .ask-turn:target .ask-answer > p:nth-of-type(2) { animation-delay: 50ms; }
+    .ask-turn:target .ask-answer > p:nth-of-type(3) { animation-delay: 100ms; }
+    .ask-turn:target .ask-answer > p:nth-of-type(4) { animation-delay: 150ms; }
+    .ask-turn:target .ask-answer > p:nth-of-type(5) { animation-delay: 200ms; }
+    .ask-turn:target .ask-answer > p:nth-of-type(n+6) { animation-delay: 250ms; }
+    .ask-turn:target > .ask-answer ~ * { animation-delay: 200ms; }
+}
+@keyframes ask-arrive {
+    from { opacity: 0; transform: translateY(calc(var(--k-space-2xs) + 2px)); }
+    to { opacity: 1; transform: none; }
+}
+@keyframes ask-sweep {
+    to { transform: translateX(100%); }
+}
+
 /* --- the waiting line under a box (PMVP-24) ---------------------------------- */
 /* An empty status line until a question is sent; ask.js then writes one of its three texts into it. While the
    question is on its way a small dot before the text breathes quietly (the text itself keeps its contrast); with

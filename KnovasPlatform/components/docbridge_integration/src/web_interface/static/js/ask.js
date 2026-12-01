@@ -21,6 +21,10 @@
    Enter or click while waiting sends nothing. On pageshow (back and forward) the box is reset. The line's texts are
    the three fixed ones below, set as text; nothing else is written.
 
+   The skeleton (ask.html's .ask-pending before each box): while the question is on its way it shows the question
+   (set as text) and grey bars where the answer will stand; on the start page the title steps aside and the page
+   stands at the top, as the chat page it leads to. Given up, or back on the page (pageshow), it is hidden again.
+
    No markup is written from text: only attributes, classes, styles and the hidden property change. */
 (function () {
     'use strict';
@@ -36,7 +40,8 @@
     var GIVE_UP_MS = 170000;
 
     // The waiting of one box: its status line is inside the form or right after it (ask.html).
-    var waiting = function (form, button) {
+    var waiting = function (form, button, shown) {
+        shown = shown || { start: function () {}, stop: function () {} };
         var line = form.querySelector('.ask-wait');
         var next = form.nextElementSibling;
         if (!line && next && next.classList.contains('ask-wait')) line = next;
@@ -60,6 +65,7 @@
             sending = false;
             if (button) button.disabled = false;
             say(0);
+            shown.stop();
         };
         window.addEventListener('pageshow', reset);
         return {
@@ -69,11 +75,13 @@
                 sending = true;
                 if (button) button.disabled = true;
                 say(1);
+                shown.start();
                 timers.push(setTimeout(function () { say(2); }, after('data-wait-slow-ms', SLOW_MS)));
                 timers.push(setTimeout(function () {
                     say(3);
                     sending = false;
                     if (button) button.disabled = false;
+                    shown.stop();
                 }, after('data-wait-giveup-ms', GIVE_UP_MS)));
             }
         };
@@ -82,7 +90,36 @@
     // --- the boxes: the start page's new question, a chat's follow-up ---------------------------------------
     Array.prototype.forEach.call(document.querySelectorAll('form.ask-again'), function (again) {
         var button = again.querySelector('button[type="submit"]');
-        var againWait = waiting(again, button);
+        var pending = again.previousElementSibling;
+        if (!pending || !pending.hasAttribute('data-ask-pending')) pending = null;
+        var main = again.closest('main');
+        var startPage = !!(main && main.classList.contains('ask-start'));
+        var title = startPage ? main.querySelector('.ask-start-title') : null;
+        var asked = pending && pending.querySelector('[data-ask-pending-question]');
+        if (asked) asked.classList.add(startPage ? 'k-title' : 'ask-turn-question');
+        var skeleton = {
+            start: function () {
+                if (!pending) return;
+                var text = again.querySelector('textarea[name="question"]');
+                if (asked && text) asked.textContent = text.value.trim();
+                if (startPage) {
+                    main.classList.remove('ask-start');
+                    main.classList.add('ask-start-sent');
+                    if (title) title.hidden = true;
+                }
+                pending.hidden = false;
+            },
+            stop: function () {
+                if (!pending) return;
+                pending.hidden = true;
+                if (startPage) {
+                    main.classList.add('ask-start');
+                    main.classList.remove('ask-start-sent');
+                    if (title) title.hidden = false;
+                }
+            }
+        };
+        var againWait = waiting(again, button, skeleton);
         again.addEventListener('submit', function (event) {
             if (againWait.sending()) {
                 event.preventDefault();

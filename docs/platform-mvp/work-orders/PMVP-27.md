@@ -541,3 +541,17 @@ Merged into `feat/pmvp-13-26`. The founding engineer, seeing it running:
   sends the model, so the frozen test's reading of the form holds and the page works without the script. Keys:
   arrows, Home, End, Enter/Space, Escape; a click elsewhere closes it. `test_assistant_page_static.py` allows the
   button's label on one line (ellipsis).
+
+## Look and feel of an answer (coordinator, 2026-12-01)
+
+The founding engineer: "wenn die Antwort kommt ist das sehr abrupt, besser mit Skeleton Loaders arbeiten und die
+Antworten smooth anzeigen lassen". There is no streaming (every statement is checked after the whole answer), so:
+
+- While the question is on its way, `ask_box` holds a hidden `.ask-pending` before its form; `ask.js` shows it with
+  the question (set as text) and grey bars where the answer will stand, a light sweeping across them. On the start
+  page the title steps aside and the page stands at the top, as the chat page it leads to. Given up or back on the
+  page, it is hidden again. The waiting line (PMVP-24) is unchanged. Two colour tokens per theme in
+  `knovas-platform-tokens.css`: `--k-skeleton`, `--k-skeleton-sheen`.
+- The round just answered (the page opens at `#runde-N`): its statements arrive one after another (opacity and a few
+  pixels upward, `--k-duration-base` with `--k-ease-out`, 50 ms apart), then what stands under them; CSS `:target`
+  only, so a chat reopened from the list shows still. With reduced motion nothing moves and the bars stand still.

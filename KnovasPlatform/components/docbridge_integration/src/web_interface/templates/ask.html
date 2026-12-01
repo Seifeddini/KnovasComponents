@@ -152,6 +152,21 @@
 {% if t.notice %}<p class="ask-notice k-small" role="status">{{ t.notice }}</p>{% endif %}
 {% endmacro %}
 {% macro ask_box(action, token, picker, value='', label='', placeholder='', autofocus=False) %}
+{#- While a question is answered, ask.js shows the question and a skeleton of the answer here, where the answer will
+    stand (the founding engineer, 2026-12-01: "mit Skeleton Loaders arbeiten"). Empty and hidden until then. #}
+<div class="ask-pending" data-ask-pending hidden aria-hidden="true">
+    <p class="ask-pending-question" dir="auto" data-ask-pending-question></p>
+    <div class="ask-skeleton">
+        <span class="ask-skeleton-line"></span>
+        <span class="ask-skeleton-line"></span>
+        <span class="ask-skeleton-line"></span>
+        <span class="ask-skeleton-line ask-skeleton-line--short"></span>
+    </div>
+    <div class="ask-skeleton ask-skeleton--sources">
+        <span class="ask-skeleton-chip"></span>
+        <span class="ask-skeleton-chip"></span>
+    </div>
+</div>
 <form class="ask-again" method="post" action="{{ action }}">
     <input type="hidden" name="csrf_token" value="{{ token }}">
     <label class="ask-sr" for="askAgain">{{ label }}</label>
