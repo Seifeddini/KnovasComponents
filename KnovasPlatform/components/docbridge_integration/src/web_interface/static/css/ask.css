@@ -9,6 +9,9 @@
 
 /* --- the answer ------------------------------------------------------------ */
 .ask-main { padding-top: var(--k-space-lg); }
+/* The assistant's column stays in the middle of the content area however wide the window: the shared container's cap
+   of 1360px (style.css, left-aligned for the search's results) would let it drift left on a wide screen. */
+.ask-container { max-width: none; }
 
 /* --- a chat: one section per turn (PMVP-23) --------------------------------- */
 /* The first question is the page head; a later one is a heading of the next level over its answer. The 303 after a

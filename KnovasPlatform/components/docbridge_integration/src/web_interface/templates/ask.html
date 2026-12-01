@@ -209,7 +209,7 @@
     {% include '_sidebar.html' %}
 
     <div class="app-content">
-        <div class="container">
+        <div class="container ask-container">
             <main class="ask-main{% if view == 'start' %} ask-start{% endif %}" data-status="{{ status }}">
             {% call parts.page() %}
             {% if view == 'start' %}

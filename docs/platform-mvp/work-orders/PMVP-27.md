@@ -555,3 +555,5 @@ Antworten smooth anzeigen lassen". There is no streaming (every statement is che
 - The round just answered (the page opens at `#runde-N`): its statements arrive one after another (opacity and a few
   pixels upward, `--k-duration-base` with `--k-ease-out`, 50 ms apart), then what stands under them; CSS `:target`
   only, so a chat reopened from the list shows still. With reduced motion nothing moves and the bars stand still.
+- Then: on a wide window the chat column drifted left (the shared `.container` is capped at 1360px and left-aligned
+  for the search). `ask.html`'s container takes `.ask-container` (no cap), so the column stays in the middle.
