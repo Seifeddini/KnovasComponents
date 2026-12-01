@@ -1,7 +1,7 @@
 """PMVP-28 acceptance tests: <<Direkt>>, the language model's answer without search, passages or check.
 
-DRAFT, not frozen; frozen by the coordinator. Written by a drafting session for him on 2026-12-01 and brought in line
-the same day with the founding engineer's answers to the order's questions O-1 to O-16 (work order
+FROZEN on 2026-12-01 by the coordinator; a builder never edits this file. Its git blob id is in
+docs/platform-mvp/frozen-tests.txt. Written by a drafting session for him on 2026-12-01 and brought in line the same day with the founding engineer's answers to the order's questions O-1 to O-16 (work order
 docs/platform-mvp/work-orders/PMVP-28.md, "Decisions (2026-12-01)"; item PMVP-28, bet BET-2026-11-platform-mvp). A
 test that one of those answers decides is marked ``# O-n``.
 
