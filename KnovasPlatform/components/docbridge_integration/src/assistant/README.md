@@ -590,6 +590,56 @@ display; with the default nothing changes.
 
 Tests: `tests/test_assistant_unchecked.py`.
 
+## «Direkt»: the language model's answer without search, passages or check (PMVP-28)
+
+The founding engineer, 2026-12-01: an inference-only way, "zu Test- und Team-Zeige-Zwecken, aber auch für general
+use". Work order `docs/platform-mvp/work-orders/PMVP-28.md` (decisions O-1 to O-16); frozen acceptance test
+`tests/test_pmvp28_direct_acceptance.py`; the parts below the pages in `tests/test_assistant_direct_service.py`.
+
+| Entry | Values | Default | Pinned by |
+|---|---|---|---|
+| `assistant.direct` («Direkte Antworten erlauben (ohne Quellen)», installation) | `aus`, `an` (the environment also takes `true`, `on`, `yes`, `ja`, `1`) | `aus` | `ASSISTANT_DIRECT` |
+
+- **Released, then chosen.** `assistant_routes.direct_released()` reads the setting through the Resolver on every
+  request (unreadable is off). Released and the assistant on, the box (`ask.html`'s `ask_box`) holds two radios named
+  `answer_mode`, «Mit Quellen» (`sources`) and «Direkt» (`direct`), drawn by `ask.css` as a segmented pill before the
+  send button (never a submit button); the start page has `sources` checked, a chat page the way of its last answered
+  round (`assistant_routes.last_way`, read from the stored round). Not released: nothing of it is drawn.
+- **The server decides.** `POST /fragen` and `POST /fragen/<id>` check, in this order, the form token, the model and
+  the way (`checked_way`): absent or empty is `sources` (exactly as before); `direct` only while released; anything
+  else, and `direct` while not released, is 400 with `DIRECT_REFUSED_TEXT` and the question back in the box, before
+  anything is searched, asked, granted or stored (logged `status=direct_refused`, never the value). The way reaches the
+  factory as the model does, through `g.assistant_direct`; the factory is still called with no argument.
+- **The service** (`direct.DirectService`, built by `core.make_service(..., direct=True)` over the generate of the
+  provider in force, `core._generate_of`, whatever `assistant.mode` says): no search, no `read_text`, no tool, no
+  gateway key. One call: `DIRECT_INSTRUCTION` (general knowledge, the question's language, «Sie», nothing of the firm's
+  documents seen or invented, «Mit Quellen» for those, no model or vendor named; it asks for no statement, source or
+  quote), the chat so far fitted by `service.fit_history` (the checked service's own fitting under a public name:
+  whole pairs, oldest dropped first, the newest kept) and the question last, unchanged; `max_tokens`
+  `DIRECT_MAX_TOKENS` (1,536; Anthropic raises it to its floor of 8,000). The text is taken as it is: thinking
+  (`providers.strip_thinking`) and NUL removed, trimmed; empty is `failed`; longer than `DIRECT_MAX_CHARS` (20,000)
+  cut at a word with «…» (`cut`). Busy and failed as the checked service. It returns `DirectReply(status="direct",
+  message=<text>, cut=...)`; the route turns any status that does not belong to the way asked into `failed`.
+- **The history** (`assistant_routes.history_of`) gives a direct round as its text, so a direct follow-up sends the
+  whole chat so far (questions, the statements' text of checked answers, earlier direct answers; never a quote, a
+  passage or a title), and a checked follow-up after a direct round gets it too (its search text stays PMVP-23's).
+- **Stored** as every answer (no migration): `{"v": 1, "status": "direct", "text": <the model's text>, "cut":
+  <bool>}`, no references, no model; owner only, deleted with the chat and after 90 days. `stored_reply` reads it back
+  (a text that is not a non-empty string, or a `cut` that is not a boolean, is drawn as `stored`).
+- **Shown** (`ask.html`, status `direct`): the assistant speaking, «Knovas Assistent» and beside it
+  `DIRECT_NOTICE` («Direkt vom Modell · ohne Quellen, nicht geprüft») in the warning tone, above the answer; a muted
+  «Antwort gekürzt» under a cut one; no chip, quote, source list, «ausgelassen» line or link. The answer is
+  `direct_markdown.render_direct(text)`: `markdown-it-py` (`requirements.txt`: `markdown-it-py==4.3.0`) in its
+  CommonMark preset with `html` off (raw HTML escaped as text), `breaks` on, `linkify` off, the rules `link_open` and
+  `link_close` drawing nothing (a link shows its text), `image` its alt text, headings moved two levels down (h3 to
+  h6). Its `Markup` is the only HTML of an answer marked safe, made in the route when the page is drawn; the template
+  has no `|safe`.
+- **While waiting** (`ask.js`): with «Direkt» chosen the waiting line's first text is «Der Knovas Assistent fragt das
+  Sprachmodell …» and the skeleton draws no source chips; the later texts and the answer's arrival are as before.
+- **Logs:** every question's and follow-up's route line ends with `mode=sources` or `mode=direct`; the direct one says
+  `status`, `stored`, `chars`, `cut`, `history` and `model`; `DirectService` logs counts, bytes and durations. Never a
+  question, an answer or a history turn.
+
 ## The design: statements with a source and a quote
 
 The first design let the model write prose with `[n]` marks and cut the prose into sentences by punctuation. It

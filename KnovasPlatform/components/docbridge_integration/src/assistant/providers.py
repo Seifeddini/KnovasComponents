@@ -110,6 +110,14 @@ SETTING_BRAIN_MCP_KEY = "assistant.brain_mcp_key"
 #: <<Ohne Beleg>> (the founder, 2026-11-28): whether the statements the check removed are stored and shown apart
 #: (``an``; the environment also takes ``true`` and the other values of ``ON_VALUES``) or only counted (``aus``).
 SETTING_SHOW_UNCHECKED = "assistant.show_unchecked"
+#: <<Direkt>> (PMVP-28): whether a person may ask the language model directly, without search, passages or check
+#: (``an``) or not (``aus``, the default); read per request by ``web_interface.assistant_routes.direct_released``.
+SETTING_DIRECT = "assistant.direct"
+#: The warning under it on the settings page (O-15).
+DIRECT_WARNING = (
+    "Antworten ohne Quellen werden nicht gepr\u00fcft: Sie k\u00f6nnen falsch oder erfunden sein, auch zu Ihren "
+    "Mandaten, Personen und Fristen."
+)
 
 MODE_PASSAGES = "passages"
 MODE_BRAIN_MCP = "brain_mcp"
@@ -1198,8 +1206,9 @@ def settings_problems(settings: Any) -> Dict[str, str]:
 
 def settings_warnings() -> Dict[str, str]:
     """The lines the settings page always shows under a setting: the warning under the answer mode (both modes
-    that read with the company's own credentials, \u00abBrain-Werkzeuge\u00bb and \u00abWissensgraph\u00bb)."""
-    return {SETTING_MODE: BRAIN_MCP_WARNING + " " + BRAIN_GRAPH_WARNING}
+    that read with the company's own credentials, \u00abBrain-Werkzeuge\u00bb and \u00abWissensgraph\u00bb), and the one
+    under \u00abDirekte Antworten erlauben\u00bb (PMVP-28, O-15)."""
+    return {SETTING_MODE: BRAIN_MCP_WARNING + " " + BRAIN_GRAPH_WARNING, SETTING_DIRECT: DIRECT_WARNING}
 
 
 #: What a removed page value falls back to (config.yaml's defaults of the two choices).

@@ -209,7 +209,8 @@ def test_a_member_cannot_set_the_mode_or_the_key(resolver):
 
 def test_the_warning_stands_under_the_mode_always(resolver):
     body = _page(resolver).get("/api/settings/platform").get_json()
-    assert body["warnings"] == {"assistant.mode": WARNING}
+    # PMVP-28 adds the one line under <<Direkte Antworten erlauben>>; the mode's line is unchanged.
+    assert body["warnings"] == {"assistant.mode": WARNING, providers.SETTING_DIRECT: providers.DIRECT_WARNING}
     script = (Path(__file__).resolve().parents[1] / "src" / "web_interface" / "static" / "js"
               / "platform_settings.js").read_text(encoding="utf-8")
     assert "state.warnings[s.key]" in script and "platform-settings-warning" in script
@@ -320,7 +321,7 @@ def test_through_the_app_the_key_is_sealed_in_the_database_audited_as_changed_an
         "assistant.enabled": "an", "assistant.provider": "anthropic", "assistant.anthropic_api_key": KEY,
         "assistant.mode": "brain_mcp", "assistant.brain_mcp_key": GW_KEY}})
     assert r.status_code == 200, r.get_json()
-    assert r.get_json()["warnings"] == {"assistant.mode": WARNING}
+    assert r.get_json()["warnings"] == {"assistant.mode": WARNING, providers.SETTING_DIRECT: providers.DIRECT_WARNING}
     resolver = identity_app.extensions["platform_settings"]
     assert resolver.value("assistant.mode") == "brain_mcp" and resolver.secret("assistant.brain_mcp_key") == GW_KEY
     value, sealed = platform_db.execute("SELECT value, secret FROM platform_settings WHERE key = %s",

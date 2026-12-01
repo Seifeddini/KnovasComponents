@@ -92,6 +92,20 @@ responsible_for:
   code:
   - KnovasPlatform/components/docbridge_integration/src/identity/pseudonyms.py
   - KnovasPlatform/components/docbridge_integration/src/web_interface/assistant_usage_routes.py
+- id: L2-PLATFORM-ASSISTANT/R-9
+  statement: '«Direkt» (PMVP-28): once an administrator released it (assistant.direct), a person chooses per question
+    in the box «Mit Quellen» or «Direkt»; «Direkt» asks the language model of the provider in force alone, without
+    search, passages, tools or check, with an instruction of its own and the chat so far, and shows its text as safe
+    Markdown under «Knovas Assistent» with the notice «Direkt vom Modell · ohne Quellen, nicht geprüft», stored with the
+    chat as every answer is.'
+  code:
+  - KnovasPlatform/components/docbridge_integration/src/assistant/direct.py
+  - KnovasPlatform/components/docbridge_integration/src/assistant/direct_markdown.py
+  - KnovasPlatform/components/docbridge_integration/src/assistant/core.py
+  - KnovasPlatform/components/docbridge_integration/src/web_interface/assistant_routes.py
+  - KnovasPlatform/components/docbridge_integration/src/web_interface/templates/ask.html
+  - KnovasPlatform/components/docbridge_integration/src/web_interface/static/css/ask.css
+  - KnovasPlatform/components/docbridge_integration/src/web_interface/static/js/ask.js
 not_responsible_for:
 - Reading documents any other way than through the person's own search and, for the passages that search returned,
   the text of those documents around each hit, under the founder's five limits of 2026-11-22 (PMVP-20 context;
@@ -149,10 +163,11 @@ operations:
   entrance: call
   ref: KnovasPlatform/components/docbridge_integration/src/web_interface/assistant_routes.py#install_assistant
 - id: call.assistant.core.make_service
-  name: 'make_service(settings, api_client, split, user_key, deadline, pseudonym, usage) - the assistant as the
-    settings say now: OFF while it is switched off, else the service with the provider the customer chose (the
-    assistant''s routes, PMVP-22a, build it per request, with the answer''s deadline the route started, PMVP-24, and,
-    for the provider knovas_llm, the asking person''s pseudonym and the usage count, PMVP-26)'
+  name: 'make_service(settings, api_client, split, user_key, deadline, pseudonym, usage, model, direct) - the
+    assistant as the settings say now: OFF while it is switched off, else the service with the provider the customer
+    chose (the assistant''s routes, PMVP-22a, build it per request, with the answer''s deadline the route started,
+    PMVP-24, and, for the provider knovas_llm, the asking person''s pseudonym and the usage count, PMVP-26); with
+    direct, the direct answer over the same provider (PMVP-28)'
   entrance: call
   ref: KnovasPlatform/components/docbridge_integration/src/assistant/core.py#make_service
 - id: call.assistant.providers.connection_test
@@ -166,8 +181,9 @@ operations:
   entrance: call
   ref: KnovasPlatform/components/docbridge_integration/src/assistant/providers.py#settings_problems
 - id: call.assistant.providers.settings_warnings
-  name: settings_warnings() - the line the settings page always shows under the answer mode («Brain-Werkzeuge lesen
-    alles, ...»; PMVP-20 brain-mcp)
+  name: settings_warnings() - the lines the settings page always shows under the answer mode («Brain-Werkzeuge lesen
+    alles, ...»; PMVP-20 brain-mcp) and under «Direkte Antworten erlauben» («Antworten ohne Quellen werden nicht
+    geprüft ...»; PMVP-28)
   entrance: call
   ref: KnovasPlatform/components/docbridge_integration/src/assistant/providers.py#settings_warnings
 - id: call.assistant.providers.brain_mcp_refusal
@@ -833,6 +849,22 @@ contract:
         checks:
         - test_a_model_sent_with_the_provider_knovas_is_refused
         - test_the_refusal_logs_no_value_and_keeps_the_question
+    - id: L2-PLATFORM-ASSISTANT/http.POST.fragen/N-4
+      statement: 'The form''s way (answer_mode, PMVP-28), when it names one, is sources, or direct while «Direkt» is
+        released now (assistant.direct, read on every request; ASSISTANT_DIRECT pins it); direct while not released and
+        any other value are 400, «Direkte Antworten sind nicht freigegeben.», the question back in the box, checked
+        after the token and the model and before anything is searched, asked, granted or stored, and the value sent is
+        not logged. No way sent (or an empty one) is sources, exactly as before. The same holds for a follow-up.'
+      risk_class: critical
+      evidence:
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_pmvp28_direct_acceptance.py
+        checks:
+        - test_not_released_a_direct_question_is_refused_and_nothing_happens
+        - test_not_released_a_direct_follow_up_is_refused
+        - test_a_way_that_is_not_offered_is_refused_even_when_released
+        - test_released_without_the_field_the_answer_is_the_checked_one
+        - test_the_chosen_model_answers_directly
     promises:
     - id: L2-PLATFORM-ASSISTANT/http.POST.fragen/P-1
       statement: 'POST-01 on the page: each statement shows the one reference the check kept for it, and the reference
@@ -953,6 +985,79 @@ contract:
         - test_a_log_line_names_the_model_and_none_holds_the_text
         - test_knovas_llm_the_chosen_model_goes_in_the_request
         - test_knovas_llm_without_a_model_its_setting_answers
+    - id: L2-PLATFORM-ASSISTANT/http.POST.fragen/P-8
+      statement: 'A direct answer (PMVP-28) searches nothing, reads no document and grants nothing: the language model
+        of the provider in force (anthropic, knovas_llm with its usage counted, the Core''s generation for knovas; the
+        model the person chose) receives the direct instruction (no statement, source or quote asked; «Sie»), the chat
+        so far as history_of gives it (questions, the statements'' text of checked answers, earlier direct answers) and
+        the question; never a passage, a quote, a pointer or a title, and no tool, MCP server or gateway key, whatever
+        assistant.mode says.'
+      risk_class: critical
+      evidence:
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_pmvp28_direct_acceptance.py
+        checks:
+        - test_a_direct_question_searches_nothing_and_sends_no_passage
+        - test_the_direct_instruction_does_not_ask_for_checked_statements
+        - test_direct_bypasses_the_brain_modes
+        - test_knovas_llm_answers_directly_and_counts_its_usage
+        - test_the_core_answers_directly
+        - test_a_direct_follow_up_sends_the_chat_so_far_without_passages
+        - test_a_direct_follow_up_after_a_direct_round_sends_that_answer
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_assistant_direct_service.py
+        checks:
+        - test_one_call_with_the_instruction_the_history_and_the_question_last
+        - test_the_history_is_fitted_as_the_checked_service_fits_it
+        - test_make_service_direct_is_the_direct_service_whatever_the_mode
+        - test_make_service_direct_with_anthropic_sends_no_tool_and_the_chosen_model
+    - id: L2-PLATFORM-ASSISTANT/http.POST.fragen/P-9
+      statement: 'A direct answer is the model''s text, not checked: thinking and NUL removed, trimmed, cut at 20,000
+        characters at a word with «…» and a muted «Antwort gekürzt»; an empty one is failed and stores nothing; busy
+        and failed as before. It becomes the chat as an answer does (one JSON object {v: 1, status: direct, text, cut},
+        no reference, no model; deleted with the chat and after 90 days), and the route''s log line says mode=direct
+        with counts only (chars, cut, history, model), never a text; every question''s line says mode=sources or
+        mode=direct.'
+      risk_class: standard
+      evidence:
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_pmvp28_direct_acceptance.py
+        checks:
+        - test_a_long_direct_answer_is_cut
+        - test_a_direct_round_is_stored_and_shown_again_with_its_notice
+        - test_a_direct_chat_is_deleted_after_90_days_like_any_chat
+        - test_an_empty_direct_answer_stores_nothing
+        - test_a_log_line_says_direct_and_none_holds_the_text
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_assistant_direct_service.py
+        checks:
+        - test_busy_and_failed_as_today
+        - test_an_empty_answer_is_failed
+        - test_a_long_answer_is_cut_at_a_word
+        - test_the_log_line_holds_counts_only
+        - test_the_stored_shape_and_its_reading
+    - id: L2-PLATFORM-ASSISTANT/http.POST.fragen/P-10
+      statement: 'A direct answer is drawn under «Knovas Assistent» with the notice «Direkt vom Modell · ohne Quellen,
+        nicht geprüft» above it, on every direct round, also when the chat is opened again; never a model''s name, a
+        reference chip, a quote, a source list or a link. Its text is safe Markdown rendered on the server
+        (direct_markdown.render_direct, markdown-it-py: paragraphs and breaks, bold, italic, headings, lists, code,
+        block quotes; raw HTML escaped as text; no link, autolink or image becomes a tag), the only HTML of an answer
+        the page marks safe.'
+      risk_class: critical
+      evidence:
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_pmvp28_direct_acceptance.py
+        checks:
+        - test_the_direct_answer_is_shown_unchecked_with_its_notice
+        - test_the_direct_answer_renders_safe_markdown
+        - test_raw_html_in_a_direct_answer_is_escaped
+        - test_links_and_images_in_a_direct_answer_are_not_rendered
+        - test_a_mixed_chat_marks_only_its_direct_round
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_assistant_direct_service.py
+        checks:
+        - test_the_renderer_makes_no_tag_from_the_answer
+        - test_the_renderer_gives_markup_and_moves_headings_down
   http.GET.fragen:
     needs:
     - id: L2-PLATFORM-ASSISTANT/http.GET.fragen/N-1
@@ -986,6 +1091,25 @@ contract:
         - test_the_picker_lists_exactly_the_allowed_models_the_default_chosen
         - test_with_the_provider_knovas_there_is_no_picker
         - test_knovas_llm_the_picker_lists_exactly_the_released_models
+    - id: L2-PLATFORM-ASSISTANT/http.GET.fragen/P-2
+      statement: 'While «Direkt» is released and the assistant is on (PMVP-28), the box on the start page and on a chat
+        page holds the way: two radios named answer_mode, «Mit Quellen» (sources) and «Direkt» (direct), before the send
+        button and never a second one; the start page has «Mit Quellen» chosen, a chat page the way of its last answered
+        round. Not released, nothing of it is drawn; the search page never has it. Only an administrator releases it,
+        on the settings page (off by default), under a warning line.'
+      risk_class: standard
+      evidence:
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_pmvp28_direct_acceptance.py
+        checks:
+        - test_released_the_box_offers_mit_quellen_and_direkt
+        - test_on_the_start_page_mit_quellen_is_chosen
+        - test_not_released_there_is_no_switch
+        - test_the_search_page_never_offers_direct
+        - test_switched_off_nothing_answers_directly
+        - test_only_an_administrator_releases_direct
+        - test_the_settings_page_offers_the_entry_off_by_default
+        - test_on_a_chat_page_the_way_of_the_last_round_is_chosen
   http.GET.fragen._chat_id.loeschen:
     promises:
     - id: L2-PLATFORM-ASSISTANT/http.GET.fragen._chat_id.loeschen/P-1
@@ -1535,6 +1659,12 @@ decisions:
   statement: 'The founder, 2026-11-22 ("Yes, with limits"): the assistant may read the Core''s document-text route for the documents the person''s own search just returned, under five limits (only those documents; the Core decides every read and any failure keeps the snippet; as the person; bounded; no text in logs). POST-02 is amended to them; Core request CR-1 is not needed for the pilot.'
 - id: PMVP-20-unchecked
   statement: 'The founder''s request of 2026-11-28 ("why are «Aussagen ohne Beleg» not shown? I want to be able to show them"): an opt-in display beside POST-01. With the installation setting assistant.show_unchecked «an» (default «aus», ASSISTANT_SHOW_UNCHECKED pins it) the statements the check removed are stored with the answer (at most 10, each at most 500 characters) and shown apart under it in a closed block «Ohne Beleg (n)», each marked «nicht belegt» with its reason and at most «behauptete Quelle n» as plain text. They are never statements of the answer: no reference chip, no quote, no link, no grant, no node of the graph, no history, no effect on the status or the counts. POST-01 holds for every reference shown, which these are not. «aus» stores and shows nothing of them, as before.'
+- id: PMVP-28
+  statement: 'The founding engineer, 2026-12-01 (O-1 to O-16 of work order PMVP-28): «Direkt», an inference-only way
+    beside the checked answer, "zu Test- und Team-Zeige-Zwecken, aber auch für general use". Released for the
+    installation by an administrator (assistant.direct, default aus), chosen per question, every signed-in person may
+    use it once released (who should is open for later, O-8); all three providers, the Brain modes bypassed; the
+    whole chat so far goes along; safe Markdown through markdown-it-py, pinned exactly; cut at 20,000 characters.'
 risks:
 - id: L2-PLATFORM-ASSISTANT/RISK-01
   statement: The check catches a reference number that matches no passage, not one that matches the wrong passage (plan § 7, risks).
@@ -1569,6 +1699,22 @@ risks:
     providers._knovas_llm_failure). A secret that no longer opens stops the provider until the old settings key is
     back; there is no way to start a new one (the founding engineer, 2026-11-30), and the log line and «Pseudonym
     auflösen» say that it does not open. Critical under the repository's CLAUDE.md (a secret, a migration).
+- id: L2-PLATFORM-ASSISTANT/RISK-06
+  statement: 'A direct answer (PMVP-28) has no source and is not checked: it may be wrong, invented or out of date,
+    also about the firm''s matters, people and deadlines, and rendered Markdown can make it look authoritative; a
+    person may copy it into her work as if it were checked. The model''s own text may name the model.'
+  mitigation: Off by default and released by an administrator for the whole installation; «Mit Quellen» is the start
+    page's choice; the notice stands above every direct round, also in the history; no chip, quote or link that could
+    look like evidence; the instruction says it sees no document, points to «Mit Quellen» and forbids inventing the
+    firm's facts and naming the model. Who should use it is the founding engineer's later question (O-8).
+- id: L2-PLATFORM-ASSISTANT/RISK-07
+  statement: 'A direct question sends the direct instruction, the question and the whole chat so far to the provider in
+    force (the Core; Anthropic; the language model Knovas hosts, with the person''s pseudonym); the chat so far holds
+    the statements of earlier checked answers, which come from documents, and earlier direct answers. Rendering the
+    model''s text as HTML is a new surface: a future change of the renderer''s options could let markup through.'
+  mitigation: No passage, quote, pointer or title is sent; only while released and chosen; data-protection.md has the
+    rows. One renderer, raw HTML off, links and images drawn as text, its output the only HTML marked safe; the frozen
+    test feeds it scripts, event handlers, javascript links, autolinks and images and pins the outcome.
 review:
 - at: /owner
   why: Proposed owner, as for every card in this repository; one role per component is confirmed by a person (Software Map K4).
@@ -1680,3 +1826,22 @@ review:
   why: 'PMVP-27. The allowed list is read through the Resolver on every request (providers.model_choice), so a model
     an administrator takes out is refused at once; a deployment''s pin that names something the provider does not
     offer is left out of the list (logged by its count, never by the name).'
+- at: L2-PLATFORM-ASSISTANT/R-9
+  why: 'PMVP-28 (work order docs/platform-mvp/work-orders/PMVP-28.md, decisions O-1 to O-16 of 2026-12-01), built
+    2026-12-01, not verified; class sensitive. No migration: a direct answer is the message''s JSON as every answer.
+    The setting is platform_settings.py''s and its warning line settings_routes.py''s (the web app, no card). The
+    route checks the way after the token and the model and hands it to the factory through g.assistant_direct, so the
+    factory is still called with no argument (the frozen fakes of PMVP-22a and PMVP-23). The new dependency
+    markdown-it-py is pinned exactly in requirements.txt.'
+- at: L2-PLATFORM-ASSISTANT/http.POST.fragen/N-4
+  why: 'PMVP-28, not verified. Critical: the server, not the switch, decides the way; released is read from the
+    settings at the moment of the request, and a direct request while not released is refused, never answered with
+    sources. A reply whose status does not belong to the way asked (a miswired service) is failed.'
+- at: L2-PLATFORM-ASSISTANT/http.POST.fragen/P-8
+  why: 'PMVP-28, not verified. Critical: what leaves the installation. Every check records what the model would
+    receive through the real service of its provider (the SDK''s client factory, the fake client''s
+    hosted_llm_request and llm_generate); nothing reached a model.'
+- at: L2-PLATFORM-ASSISTANT/http.POST.fragen/P-10
+  why: 'PMVP-28, not verified. Critical: the first HTML of an answer the page marks safe. Only render_direct makes it
+    (a Markup handed to the template, which has no |safe); it is computed from the stored text whenever the page is
+    drawn.'
