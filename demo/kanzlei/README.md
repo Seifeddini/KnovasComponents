@@ -5,6 +5,7 @@ Advokatur**, with its data the way we find it at a client: a file server, a dire
 We use it to find what the Platform, the Connector and the connection layer lack before a client does, and for demos.
 
 Everything is invented. Nothing real ever goes on it. Product of the case study: [`findings.md`](findings.md).
+Stories for live demos on demo.knovas.ch, each checked against the live data: [`DEMO-STORIES.md`](DEMO-STORIES.md).
 
 ## What is in it
 
