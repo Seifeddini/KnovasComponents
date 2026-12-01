@@ -1,10 +1,9 @@
 """PMVP-28 acceptance tests: <<Direkt>>, the language model's answer without search, passages or check.
 
-DRAFT, not frozen; frozen by the coordinator after the founding engineer's answers. Written by a drafting session for
-him on 2026-12-01. Work order: docs/platform-mvp/work-orders/PMVP-28.md (item PMVP-28, bet BET-2026-11-platform-mvp;
-the founding engineer's decisions of 2026-12-01). A test whose behaviour an open question of the order decides is
-written for the recommended answer and marked ``# O-n``; the coordinator changes it to the answer given before he
-freezes the file.
+DRAFT, not frozen; frozen by the coordinator. Written by a drafting session for him on 2026-12-01 and brought in line
+the same day with the founding engineer's answers to the order's questions O-1 to O-16 (work order
+docs/platform-mvp/work-orders/PMVP-28.md, "Decisions (2026-12-01)"; item PMVP-28, bet BET-2026-11-platform-mvp). A
+test that one of those answers decides is marked ``# O-n``.
 
 What is pinned (the outcome, not the implementation):
 
@@ -17,16 +16,18 @@ What is pinned (the outcome, not the implementation):
    one of the two, is refused with 400 before anything is searched, asked or stored. Without the field the answer is
    the checked one, as before.
 3. A direct answer. Nothing is searched; the language model receives the question (and the chat so far), never a
-   passage, a pointer, a title or a quote, and no tool; its instruction does not ask for checked statements (O-2).
-   Its text is the answer, not checked (a plain sentence the check would drop is shown), shown as text (escaped, its
-   lines kept, no Markdown, O-4), cut at ``DIRECT_MAX_CHARS`` (O-5), under <<Knovas Assistent>> with the notice
+   passage, a pointer, a title or a quote, and no tool; its instruction does not ask for checked statements and asks
+   for "Sie" (O-2). Its text is the answer, not checked (a plain sentence the check would drop is shown), rendered as
+   safe Markdown (O-4: paragraphs and line breaks, bold, italic, headings, lists, inline code and code blocks, block
+   quotes; raw HTML escaped as text; no link, autolink or image becomes a tag), cut at ``DIRECT_MAX_CHARS`` (O-5),
+   under <<Knovas Assistent>> with the notice
    <<Direkt vom Modell . ohne Quellen, nicht geprueft>>, never a model's name, with no reference and no source list.
    The model picker's choice applies, and a model that is not allowed is refused as in PMVP-27. The Brain modes
    (``brain_mcp``, ``brain_graph``) are bypassed (O-7). All three providers answer directly (``anthropic``,
    ``knovas_llm`` with its usage counted, ``knovas`` through the Core's generation route).
 4. The chat. A direct round is stored (no reference, no model) and shown again with its notice; in a mixed chat only
    the direct round carries it. A direct follow-up sends the chat so far: questions and the statements of checked
-   answers, never a quote or a passage (O-3). On a chat page the way of the chat's last round is chosen (O-1). A
+   answers, never a quote or a passage, and earlier direct answers (O-3: the whole history). On a chat page the way of the chat's last round is chosen (O-1). A
    direct chat is deleted after 90 days like any chat. An empty answer stores nothing (O-6).
 5. Logs: a line says ``mode=direct``; none holds the question or the answer (O-9).
 
@@ -560,6 +561,7 @@ def test_the_direct_instruction_does_not_ask_for_checked_statements(member_clien
     system = _sent(claude.requests[0].get("system", ""))
     assert system.strip('"'), "the model gets an instruction of its own"
     assert '\\"statement\\"' not in system and "Numbered passages" not in system
+    assert "Sie" in system, "the person is addressed with Sie, as everywhere in the Platform"
 
 
 def test_the_direct_answer_is_shown_unchecked_with_its_notice(member_client, claude, released):
@@ -573,18 +575,61 @@ def test_the_direct_answer_is_shown_unchecked_with_its_notice(member_client, cla
     assert text.index(NOTICE_WORDS[0]) < text.index(DIRECT_LINES[0]), "the notice stands above the answer"
 
 
-def test_the_direct_answer_is_text_escaped_with_its_lines(member_client, claude, released):  # O-4
-    claude.texts = ["Erste Zeile mit <script>alert(1)</script> und **fett** und [x](http://example.test).\n"
-                    "Zweite Zeile."]
-    chat_id = _chat_id(_direct(member_client))
-    page = _page(member_client, f"/fragen/{chat_id}")
-    first = _round(page, 1)
+def _rendered(client, claude, text):
+    """Round 1 of a chat whose direct answer is ``text``, as the chat page draws it."""
+    claude.texts = [text]
+    chat_id = _chat_id(_direct(client))
+    page = _page(client, f"/fragen/{chat_id}")
+    return page, _round(page, 1)
+
+
+def test_the_direct_answer_renders_safe_markdown(member_client, claude, released):  # O-4
+    _, first = _rendered(member_client, claude, (
+        "# Titel der Antwort\n\n"
+        "Erster Absatz mit **fett** und *kursiv*.\nZweite Zeile im Absatz.\n\n"
+        "- Punkt a\n- Punkt b\n\n"
+        "1. eins\n2. zwei\n\n"
+        "Ein `inline_code` hier.\n\n"
+        "```\nblock_code = 1\n```\n\n"
+        "> ein Zitat\n"))
+    assert re.search(r"<h[1-6]\b[^>]*>\s*Titel der Antwort\s*</h[1-6]>", first), "a heading"
+    assert re.search(r"<strong>\s*fett\s*</strong>", first) and re.search(r"<em>\s*kursiv\s*</em>", first)
+    assert re.search(r"kursiv</em>\.\s*<br\s*/?>\s*Zweite Zeile", first), "a line break stays a line break"
+    assert re.search(r"<ul>\s*<li>\s*Punkt a\s*</li>\s*<li>\s*Punkt b\s*</li>\s*</ul>", first), "a bullet list"
+    assert re.search(r"<ol>\s*<li>\s*eins\s*</li>\s*<li>\s*zwei\s*</li>\s*</ol>", first), "a numbered list"
+    assert re.search(r"<code>\s*inline_code\s*</code>", first), "inline code"
+    assert re.search(r"<pre>\s*<code\b[^>]*>\s*block_code = 1\s*</code>\s*</pre>", first), "a code block"
+    assert re.search(r"<blockquote>\s*(?:<p>)?\s*ein Zitat", first), "a block quote"
+    assert "**" not in _text(first) and "# Titel" not in _text(first), "the marks are rendered, not shown"
+    _assert_marked_direct(first)
+
+
+def test_raw_html_in_a_direct_answer_is_escaped(member_client, claude, released):  # O-4
+    page, first = _rendered(member_client, claude, (
+        "Vorher <script>alert(1)</script> und <img src=x onerror=alert(2)> und <b>fett</b>.\n\n"
+        "<div onclick=\"alert(3)\">Block</div>\n"))
     assert "<script>alert(1)" not in page
+    assert "<img" not in first and "<b>" not in first and "<div onclick" not in first, "no tag from the answer"
     assert "&lt;script&gt;alert(1)&lt;/script&gt;" in first
-    assert "**fett**" in first and "<strong" not in first and "<b>" not in first, "no Markdown is rendered"
-    assert 'href="http://example.test' not in first, "no link from the model's text"
-    assert re.search(r"Erste Zeile.*?(?:<br\s*/?>|\n|</p>\s*<p\b[^>]*>)\s*Zweite Zeile\.", first, flags=re.S), (
-        "the answer's line break is kept")
+    assert "&lt;img src=x onerror=alert(2)&gt;" in first
+    assert "alert(3)" in _text(first), "raw HTML is shown as text"
+    _assert_marked_direct(first)
+
+
+@pytest.mark.parametrize("markdown", [
+    "[Text](javascript:alert(1))",
+    "[Text](https://example.org)",
+    "![alt](https://example.org/x.png)",
+    "<https://example.org/auto>",
+    "Siehe https://example.org/bare und www.example.org.",
+    "[Text][ref]\n\n[ref]: https://example.org/ref",
+])
+def test_links_and_images_in_a_direct_answer_are_not_rendered(markdown, member_client, claude, released):  # O-4
+    _, first = _rendered(member_client, claude, "Vorher.\n\n" + markdown + "\n\nNachher.")
+    assert "<a" not in first and "<img" not in first, "no link and no image from the answer"
+    assert "href=" not in first and "src=" not in first
+    assert "Vorher." in _text(first) and "Nachher." in _text(first)
+    _assert_marked_direct(first)
 
 
 def test_a_long_direct_answer_is_cut(member_client, claude, platform_db, released):  # O-5
