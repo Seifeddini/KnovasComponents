@@ -65,3 +65,6 @@ defusedxml==0.7.1
 # Claude API: the Brain Builder's views assistant and the Knovas Assistent when the customer chooses anthropic
 # (PMVP-25; keys in the settings registry). 2.12.0: the version PMVP-25 names, its calls written against it.
 anthropic==2.12.0
+# Safe Markdown of a direct answer (PMVP-28, <<Direkt>>, O-4): assistant/direct_markdown.py, raw HTML off, no link,
+# no image. Exactly this version; its one dependency, mdurl (0.1.2), comes with it.
+markdown-it-py==4.3.0

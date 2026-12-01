@@ -25,6 +25,10 @@
    (set as text) and grey bars where the answer will stand; on the start page the title steps aside and the page
    stands at the top, as the chat page it leads to. Given up, or back on the page (pageshow), it is hidden again.
 
+   «Direkt» (PMVP-28, O-13): with the box's way (radios answer_mode) at «Direkt», the waiting line's first text is
+   WAIT_DIRECT and the skeleton draws no source chips; the later texts are the same. The switch itself is two
+   radios that ask.css draws as a segmented pill; it needs no script.
+
    No markup is written from text: only attributes, classes, styles and the hidden property change. */
 (function () {
     'use strict';
@@ -36,12 +40,13 @@
         'Das dauert l\u00e4nger als sonst. Die Antwort kommt, sobald sie gepr\u00fcft ist.',
         'Keine Antwort erhalten. Bitte versuchen Sie es noch einmal.'
     ];
+    var WAIT_DIRECT = 'Der Knovas Assistent fragt das Sprachmodell \u2026';
     var SLOW_MS = 20000;
     var GIVE_UP_MS = 170000;
 
     // The waiting of one box: its status line is inside the form or right after it (ask.html).
     var waiting = function (form, button, shown) {
-        shown = shown || { start: function () {}, stop: function () {} };
+        shown = shown || { start: function () {}, stop: function () {}, direct: function () { return false; } };
         var line = form.querySelector('.ask-wait');
         var next = form.nextElementSibling;
         if (!line && next && next.classList.contains('ask-wait')) line = next;
@@ -53,7 +58,8 @@
         };
         var say = function (step) {
             if (!line) return;
-            line.textContent = WAIT_TEXTS[step];
+            if (step === 1 && shown.direct()) line.textContent = WAIT_DIRECT;
+            else line.textContent = WAIT_TEXTS[step];
             line.setAttribute('data-wait-step', String(step));
         };
         var stop = function () {
@@ -96,12 +102,20 @@
         var startPage = !!(main && main.classList.contains('ask-start'));
         var title = startPage ? main.querySelector('.ask-start-title') : null;
         var asked = pending && pending.querySelector('[data-ask-pending-question]');
+        var sourceChips = pending && pending.querySelector('[data-ask-pending-sources]');
         if (asked) asked.classList.add(startPage ? 'k-title' : 'ask-turn-question');
+        // «Direkt» chosen in this box (PMVP-28): no sources will come, so the skeleton draws none.
+        var direct = function () {
+            var way = again.querySelector('input[name="answer_mode"]:checked');
+            return !!(way && way.value === 'direct');
+        };
         var skeleton = {
+            direct: direct,
             start: function () {
                 if (!pending) return;
                 var text = again.querySelector('textarea[name="question"]');
                 if (asked && text) asked.textContent = text.value.trim();
+                if (sourceChips) sourceChips.hidden = direct();
                 if (startPage) {
                     main.classList.remove('ask-start');
                     main.classList.add('ask-start-sent');

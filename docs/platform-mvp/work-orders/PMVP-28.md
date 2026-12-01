@@ -298,4 +298,77 @@ these, stop and write the reason under "Builder's notes".
 
 ## Builder's notes
 
-(empty until the build)
+Built 2026-12-01 on `feat/pmvp-28` (from the frozen test at `08652f06`). Not verified; not pushed.
+
+**What was built.** The setting `assistant.direct` (installation, `aus`/`an`, `ASSISTANT_DIRECT`) with a warning line
+under it (`providers.DIRECT_WARNING` through `settings_warnings()`, so `platform_settings.js` needed no change). The
+way in the box (`ask_box(..., direct=...)`): a `fieldset` with a visually hidden legend «Antwortweise» and two radios
+`answer_mode`, drawn as a segmented pill by `ask.css` (the Builder's `.b-segmented` look, a full radius like the picker;
+«Direkt» chosen in the warning tone). The route's check `checked_way()` after the token and the model; the way goes to
+the factory through `g.assistant_direct`; `make_service(..., direct=True)` returns `direct.DirectService` over the
+provider's generate (the selection moved into `core._generate_of`, shared with the checked service, behaviour
+unchanged). `direct_markdown.render_direct` (markdown-it-py) and the page's `t.html`. Stored shape, history, the
+preselection (`last_way`), the log lines (`mode=` on every question's line), the waiting text and the skeleton
+without chips in `ask.js`.
+
+**Files.** New: `src/assistant/direct.py`, `src/assistant/direct_markdown.py`,
+`tests/test_assistant_direct_service.py`. Changed: `src/assistant/core.py`, `src/assistant/providers.py`
+(`SETTING_DIRECT`, `DIRECT_WARNING`), `src/assistant/service.py` (only `fit_history`, a public name for the existing
+fitting), `src/platform_settings.py`, `src/web_interface/assistant_routes.py`, `templates/ask.html`,
+`static/css/ask.css`, `static/js/ask.js`, `requirements.txt`, `src/assistant/README.md`, the assistant's card and page,
+`management/assistant.md`, `management/data-protection.md`, `management/README.md`. No migration, no secret, no change
+to `boundaries.yaml` (the new modules are under `src/assistant`).
+
+**The dependency.** `markdown-it-py==4.3.0` (released 2026-11-10, the current stable; needs Python 3.10+, the image is
+3.11) with its one dependency `mdurl` 0.1.2, installed into the shared venv (`.worktrees/pmvp-13/.../.venv`).
+
+**Non-frozen tests changed:** `test_assistant_brain_tools_settings.py` (two asserts,
+`test_the_warning_stands_under_the_mode_always` and `test_through_the_app_the_key_is_sealed_...`): they pinned the
+settings page's warnings as exactly the mode's line; they now pin the mode's line unchanged plus the new line under
+`assistant.direct` (O-15). `test_assistant_page_static.py` stays green unchanged: the template has no
+`|safe` and no `Markup` (the `Markup` is made in the route), every new length is a token or 2px/3px/1px, and the
+switch needs no `white-space: nowrap`.
+
+**Decisions taken where the order left room.**
+- The segmented pill is CSS only (radios styled, no script), so it looks the same with and without JavaScript;
+  `ask.js` only reads the chosen radio for the waiting text and the skeleton.
+- `strip_thinking` is applied to every provider's direct text (idempotent; `knovas_llm` already strips, the Core
+  strips for `knovas`, Anthropic sends none).
+- The Core's direct generation keeps the checked answer's temperature (0.2, `make_generate`'s default): no new
+  knob. Anthropic and `knovas_llm` send none, as today.
+- An empty question with «Direkt» is answered `failed` by the service (the route redirects an empty box before it
+  anyway).
+- The route holds a reply to the way asked: a direct question gives only `direct`, `busy` or `failed`, a question
+  with sources never `direct`; anything else (a miswired factory) becomes `failed` with `FAILED_TEXT`. The checked
+  path's earlier unreachable fallback (`failed` with no text) now carries `FAILED_TEXT` too.
+- A direct follow-up passes no `search_text` (nothing is searched). A failed or busy direct round keeps «Direkt»
+  chosen in the box; a refused one (400) shows the box with the chat's last way.
+- `.ask-box-row` wraps: at 390 px the picker, the switch and the send button do not fit on one line, so the button
+  goes to a second line at the right. A code block takes `width: 0; min-width: 100%` so its longest line cannot widen
+  the column (found in the browser walk: 680 px at 390 before).
+- The direct block: the reply's shape with a neutral sunken surface and a left edge in the warning tone (not the
+  accent-soft of a reply), so a long formatted answer does not read as the checked answer's style.
+- The card: R-9, `http.POST.fragen` N-4 (critical), P-8 (critical), P-9, P-10 (critical), `http.GET.fragen` P-2,
+  RISK-06, RISK-07, the decision PMVP-28 and review lines.
+
+**Checks.** The frozen PMVP-28 test: 41 passed. `card check`: valid; `card render --check`: `not_current: 0`;
+`map-check --scope touched --worktree` against `feat/pmvp-13-26`: report mode, findings are the new need N-4
+(`need_added`, intended), `platform_settings.py` touched without a card (the web app has none) and the card's
+existing ones (budget, reachable names not listed, two operations without a contract line).
+
+**The browser walk** (headless Chrome on the real app's pages, rendered through the test client with a fake Claude;
+the pages opened as files with the source tree's stylesheets and scripts; light and dark; 1440 px and 390 px in an
+iframe): the box not released and released; a direct answer with every element of O-4 plus links, an image, raw
+HTML and a table; a checked chat with a direct follow-up, reopened; a cut answer; the waiting line and skeleton with
+«Direkt» (a synthetic submit: «Der Knovas Assistent fragt das Sprachmodell …», no chips). At 390 px nothing scrolls
+sideways on any page (scroll width 390). Screenshots outside the repository:
+`/private/tmp/claude-501/-Users-janik-Knovas-repos-KnowledgeBase/54eb0517-b158-42ac-a939-3f0d29485899/scratchpad/walk/out/`
+(the scratch walk beside it). Not walked: the settings page (drawn by its script from the API, tested through the
+API) and a real submit over the network (the DevTools walk of `test_assistant_waiting_pages.py` needs `websockets`,
+which is not in the venv).
+
+**Open questions.**
+- Who should use «Direkt» (O-8) stays the founding engineer's question.
+- The Core's temperature for a direct answer (0.2) may be low for general questions; a knob would be a new setting.
+- At 390 px the send button sits on its own line when the switch is shown; a compact switch (icons or shorter labels)
+  would keep one line, a design question.

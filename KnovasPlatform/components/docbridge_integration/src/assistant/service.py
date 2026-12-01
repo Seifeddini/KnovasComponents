@@ -790,6 +790,13 @@ def _fit_history(turns: Sequence[Tuple[str, str]], budget_bytes: int,
     return out
 
 
+def fit_history(history: Sequence[Any], budget_bytes: int,
+                max_count: int = CORE_MAX_MESSAGES - 1) -> List[Tuple[str, str]]:
+    """The history as ``compose`` sends it, under a public name (PMVP-28's direct answer uses the same fitting):
+    the usable turns (``_usable_turns``) fitted into ``budget_bytes`` by ``_fit_history``, as ``(role, text)``."""
+    return _fit_history(_usable_turns(history), budget_bytes, max_count)
+
+
 def _pairs(turns: Sequence[Tuple[str, str]]) -> List[Tuple[str, str]]:
     """(question, answer) pairs of alternating turns; a leading answer has no question and is left out."""
     turns = list(turns)

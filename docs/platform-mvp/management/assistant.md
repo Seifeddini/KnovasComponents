@@ -75,6 +75,17 @@ instead of answering from general knowledge. Answers are signed «Knovas Assiste
   "Verbindung testen". The Platform then calls the language model Knovas hosts itself. Everything else stays: the
   person's own search, the passages, the check, the page and the chats. «Brain-Werkzeuge» and «Wissensgraph» stay
   with Anthropic only.
+- **Directly ask the model** (PMVP-28, built 1 Dec, not verified): once an administrator released «Direkt»
+  («Direkte Antworten erlauben (ohne Quellen)», off by default), the box has a switch «Mit Quellen | Direkt» beside the
+  model picker. With «Direkt» the question goes to the language model alone: nothing is searched, no document is
+  read, nothing is checked, and the answer is the model's own text (with simple formatting: headings, lists, bold,
+  code; never a link or an image). Above every such answer stands «Direkt vom Modell · ohne Quellen, nicht geprüft»,
+  also when the chat is opened again; the start page always starts with «Mit Quellen», a chat page with the way of its
+  last answer. **The risk in plain words:** a direct answer can be wrong, invented or out of date, also about the
+  firm's own matters, people and deadlines, and nothing checks it; formatting can make it look more reliable than it
+  is. It is meant for tests, demos and general questions; for anything about the firm's documents, ask «Mit
+  Quellen». For now everyone in the installation may use it once released; who should is the founding engineer's
+  question for later.
 - **See what she used** (PMVP-26, with «Knovas LLM»): on «Einstellungen» a card «Verbrauch des Knovas Assistenten»
   shows her own requests and tokens of the running and the last month. An administrator also sees the sum of the
   installation there, never one person's usage, and can turn a pseudonym back into a person («Pseudonym auflösen»).
@@ -160,7 +171,13 @@ encrypted, never shown or logged; an address outside `knovas.ch` is refused. An 
   per person and day. Numbers only, no text; the count stays when a chat is deleted and goes when the person is
   removed.
 - **Logs** hold counts, reasons, durations and error types; no question, statement, quote or passage (tested).
-- **Plain text only** on the page: no formatting, code or links from the model.
+- **Plain text only** on the page: no formatting, code or links from the model. The one exception is a direct
+  answer (PMVP-28): its formatting (headings, lists, bold, italic, code, quotes) is drawn by one renderer on the
+  server (`markdown-it-py`), with raw HTML shown as text and links and images never drawn as links or images.
+- **With «Direkt» (PMVP-28), what leaves the installation:** the direct instruction, the question and the chat so far
+  (earlier questions, the statements of checked answers, earlier direct answers), to the provider in force; with
+  «Knovas LLM» the pseudonym too. Never a passage, a quote, a document's name or a tool; only while released and
+  chosen ([data-protection.md](data-protection.md)).
 - **Documents open** only for this reply's passages and only for this person; the question is kept out of the page
   address, so it does not reach the web server's access log.
 - **The key** is stored encrypted and never shown, logged or put into an error; without a key no call is made.
@@ -201,7 +218,7 @@ default.
 | RB-6 | the assistant as a member of roles, answering with its own claim narrowed to the person | built; no verification verdict yet | management (critical: a migration, with RB-7) |
 | PMVP-26 | a third provider «Knovas LLM» (`knovas_llm`): the Platform calls the language model Knovas hosts itself (the secured API's address, the firm's certificate, its key for the model); a pseudonym per person in place of the person; requests and tokens counted per person and day; an administrator resolves a pseudonym, every call audited. **What leaves the installation with it:** the instruction, the passages the person's search returned, the question, the chat so far and the pseudonym; nothing else about the person | built 29 Nov on `feat/pmvp-26`, tested against a fake server only (the other side is planned, not built); not verified; not integrated | critical (a secret, a migration: one new table) |
 | PMVP-27 | «Fragen» and «Suchen» as two menu entries; the search page only searches; a chat start page («Was möchten Sie wissen?», one large box, the model picker at its bottom left, the send button at its right) and the same box under a chat; a real model picker: an administrator allows models (`assistant.models`, `assistant.knovas_llm_models`), the server answers with the chosen allowed one and refuses any other; deleting a chat (and every other confirmation) asks in a Knovas dialog, never the browser's (founding engineer, 30 Nov) | built 30 Nov on `feat/pmvp-27` (the frozen acceptance test and the changed PMVP-11 test pass); not verified; no migration | sensitive (navigation, the model the server sends) |
-| PMVP-28 | «Direkt»: a person may ask the language model directly, without search, passages or the statement check, once an administrator released it (`assistant.direct`, off by default); a switch «Mit Quellen» / «Direkt» in the box; every direct answer marked «Direkt vom Modell · ohne Quellen, nicht geprüft», also in the chat's history; signed «Knovas Assistent» | drafted 1 Dec: work order and draft acceptance test (41 tests, not frozen); the founding engineer answered O-1 to O-16 the same day (among them: safe Markdown rendered with `markdown-it-py`, no links or images; the whole chat so far goes to the model; for now everyone once released, who should use it is his question for later after he has tested it himself) | sensitive |
+| PMVP-28 | «Direkt»: a person may ask the language model directly, without search, passages or the statement check, once an administrator released it (`assistant.direct`, off by default); a switch «Mit Quellen» / «Direkt» in the box; every direct answer marked «Direkt vom Modell · ohne Quellen, nicht geprüft», also in the chat's history; signed «Knovas Assistent» | built 1 Dec on `feat/pmvp-28` (the frozen acceptance test, 41 tests, passes); not verified; no migration; one new dependency (`markdown-it-py` 4.3.0, pinned). The founding engineer's answers O-1 to O-16 (safe Markdown, no links or images; the whole chat so far goes to the model; for now everyone once released, who should use it is his question for later) | sensitive |
 
 ## Decisions taken
 
@@ -223,6 +240,7 @@ default.
 | 30 Nov | founding engineer | «Knovas LLM» (PMVP-26): the usage table is `llm_usage` with the columns `input_count` and `output_count`; the audit row of a resolved pseudonym does not name the person; usage stands on «Einstellungen»; no temperature is sent; a changed settings key stops the provider until the old key is back, and no new secret can be started |
 | 30 Nov | founding engineer | PMVP-27: «Fragen» and «Suchen» apart, a chat start page («Was möchten Sie wissen?»), an administrator allows the models people may choose (Anthropic: `assistant.models`; Knovas LLM: `assistant.knovas_llm_models`, not checked against the gateway; Knovas (the Core): no picker); the server answers with the chosen allowed model and refuses any other; the default is preselected and nothing about the model is stored; the picker names models, answers stay «Knovas Assistent»; a Knovas dialog instead of the browser's for every confirmation |
 | 1 Dec | founding engineer | The start page greets by first name, «Guten Tag <first name>, was möchten Sie wissen?» (the first word of the display name; «Guten Tag, …» without one; first per du, back to Sie the same day: the Platform says Sie throughout), with more room between title and box; the coordinator changed PMVP-27's frozen title test for it (`decisions/PMVP-27-menu-names.md`) |
+| 1 Dec | founding engineer | PMVP-28 «Direkt» (O-1 to O-16): per question, mixed chats allowed; released by an administrator for the installation (`assistant.direct`, default off); every signed-in person may use it once released, who should is open for later; all three providers, «Brain-Werkzeuge» and «Wissensgraph» bypassed; the whole chat so far goes along; safe Markdown with `markdown-it-py`; cut at 20,000 characters; the notice on every direct round |
 | 30 Nov | founding engineer | After seeing PMVP-27's build: the two entries are named «Assistent» (the chat) and «Dokumentensuche» (the classic search), so it is clear which is which; «+ Neue Frage» becomes «+ Neuer Chat». Addresses, order and icons stay; the coordinator changed PMVP-27's and PMVP-11's frozen tests for it (`decisions/PMVP-27-menu-names.md`) |
 
 ## Known limits and open points

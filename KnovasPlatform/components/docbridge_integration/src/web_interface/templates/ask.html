@@ -21,6 +21,13 @@
               turn lists; never a chip, a quote, a link or part of the answer. Also under a no_answer.
    no_answer: the assistant's reply when it gave one (PMVP-20 conversation), else the service's sentence; then the
               nearest passages, at most five (none under a reply of kind chat: the service sends none).
+   direct:    «Direkt» (PMVP-28): the language model's answer without search, passages or check, drawn as the
+              assistant speaking (ask-reply ask-direct): «Knovas Assistent» and beside it the notice «Direkt vom Modell ·
+              ohne Quellen, nicht geprüft» in the warning tone, above the answer; the answer is t.html, the one HTML of
+              an answer that is marked safe, made by assistant/direct_markdown.render_direct (raw HTML escaped, no link,
+              no image) in the route, never here. No chip, no quote, no source list, no «ausgelassen» line, never a
+              model's name; a muted «Antwort gekürzt» under a cut answer. On every direct round, also in a chat
+              opened again.
    A reply is the assistant speaking (ask-reply: its name and the label «Hinweis – ohne Quelle» over its words), never
    a statement: no reference, no quote, no source; the label says so to whoever reads it. Titles are clean (assistant_routes.ShownPassage: no leading UUID, "2024-055 · Beilage-Vertrag").
    busy, failed: the plain message and nothing else (POST-06).
@@ -30,7 +37,10 @@
    it with its text and sends on Enter, Shift+Enter breaks the line; without JavaScript the button sends), then a
    row with the model picker at the left and the send button at the right. The picker (picker, from the route):
    a <select name="model"> of the allowed models, their labels, the default selected; with one allowed model its
-   label as text and no choice; with the provider knovas nothing. Under the box the waiting line (PMVP-24): an
+   label as text and no choice; with the provider knovas nothing. Beside it, while «Direkt» is released (direct,
+   from the route; PMVP-28), the way: a fieldset of two radios named answer_mode, «Mit Quellen» (sources) and
+   «Direkt» (direct), drawn as a segmented pill by ask.css (no script needed), never a submit button; direct.chosen
+   is checked (the start page: sources; a chat: the way of its last round). Not released: nothing of it. Under the box the waiting line (PMVP-24): an
    empty status line that ask.js fills with its three fixed texts while a question is on its way; its two times
    are its data- attributes. On a chat «Gespräch löschen»: a link to the confirmation page; with JavaScript
    (static/js/confirm_dialog.js) it opens the Knovas dialog (parts.confirm_dialog) in its place, whose form posts
@@ -144,6 +154,12 @@
 {% if t.passages %}
 {% call parts.section('Die nächsten Stellen') %}{{ sources(t.passages) }}{% endcall %}
 {% endif %}
+{% elif t.status == 'direct' %}
+<div class="ask-reply ask-direct">
+    <p class="ask-reply-head"><span class="ask-reply-who">Knovas Assistent</span> <span class="ask-direct-note">Direkt vom Modell · ohne Quellen, nicht geprüft</span></p>
+    <div class="ask-direct-text" dir="auto">{{ t.html }}</div>
+    {%- if t.cut %}<p class="ask-direct-cut k-muted k-small">Antwort gekürzt</p>{% endif %}
+</div>
 {% elif t.status == 'stored' %}
 <p class="ask-plain" dir="auto">{{ t.message }}</p>
 {% elif t.status %}
@@ -151,7 +167,7 @@
 {% endif %}
 {% if t.notice %}<p class="ask-notice k-small" role="status">{{ t.notice }}</p>{% endif %}
 {% endmacro %}
-{% macro ask_box(action, token, picker, value='', label='', placeholder='', autofocus=False) %}
+{% macro ask_box(action, token, picker, direct=None, value='', label='', placeholder='', autofocus=False) %}
 {#- While a question is answered, ask.js shows the question and a skeleton of the answer here, where the answer will
     stand (the founding engineer, 2026-12-01: "mit Skeleton Loaders arbeiten"). Empty and hidden until then. #}
 <div class="ask-pending" data-ask-pending hidden aria-hidden="true">
@@ -162,7 +178,7 @@
         <span class="ask-skeleton-line"></span>
         <span class="ask-skeleton-line ask-skeleton-line--short"></span>
     </div>
-    <div class="ask-skeleton ask-skeleton--sources">
+    <div class="ask-skeleton ask-skeleton--sources" data-ask-pending-sources>
         <span class="ask-skeleton-chip"></span>
         <span class="ask-skeleton-chip"></span>
     </div>
@@ -200,6 +216,13 @@
         <span class="ask-model ask-model--one">{{ picker.models[0].label }}</span>
         {%- endif %}
         {%- endif %}
+        {%- if direct %}
+        <fieldset class="ask-way" data-ask-way>
+            <legend class="ask-sr">Antwortweise</legend>
+            <label class="ask-way-option"><input type="radio" name="answer_mode" value="sources"{% if direct.chosen != 'direct' %} checked{% endif %}><span>Mit Quellen</span></label>
+            <label class="ask-way-option"><input type="radio" name="answer_mode" value="direct"{% if direct.chosen == 'direct' %} checked{% endif %}><span>Direkt</span></label>
+        </fieldset>
+        {%- endif %}
         <button type="submit" class="btn btn-primary ask-send">Fragen</button>
     </div>
 </form>
@@ -214,7 +237,7 @@
             {% call parts.page() %}
             {% if view == 'start' %}
                 <h1 class="ask-start-title">{{ start_title }}</h1>
-                {{ ask_box(url_for('assistant.ask'), csrf_token, picker, label='Frage',
+                {{ ask_box(url_for('assistant.ask'), csrf_token, picker, direct=direct, label='Frage',
                            placeholder='Fragen Sie den Knovas Assistenten …', autofocus=True) }}
             {% elif view == 'loeschen' %}
                 {{ parts.page_head(delete_title) }}
@@ -260,14 +283,14 @@
                 {% endfor %}
 
                 {% if chat_id %}
-                {{ ask_box(url_for('assistant.follow_up', chat_id=chat_id), csrf_token, picker, value=box_value,
+                {{ ask_box(url_for('assistant.follow_up', chat_id=chat_id), csrf_token, picker, direct=direct, value=box_value,
                            label='Nachfrage', placeholder='Nachfragen oder etwas Neues fragen …') }}
                 <p class="ask-delete"><a class="ask-delete-button" href="{{ url_for('assistant.delete_confirm', chat_id=chat_id) }}"
                    data-k-confirm="askDelete" aria-haspopup="dialog">Gespräch löschen</a></p>
                 {{ parts.confirm_dialog('askDelete', delete_title, delete_text,
                                         url_for('assistant.delete_chat', chat_id=chat_id), csrf_token) }}
                 {% else %}
-                {{ ask_box(url_for('assistant.ask'), csrf_token, picker, value=box_value,
+                {{ ask_box(url_for('assistant.ask'), csrf_token, picker, direct=direct, value=box_value,
                            label='Neue Frage', placeholder='Etwas Neues fragen …') }}
                 {% endif %}
             {% endif %}

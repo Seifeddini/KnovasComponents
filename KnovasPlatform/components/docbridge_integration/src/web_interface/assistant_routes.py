@@ -46,6 +46,13 @@ as ``status=model_refused``, never the value sent). The checked model goes to th
 ``g.assistant_model`` (``core.make_service(..., model=...)``); it is stored nowhere. Each question's log line names
 the model it was answered with.
 
+<<Direkt>> (PMVP-28): while an administrator has released it (``assistant.direct``, ``direct_released``), the box
+also holds the way, two radios ``answer_mode`` (``sources``, ``direct``). The routes check it after the model
+(``checked_way``: absent or empty is ``sources``, ``direct`` only while released, anything else 400 with
+``DIRECT_REFUSED_TEXT`` before anything is searched, asked, granted or stored) and hand it to the factory through
+``g.assistant_direct``. A direct answer (``assistant.direct.DirectService``) searches nothing and is stored as
+``{"v": 1, "status": "direct", "text", "cut"}`` without references; each question's log line ends with ``mode=``.
+
 How an answer is stored (no migration): the assistant message's text is one JSON object, the answer as shown
 (``stored_answer``; since PMVP-20 conversation with the assistant's checked reply and its kind, when it gave one;
 since PMVP-20 brain-graph with ``graph``, the small graph under an answer of <<Wissensgraph>>, drawn again when the
@@ -61,8 +68,10 @@ takes an owner from the request. Another person's chat, a missing one and a malf
 anything is asked or granted, and the same log line.
 
 Text stays text: autoescape is on, nothing here or in the templates is marked safe, so ``<script>``, ``**bold**`` or
-``[x](http://...)`` come out as those characters (FU-11). Every address is built with ``url_for`` (FU-34); none is
-taken from a reply or a title.
+``[x](http://...)`` come out as those characters (FU-11). The one exception is a direct answer (PMVP-28): its text
+is rendered as safe Markdown by ``assistant.direct_markdown.render_direct`` (raw HTML escaped, no link, no image), and
+that ``Markup`` is the only HTML of an answer the page draws as HTML. Every address is built with ``url_for`` (FU-34);
+none is taken from a reply or a title.
 
 The switch: the installation setting ``assistant.enabled`` (PMVP-25; ``ASSISTANT_ENABLED`` pins it), read through the
 settings' Resolver on every request by ``assistant_enabled``. Off, every address here answers 404 and no chat list is
@@ -91,8 +100,8 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 from flask import Blueprint, Flask, abort, current_app, g, make_response, redirect, render_template, request, url_for
 
 from assistant.conversation import KINDS, NEAREST_PASSAGES, clean_title
-from assistant.service import (MAX_QUESTION_BYTES, NO_ANSWER_TEXT, QUESTION_TOO_LONG_TEXT, STATUSES, Passage, Reply,
-                               Sentence, Turn, clean_unchecked, cut_to_bytes)
+from assistant.service import (FAILED_TEXT, MAX_QUESTION_BYTES, NO_ANSWER_TEXT, QUESTION_TOO_LONG_TEXT, STATUSES,
+                               Passage, Reply, Sentence, Turn, clean_unchecked, cut_to_bytes)
 
 logger = logging.getLogger(__name__)
 
@@ -108,6 +117,18 @@ EXPIRED_TEXT = "Formular ist abgelaufen. Bitte erneut versuchen."
 NOT_SAVED_TEXT = "Dieses Gespr\u00e4ch konnte nicht gespeichert werden."
 #: A question with a model that is not allowed (PMVP-27, O-9): status 400, nothing asked.
 MODEL_REFUSED_TEXT = "Dieses Modell steht nicht zur Auswahl. Bitte w\u00e4hlen Sie ein anderes."
+#: <<Direkt>> (PMVP-28): the form field of the box's two-state switch and its two values (O-10); absent or empty is
+#: ``sources``, any other value is refused.
+ANSWER_MODE_FIELD = "answer_mode"
+WAY_SOURCES = "sources"
+WAY_DIRECT = "direct"
+WAYS = (WAY_SOURCES, WAY_DIRECT)
+#: A direct question while <<Direkt>> is not released, or a way that is not offered (O-11): status 400, nothing asked.
+DIRECT_REFUSED_TEXT = "Direkte Antworten sind nicht freigegeben."
+#: The notice beside <<Knovas Assistent>> above every direct answer (O-12).
+DIRECT_NOTICE = "Direkt vom Modell \u00b7 ohne Quellen, nicht gepr\u00fcft"
+#: The muted line under a direct answer that was cut at ``direct.DIRECT_MAX_CHARS`` (O-5).
+DIRECT_CUT_TEXT = "Antwort gek\u00fcrzt"
 #: The start page's title (O-1; the founding engineer, 2026-12-01: a greeting with the person's name, and "Sie"
 #: throughout): "Guten Tag <first name>, was moechten Sie wissen?" (the first word of her display name), without a
 #: name when she has none.
@@ -139,8 +160,10 @@ HISTORY_PAGE_SIZE = 50
 MAX_HISTORY_PAGE = 100_000
 #: The version of the stored answer's JSON.
 STORED_VERSION = 1
-#: The statuses that become a chat; ``busy`` and ``failed`` store nothing.
-STORED_STATUSES = ("answered", "no_answer")
+#: The statuses that become a chat; ``busy`` and ``failed`` store nothing. ``direct``: a direct answer (PMVP-28).
+STORED_STATUSES = ("answered", "no_answer", "direct")
+#: The statuses a service may give the route: the checked service's four and the direct answer's.
+ROUTE_STATUSES = tuple(STATUSES) + ("direct",)
 #: A page number outside 1 to this is stored as no page (FU-01: the column is a 32-bit integer).
 MAX_STORED_INT = 2 ** 31 - 1
 ELLIPSIS = "\u2026"
@@ -174,6 +197,24 @@ def assistant_enabled(settings: Any = None) -> bool:
         return providers.is_enabled(settings.value(providers.SETTING_ENABLED))
     except Exception as exc:  # noqa: BLE001 - a switch that cannot be read is off
         logger.warning("Fragen: the switch is not readable (%s)", type(exc).__name__)
+        return False
+
+
+def direct_released(settings: Any = None) -> bool:
+    """Whether <<Direkt>> is released (PMVP-28, O-15): the setting ``assistant.direct`` through the settings'
+    Resolver, read on every request (``ASSISTANT_DIRECT`` pins it). Released, the box offers the switch and a direct
+    question is answered by the language model alone; not released (the default), there is no switch and a direct
+    question is refused. Whatever cannot be read counts as not released."""
+    from assistant import providers
+
+    if settings is None:
+        settings = current_app.extensions.get("platform_settings")
+    if settings is None:
+        return False
+    try:
+        return providers.is_enabled(settings.value(providers.SETTING_DIRECT))
+    except Exception as exc:  # noqa: BLE001 - a setting that cannot be read is off
+        logger.warning("Fragen: the setting direct is not readable (%s)", type(exc).__name__)
         return False
 
 
@@ -297,6 +338,11 @@ class ShownTurn:
     #: none has a place), ``unchecked`` those stored without a place (older answers), listed after the statements.
     unchecked: List[ShownUnchecked] = field(default_factory=list)
     inline: List[List[ShownUnchecked]] = field(default_factory=list)
+    #: A ``direct`` turn (PMVP-28): ``message`` is the model's text, ``html`` that text as
+    #: ``direct_markdown.render_direct`` renders it (the only HTML of an answer marked safe), ``cut`` whether it was
+    #: cut at ``direct.DIRECT_MAX_CHARS``. "" and False for every other turn.
+    html: Any = ""
+    cut: bool = False
 
 
 def _open_href(passage: Passage, pdf_preview: bool) -> str:
@@ -467,7 +513,8 @@ def chat_title(question: str) -> str:
 
 
 def stored_answer(reply: Reply, *, keep_unchecked: bool = False) -> Tuple[str, List[Dict[str, Any]]]:
-    """The assistant message of an ``answered`` or ``no_answer`` reply as it is stored: ``(text, references)``.
+    """The assistant message of an ``answered``, ``no_answer`` or ``direct`` reply as it is stored: ``(text,
+    references)``. A ``direct`` reply (PMVP-28) is ``{"v": 1, "status": "direct", "text", "cut"}`` with no references.
 
     ``text`` is one JSON object, the answer as shown: ``{"v": 1, "status", "statements": [{"text", "source",
     "quote"}], "removed", "sentences": {"<passage number>": <sentence number>}}``, and ``"reply"`` and ``"kind"``
@@ -480,6 +527,11 @@ def stored_answer(reply: Reply, *, keep_unchecked: bool = False) -> Tuple[str, L
     passages: number, pointer, page, title and the passage text as search returned it (D2). Cleaned first (FU-01):
     no NUL anywhere, a page outside 1 to 2^31-1 as no page, a reference without a pointer left out.
     """
+    if reply.status == "direct":
+        # <<Direkt>> (PMVP-28, O-6): the model's text as written and whether it was cut; no reference, no model.
+        stored_direct = {"v": STORED_VERSION, "status": "direct", "text": _clean(reply.message),
+                         "cut": bool(getattr(reply, "cut", False))}
+        return json.dumps(stored_direct, ensure_ascii=False), []
     statements = [{"text": _clean(s.text), "source": (s.refs[0] if s.refs else 0), "quote": _clean(s.quote)}
                   for s in reply.sentences]
     references: List[Dict[str, Any]] = []
@@ -525,6 +577,13 @@ def stored_reply(message: Any) -> Reply:
     data = json.loads(message.text)
     if not isinstance(data, dict) or data.get("v") != STORED_VERSION or data.get("status") not in STORED_STATUSES:
         raise ValueError("not a stored answer")
+    if data["status"] == "direct":
+        from assistant.direct import DirectReply
+
+        text, cut = data["text"], data.get("cut", False)
+        if not isinstance(text, str) or not text.strip() or not isinstance(cut, bool):
+            raise TypeError("not a stored direct answer")
+        return DirectReply(status="direct", message=text, cut=cut)
     statements = data["statements"]
     sentence_of = data.get("sentences", {})
     if not isinstance(statements, list) or not isinstance(sentence_of, dict):
@@ -571,8 +630,8 @@ def _read_stored(message: Any) -> Optional[Reply]:
 def history_of(chat: Any) -> List[Turn]:
     """The chat's turns for the service, oldest first: a question as typed; an answer as its statements' text, one
     per line; a ``no_answer`` as the assistant's reply (PMVP-20 conversation: a clarifying question stays the
-    context of the answer to it), else as ``NO_ANSWER_TEXT``. No quote, no passage, no JSON (POST-02); an answer that
-    does not parse is left out."""
+    context of the answer to it), else as ``NO_ANSWER_TEXT``; a direct answer (PMVP-28, O-3) as its text. No quote,
+    no passage, no JSON (POST-02); an answer that does not parse is left out."""
     turns: List[Turn] = []
     for message in chat.messages:
         if message.role == "user":
@@ -583,6 +642,8 @@ def history_of(chat: Any) -> List[Turn]:
             continue
         if reply.status == "answered":
             text = "\n".join(s.text for s in reply.sentences)
+        elif reply.status == "direct":
+            text = reply.message
         else:
             text = reply.reply_text or NO_ANSWER_TEXT
         if text.strip():
@@ -602,6 +663,16 @@ def follow_up_search_text(last_question: str, follow_up: str) -> str:
 
 def _answers(chat: Any) -> List[Any]:
     return [m for m in chat.messages if m.role == "assistant"]
+
+
+def last_way(chat: Any) -> str:
+    """The way of the chat's last answered round (O-1): ``direct`` when its stored answer is a direct one, else
+    ``sources`` (also for an answer that does not parse). Read from the stored round; nothing new is stored."""
+    answers = _answers(chat)
+    if not answers:
+        return WAY_SOURCES
+    reply = _read_stored(answers[-1])
+    return WAY_DIRECT if reply is not None and reply.status == "direct" else WAY_SOURCES
 
 
 # --- the sidebar ---------------------------------------------------------------------------------------------------
@@ -783,8 +854,31 @@ def create_assistant_blueprint(*, csrf_valid: Callable[[str], bool], grant: Call
             return sent
         raise ModelRefused()
 
+    class WayRefused(Exception):
+        """The form asks for <<Direkt>> while it is not released, or names a way that is not offered."""
+
+    def checked_way() -> str:
+        """The way this question is answered (PMVP-28, O-10): the form's ``answer_mode``; absent or empty is
+        ``sources``; ``direct`` only while <<Direkt>> is released (read now). Raises ``WayRefused`` for anything else;
+        the value sent is never logged."""
+        sent = request.form.get(ANSWER_MODE_FIELD)
+        if sent is None or sent == "":
+            return WAY_SOURCES
+        if sent == WAY_SOURCES:
+            return WAY_SOURCES
+        if sent == WAY_DIRECT and direct_released():
+            return WAY_DIRECT
+        raise WayRefused()
+
+    def direct_box(way: str = WAY_SOURCES) -> Optional[Dict[str, str]]:
+        """What the box's switch shows (PMVP-28): ``{"chosen": way}`` while <<Direkt>> is released, else None (no
+        switch)."""
+        if not direct_released():
+            return None
+        return {"chosen": way if way in WAYS else WAY_SOURCES}
+
     def render(turns: Sequence[ShownTurn], *, question_box: str = "", chat_id: Optional[str] = None,
-               status: str = "", code: int = 200):
+               status: str = "", code: int = 200, way: str = WAY_SOURCES):
         return render_template(
             "ask.html",
             active_nav="fragen",
@@ -795,6 +889,7 @@ def create_assistant_blueprint(*, csrf_valid: Callable[[str], bool], grant: Call
             open_chat=chat_id,
             box_value=question_box,
             picker=picker(),
+            direct=direct_box(way),
             delete_title=DELETE_TITLE,
             delete_text=DELETE_TEXT,
             **dict(page_context()),
@@ -802,7 +897,11 @@ def create_assistant_blueprint(*, csrf_valid: Callable[[str], bool], grant: Call
 
     def shown_turn(question: str, reply: Reply, *, turn: int, href: Optional[Callable[[Passage], str]] = None,
                    anchor: str = "", notice: str = "") -> ShownTurn:
-        if reply.status in STORED_STATUSES:
+        if reply.status == "direct":
+            from assistant.direct_markdown import render_direct
+
+            shown = {"html": render_direct(reply.message), "cut": bool(getattr(reply, "cut", False))}
+        elif reply.status in STORED_STATUSES:
             shown = shown_reply(reply, bool(pdf_preview()), turn=turn, href=href, unchecked=show_unchecked())
         else:
             shown = {}
@@ -870,7 +969,7 @@ def create_assistant_blueprint(*, csrf_valid: Callable[[str], bool], grant: Call
         """The reply's passages may be opened by this person, as a search hit may (only a shown reply's). Never a
         reply of the Brain's tools (``opens_directly`` False): the company's key read them, not this person's search;
         a stored chat opens them through ``source``, after the Core said she may read the document."""
-        if not getattr(reply, "opens_directly", True):
+        if not getattr(reply, "opens_directly", True) or reply.status == "direct":
             return
         pointers = [_clean(p.pointer) for p in reply.passages] if reply.status in STORED_STATUSES else []
         if any(pointers):
@@ -880,7 +979,37 @@ def create_assistant_blueprint(*, csrf_valid: Callable[[str], bool], grant: Call
     def start():
         person = refuse_unless_open()
         return render_template("ask.html", active_nav="fragen", view="start", start_title=start_title(person),
-                               picker=picker(), box_value="", status="", **dict(page_context()))
+                               picker=picker(), direct=direct_box(WAY_SOURCES), box_value="", status="",
+                               **dict(page_context()))
+
+    def answer_of(reply: Reply, way: str) -> Reply:
+        """The service's reply, held to the way asked (PMVP-28): a direct question gives ``direct``, ``busy`` or
+        ``failed`` and never a checked answer; a question with sources never gives ``direct``. Anything else is
+        ``failed`` (a miswired service; logged by its status only)."""
+        allowed = ("direct", "busy", "failed") if way == WAY_DIRECT else STATUSES
+        if reply.status not in ROUTE_STATUSES or reply.status not in allowed:
+            logger.warning("Fragen: the service gave status=%s for mode=%s", reply.status
+                           if reply.status in ROUTE_STATUSES else "-", way)
+            return _plain("failed", FAILED_TEXT)
+        return reply
+
+    def log_answer(head: str, reply: Reply, saved: Optional[str], way: str, *, history: Optional[int] = None,
+                   turns: Optional[int] = None) -> None:
+        """The route's one line of a question or follow-up (POST-04, O-9): counts and words of the code's only."""
+        stored = "yes" if saved else "no"
+        model = g.assistant_model or "-"
+        if way == WAY_DIRECT:
+            logger.info("%s status=%s stored=%s chars=%d cut=%d history=%d model=%s mode=direct", head, reply.status,
+                        stored, len(reply.message) if reply.status == "direct" else 0,
+                        1 if getattr(reply, "cut", False) else 0, history or 0, model)
+            return
+        if history is None:
+            logger.info("%s status=%s stored=%s statements=%d passages=%d removed=%d model=%s mode=sources", head,
+                        reply.status, stored, len(reply.sentences), len(reply.passages), reply.removed, model)
+            return
+        logger.info("%s status=%s stored=%s turns=%d history=%d statements=%d passages=%d removed=%d model=%s "
+                    "mode=sources", head, reply.status, stored, turns or 0, history, len(reply.sentences),
+                    len(reply.passages), reply.removed, model)
 
     @bp.route("/fragen", methods=["POST"])
     def ask():
@@ -897,26 +1026,29 @@ def create_assistant_blueprint(*, csrf_valid: Callable[[str], bool], grant: Call
             logger.info("Fragen: status=model_refused")
             return render([ShownTurn(question="", status="failed", message=MODEL_REFUSED_TEXT)],
                           question_box=question, code=400)
+        try:
+            way = checked_way()
+        except WayRefused:
+            logger.info("Fragen: status=direct_refused")
+            return render([ShownTurn(question="", status="failed", message=DIRECT_REFUSED_TEXT)],
+                          question_box=question, code=400)
+        g.assistant_direct = way == WAY_DIRECT
         if not question:
             return redirect(url_for("assistant.start") if gate is not None else url_for("index"), code=303)
         if len(question.encode("utf-8")) > MAX_QUESTION_BYTES:
             # Refused before the service (assistant/README.md), and repeated neither as the page head nor in the box.
-            logger.info("Fragen: status=failed too_long=1")
-            return render([ShownTurn(question="", status="failed", message=QUESTION_TOO_LONG_TEXT)])
-        reply = service_or_404().answer(question)
-        if reply.status not in STATUSES:  # pragma: no cover - the service gives one of the four
-            reply = _plain("failed", "")
+            logger.info("Fragen: status=failed too_long=1 mode=%s", way)
+            return render([ShownTurn(question="", status="failed", message=QUESTION_TOO_LONG_TEXT)], way=way)
+        reply = answer_of(service_or_404().answer(question), way)
         granted(reply)
         person = gate.current_user() if gate is not None else None
         saved = save(person, question, reply) if reply.status in STORED_STATUSES and person is not None else None
-        logger.info("Fragen: status=%s stored=%s statements=%d passages=%d removed=%d model=%s",
-                    reply.status, "yes" if saved else "no", len(reply.sentences), len(reply.passages), reply.removed,
-                    g.assistant_model or "-")
+        log_answer("Fragen:", reply, saved, way)
         if saved:
             return redirect(url_for("assistant.chat", chat_id=saved, _anchor="runde-1"), code=303)
         notice = NOT_SAVED_TEXT if reply.status in STORED_STATUSES and person is not None else ""
         box = "" if reply.status in STORED_STATUSES else question
-        return render([shown_turn(question, reply, turn=1, notice=notice)], question_box=box)
+        return render([shown_turn(question, reply, turn=1, notice=notice)], question_box=box, way=way)
 
     @bp.route("/fragen/verlauf")
     def history():
@@ -946,7 +1078,7 @@ def create_assistant_blueprint(*, csrf_valid: Callable[[str], bool], grant: Call
         found = read_chat(chat_id, person)
         turns = chat_turns(found)
         logger.info("Fragen: chat shown turns=%d", len(_answers(found)))
-        return render(turns, chat_id=str(found.id))
+        return render(turns, chat_id=str(found.id), way=last_way(found))
 
     @bp.route("/fragen/<chat_id>", methods=["POST"])
     def follow_up(chat_id: str):
@@ -963,34 +1095,41 @@ def create_assistant_blueprint(*, csrf_valid: Callable[[str], bool], grant: Call
         except ModelRefused:
             logger.info("Fragen: follow-up status=model_refused")
             return render(chat_turns(found) + [ShownTurn(question="", status="failed", message=MODEL_REFUSED_TEXT)],
-                          question_box=question, chat_id=here, code=400)
+                          question_box=question, chat_id=here, code=400, way=last_way(found))
+        try:
+            way = checked_way()
+        except WayRefused:
+            logger.info("Fragen: follow-up status=direct_refused")
+            return render(chat_turns(found) + [ShownTurn(question="", status="failed", message=DIRECT_REFUSED_TEXT)],
+                          question_box=question, chat_id=here, code=400, way=last_way(found))
+        g.assistant_direct = way == WAY_DIRECT
         if not question:
             return redirect(url_for("assistant.chat", chat_id=here), code=303)
         turns = chat_turns(found)
         if len(question.encode("utf-8")) > MAX_QUESTION_BYTES:
-            logger.info("Fragen: follow-up status=failed too_long=1")
+            logger.info("Fragen: follow-up status=failed too_long=1 mode=%s", way)
             return render(turns + [ShownTurn(question="", status="failed", message=QUESTION_TOO_LONG_TEXT)],
-                          chat_id=here)
+                          chat_id=here, way=way)
         history = history_of(found)
-        last_question = next((t.text for t in reversed(history) if t.role == "user"), "")
-        reply = service_or_404().answer(question, history,
-                                        search_text=follow_up_search_text(last_question, question))
-        if reply.status not in STATUSES:  # pragma: no cover - the service gives one of the four
-            reply = _plain("failed", "")
+        if way == WAY_DIRECT:  # nothing is searched: no search text (O-3: the whole chat so far as history)
+            reply = answer_of(service_or_404().answer(question, history), way)
+        else:
+            last_question = next((t.text for t in reversed(history) if t.role == "user"), "")
+            reply = answer_of(service_or_404().answer(question, history,
+                                                      search_text=follow_up_search_text(last_question, question)),
+                              way)
         granted(reply)
         saved = save(person, question, reply, chat_id=found.id) if reply.status in STORED_STATUSES else None
-        logger.info("Fragen: follow-up status=%s stored=%s turns=%d history=%d statements=%d passages=%d "
-                    "removed=%d model=%s", reply.status, "yes" if saved else "no", len(_answers(found)), len(history),
-                    len(reply.sentences), len(reply.passages), reply.removed, g.assistant_model or "-")
+        log_answer("Fragen: follow-up", reply, saved, way, history=len(history), turns=len(_answers(found)))
         number = len(_answers(found)) + 1
         if saved:
             return redirect(url_for("assistant.chat", chat_id=here, _anchor=f"runde-{number}"), code=303)
         if reply.status in STORED_STATUSES:  # the write failed: the reply once, unsaved
             return render(turns + [shown_turn(question, reply, turn=number, anchor=f"runde-{number}",
-                                              notice=NOT_SAVED_TEXT)], chat_id=here)
+                                              notice=NOT_SAVED_TEXT)], chat_id=here, way=way)
         # busy, failed: the chat as it was, the message under the last turn, the question back in the box.
         return render(turns + [ShownTurn(question="", status=reply.status, message=reply.message)],
-                      question_box=question, chat_id=here)
+                      question_box=question, chat_id=here, way=way)
 
     @bp.route("/fragen/<chat_id>/loeschen", methods=["GET"])
     def delete_confirm(chat_id: str):
@@ -1148,7 +1287,8 @@ def install_assistant(app: Flask, *, client: Any, identity_gate: Any, split: Cal
         service = make_service(app.extensions["platform_settings"], client, split=split,
                                user_key=lambda: doc_fields_routes.user_key_for(identity_gate),
                                deadline=g.get("assistant_deadline"),
-                               pseudonym=pseudonym, usage=count_usage, model=g.get("assistant_model"))
+                               pseudonym=pseudonym, usage=count_usage, model=g.get("assistant_model"),
+                               direct=bool(g.get("assistant_direct")))
         if service is OFF:
             return OFF
         return AsTheAssistant(service, client=client, identity_gate=identity_gate)
@@ -1164,8 +1304,10 @@ def install_assistant(app: Flask, *, client: Any, identity_gate: Any, split: Cal
 
 
 __all__: Sequence[str] = (
-    "DELETE_TEXT", "DELETE_TITLE", "EXPIRED_TEXT", "MODEL_REFUSED_TEXT", "NOT_SAVED_TEXT", "START_TITLE", "SWITCH_ENV", "AsTheAssistant", "ShownTurn", "SidebarChats",
-    "assistant_enabled", "chat_title", "create_assistant_blueprint", "follow_up_search_text", "group_label",
+    "ANSWER_MODE_FIELD", "DELETE_TEXT", "DELETE_TITLE", "DIRECT_CUT_TEXT", "DIRECT_NOTICE", "DIRECT_REFUSED_TEXT",
+    "EXPIRED_TEXT", "MODEL_REFUSED_TEXT", "NOT_SAVED_TEXT", "START_TITLE", "SWITCH_ENV", "WAY_DIRECT", "WAY_SOURCES",
+    "AsTheAssistant", "ShownTurn", "SidebarChats", "assistant_enabled", "chat_title", "direct_released", "last_way",
+    "create_assistant_blueprint", "follow_up_search_text", "group_label",
     "history_of", "install_assistant", "removed_line", "show_unchecked", "shown_graph", "shown_reply", "split_tail",
     "stored_answer", "stored_reply",
 )

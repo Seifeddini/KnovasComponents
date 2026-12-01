@@ -290,6 +290,17 @@ REGISTRY: Dict[str, Setting] = {s.key: s for s in (
             "Antwort und \u00f6ffnen kein Dokument. Aus: Sie werden wie bisher nur gez\u00e4hlt, nicht gespeichert und "
             "nicht angezeigt.",
             "choice", "installation", env=("ASSISTANT_SHOW_UNCHECKED",), choices=("aus", "an"), fallback="aus"),
+    # <<Direkt>> (PMVP-28, O-15): a person may ask the language model directly, without search, passages or check.
+    # Read per request by web_interface/assistant_routes.py (direct_released); not released, the box has no switch
+    # and a direct question is refused before anything is asked.
+    Setting("assistant.direct", "Direkte Antworten erlauben (ohne Quellen)",
+            "an oder aus (Standard: aus). An: Im Fragefeld w\u00e4hlt jede angemeldete Person pro Frage \u00abMit "
+            "Quellen\u00bb oder \u00abDirekt\u00bb. \u00abDirekt\u00bb fragt das Sprachmodell ohne Suche: Es sieht "
+            "keine Dokumente, die Antwort hat keine Quelle und wird nicht gepr\u00fcft; sie ist als \u00abDirekt vom Modell "
+            "\u00b7 ohne Quellen, nicht gepr\u00fcft\u00bb markiert. An das Sprachmodell gehen dabei die Frage und das "
+            "bisherige Gespr\u00e4ch (beim Knovas LLM mit dem Pseudonym der Person), nie eine Textstelle. Aus: Es gibt "
+            "nur Antworten mit Quellen.",
+            "choice", "installation", env=("ASSISTANT_DIRECT",), choices=("aus", "an"), fallback="aus"),
     # External agents (RB-7): the Platform hands the Core's MCP gateway each external agent's signed claims
     # (identity/agent_delivery.py), read through the Resolver on every push. Off until the Core has CR-R5 and, on a
     # client's installation, until enforcement is «Ein» (founder, 2026-11-21: "only after «Ein»").

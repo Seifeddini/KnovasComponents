@@ -371,6 +371,84 @@
     overflow-wrap: anywhere;
 }
 
+/* --- «Direkt»: the language model's answer without sources (PMVP-28) ------------------------------------------ */
+/* The assistant speaking, as a reply is, but set apart from a checked answer: a neutral surface with a left edge in
+   the warning tone, and beside the name the notice «Direkt vom Modell · ohne Quellen, nicht geprüft» in that tone.
+   Inside, the safe Markdown direct_markdown.render_direct draws (headings h3–h6, lists, quotes, code). Nothing in it
+   is wider than the column: words wrap anywhere, a code block scrolls inside itself. Tokens only (light and dark). */
+.ask-reply.ask-direct {
+    border: 1px solid var(--k-color-border);
+    border-left: 3px solid var(--k-color-warning-fg);
+    border-radius: 0 var(--k-radius-lg) var(--k-radius-lg) 0;
+    background: var(--k-color-surface-sunken);
+}
+.ask-direct-note {
+    padding: 0 var(--k-space-2xs);
+    border: 1px solid var(--k-color-warning-fg);
+    border-radius: var(--k-radius-xs);
+    background: var(--k-warning-bg);
+    font-size: var(--k-text-2xs);
+    color: var(--k-color-warning-fg);
+}
+.ask-direct-text {
+    min-width: 0;
+    font-size: var(--k-text-base);
+    line-height: var(--k-leading-relaxed);
+    color: var(--k-color-text);
+    overflow-wrap: anywhere;
+}
+.ask-direct-text > :first-child { margin-top: 0; }
+.ask-direct-text > :last-child { margin-bottom: 0; }
+.ask-direct-text p,
+.ask-direct-text ul,
+.ask-direct-text ol,
+.ask-direct-text blockquote,
+.ask-direct-text pre { margin: 0 0 var(--k-space-sm); }
+.ask-direct-text h3,
+.ask-direct-text h4,
+.ask-direct-text h5,
+.ask-direct-text h6 {
+    margin: var(--k-space-md) 0 var(--k-space-xs);
+    font-weight: var(--k-weight-semibold);
+    line-height: var(--k-leading-snug);
+    color: var(--k-color-text-strong);
+}
+.ask-direct-text h3 { font-size: var(--k-text-lg); }
+.ask-direct-text h4 { font-size: var(--k-text-base); }
+.ask-direct-text h5,
+.ask-direct-text h6 { font-size: var(--k-text-sm); }
+.ask-direct-text ul,
+.ask-direct-text ol { padding-left: var(--k-space-lg); }
+.ask-direct-text li + li { margin-top: var(--k-space-3xs); }
+.ask-direct-text blockquote {
+    padding-left: var(--k-space-md);
+    border-left: 3px solid var(--k-color-border-strong);
+    color: var(--k-color-text-muted);
+}
+.ask-direct-text hr { margin: var(--k-space-md) 0; border: 0; border-top: 1px solid var(--k-color-border); }
+.ask-direct-text code {
+    padding: 0 var(--k-space-3xs);
+    border-radius: var(--k-radius-xs);
+    background: var(--k-color-surface);
+    font-family: var(--k-font-mono);
+    font-size: var(--k-text-sm);
+}
+/* A code block scrolls inside itself: its width 0 and min-width 100% keep its longest line from widening the column
+   (a block with white-space: pre would otherwise push the page wider than a phone). */
+.ask-direct-text pre {
+    box-sizing: border-box;
+    width: 0;
+    min-width: 100%;
+    overflow-x: auto;
+    padding: var(--k-space-sm) var(--k-space-md);
+    border: 1px solid var(--k-color-border);
+    border-radius: var(--k-radius-md);
+    background: var(--k-color-surface);
+    line-height: var(--k-leading-normal);
+}
+.ask-direct-text pre code { padding: 0; background: transparent; white-space: pre; overflow-wrap: normal; }
+.ask-direct-cut { margin: var(--k-space-xs) 0 0; }
+
 /* The plain message: no answer, busy, failed. */
 .ask-message {
     margin: 0;
@@ -446,6 +524,7 @@
 .ask-again-input::placeholder { color: var(--k-color-text-muted); }
 .ask-box-row {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: var(--k-space-xs);
@@ -551,6 +630,43 @@ select.ask-model:focus-visible { outline: 2px solid var(--k-color-focus); outlin
 .ask-picker-option:hover,
 .ask-picker-option.is-active { background: var(--k-color-surface-hover); }
 
+/* «Mit Quellen | Direkt» (PMVP-28): the box's way, two radios drawn as a segmented pill beside the picker, in the
+   Builder's quiet look (builder.css .b-segmented; the sidebar's «Darstellung»): the chosen one raised on the sunken
+   track, «Direkt» chosen in the warning tone. The radios stay the form's controls (keyboard: the arrows move between
+   them); no script is needed. As high as the picker. */
+.ask-way {
+    display: inline-flex;
+    flex: none;
+    gap: 2px;
+    min-width: 0;
+    margin: 0;
+    padding: 2px;
+    border: 1px solid var(--k-color-border);
+    border-radius: var(--k-radius-full);
+    background: var(--k-color-surface-sunken);
+}
+.ask-way-option { position: relative; display: flex; }
+.ask-way-option input { position: absolute; width: 1px; height: 1px; margin: 0; opacity: 0; }
+.ask-way-option span {
+    display: inline-flex;
+    align-items: center;
+    min-height: calc(var(--k-control-height) - 3 * 2px);
+    padding: 0 var(--k-space-sm);
+    border-radius: var(--k-radius-full);
+    font-size: var(--k-text-sm);
+    font-weight: var(--k-weight-medium);
+    color: var(--k-color-text-muted);
+    cursor: pointer;
+}
+.ask-way-option span:hover { color: var(--k-color-text); }
+.ask-way-option input:checked + span {
+    background: var(--k-color-surface);
+    color: var(--k-color-text);
+    box-shadow: var(--k-shadow-raised);
+}
+.ask-way-option input[value="direct"]:checked + span { color: var(--k-color-warning-fg); }
+.ask-way-option input:focus-visible + span { outline: 2px solid var(--k-color-focus); outline-offset: 1px; }
+
 /* --- the chat start page (GET /fragen, PMVP-27) ----------------------------- */
 /* The title and the box, centred horizontally (the parts' column) and vertically in the main area. */
 .ask-main.ask-start {
@@ -582,6 +698,8 @@ select.ask-model:focus-visible { outline: 2px solid var(--k-color-focus); outlin
 .ask-pending-question { margin: 0; overflow-wrap: anywhere; unicode-bidi: isolate; }
 .ask-skeleton { display: flex; flex-direction: column; gap: var(--k-space-xs); }
 .ask-skeleton--sources { flex-direction: row; flex-wrap: wrap; margin-top: var(--k-space-2xs); }
+/* «Direkt» (PMVP-28): no source chips; ask.js hides them. */
+.ask-skeleton[hidden] { display: none; }
 .ask-skeleton-line,
 .ask-skeleton-chip {
     position: relative;

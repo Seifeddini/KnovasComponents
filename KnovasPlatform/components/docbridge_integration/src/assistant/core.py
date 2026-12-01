@@ -360,7 +360,8 @@ def make_service(settings: Any, client: Any, *, split: SplitFn, user_key: UserKe
                  anthropic_client: Optional[Callable[..., Any]] = None,
                  deadline: Optional[Deadline] = None,
                  pseudonym: Optional[Callable[[], Optional[str]]] = None,
-                 usage: Optional[Callable[..., None]] = None, model: Optional[str] = None) -> Any:
+                 usage: Optional[Callable[..., None]] = None, model: Optional[str] = None,
+                 direct: bool = False) -> Any:
     """The assistant as the settings say now (PMVP-25): ``OFF``, or an ``AssistantService``.
 
     ``settings`` is the installation's ``platform_settings.Resolver`` (``app.extensions["platform_settings"]``);
@@ -379,7 +380,9 @@ def make_service(settings: Any, client: Any, *, split: SplitFn, user_key: UserKe
     same. ``model`` (PMVP-27) is the model the person chose, already checked by the route against
     ``providers.allowed_models``: ``anthropic`` (all three answer modes) and ``knovas_llm`` answer with it; without
     it, ``providers.default_model`` (``assistant.model`` / ``assistant.knovas_llm_model`` when allowed, else the
-    first allowed model). ``knovas`` takes no model.
+    first allowed model). ``knovas`` takes no model. ``direct`` (PMVP-28, <<Direkt>>, already checked by the route
+    against ``assistant.direct``): ``assistant.direct.DirectService`` over the same generate of the provider in force,
+    whatever ``assistant.mode`` says: nothing is searched or read, no tool and no gateway key are sent.
     """
     from assistant import providers
     from assistant.service import AssistantService
@@ -390,6 +393,14 @@ def make_service(settings: Any, client: Any, *, split: SplitFn, user_key: UserKe
     if not providers.is_enabled(settings.value(providers.SETTING_ENABLED)):
         return OFF
     provider = providers.chosen_provider(settings.value(providers.SETTING_PROVIDER))
+    generate_args = dict(anthropic_client=anthropic_client, deadline=deadline, pseudonym=pseudonym, usage=usage,
+                         model=chosen)
+    if direct:
+        # <<Direkt>> (PMVP-28, O-7): the provider's generate alone, whatever assistant.mode says: no search, no
+        # document read, no tool, no gateway key.
+        from assistant.direct import DirectService
+
+        return DirectService(generate=_generate_of(settings, client, provider, **generate_args))
     raw_mode = settings.value(providers.SETTING_MODE)
     mode = providers.chosen_mode(raw_mode) if raw_mode not in (None, "") else providers.MODE_PASSAGES
     if mode == providers.MODE_BRAIN_GRAPH:
@@ -397,6 +408,19 @@ def make_service(settings: Any, client: Any, *, split: SplitFn, user_key: UserKe
                                     anthropic_client=anthropic_client, deadline=deadline, model=chosen)
     if mode != providers.MODE_PASSAGES:
         return _brain_tools_service(settings, provider, mode, anthropic_client, deadline, model=chosen)
+    return AssistantService(search=make_search(client, split=split, user_key=user_key, deadline=deadline),
+                            generate=_generate_of(settings, client, provider, **generate_args),
+                            read_text=make_read_text(client))
+
+
+def _generate_of(settings: Any, client: Any, provider: Optional[str], *,
+                 anthropic_client: Optional[Callable[..., Any]], deadline: Optional[Deadline],
+                 pseudonym: Optional[Callable[[], Optional[str]]], usage: Optional[Callable[..., None]],
+                 model: Callable[[], Optional[str]]) -> Callable[..., str]:
+    """The generate of ``provider`` (``make_service``'s choice, shared by the checked and the direct answer)."""
+    from assistant import providers
+
+    chosen = model
     if provider == providers.PROVIDER_KNOVAS:
         generate = make_generate(client, deadline=deadline)
     elif provider == providers.PROVIDER_ANTHROPIC:
@@ -417,8 +441,7 @@ def make_service(settings: Any, client: Any, *, split: SplitFn, user_key: UserKe
         ), deadline)
     else:
         generate = providers.unavailable_generate("provider_unknown")
-    return AssistantService(search=make_search(client, split=split, user_key=user_key, deadline=deadline),
-                            generate=generate, read_text=make_read_text(client))
+    return generate
 
 
 def _brain_tools_service(settings: Any, provider: Optional[str], mode: Optional[str],
