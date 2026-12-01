@@ -52,6 +52,7 @@
     <li class="ask-source">
         <span class="ask-num">{{ p.number }}</span>
         <span class="ask-source-name">{% if p.href %}<a class="k-link" href="{{ p.href }}" target="_blank" rel="noopener" dir="auto">{{ p.title }}</a>{% else %}<span dir="auto">{{ p.title }}</span>{% endif %}
+        {%- if p.draft %} <span class="ask-draft">Entwurf</span>{% endif %}
         {%- if p.page %}<span class="k-muted">, S.&nbsp;{{ p.page }}</span>{% endif %}</span>
     </li>
     {% endfor %}
@@ -98,18 +99,19 @@
 {% if t.reply %}{{ said(t.reply) }}{% endif %}
 <div class="ask-answer">
     {% for s in t.statements %}
-    {% if t.inline %}{{ inline_items(t.inline[loop.index0]) }}{% endif %}<p class="ask-statement">{{ s.head }}<span class="ask-tail">{{ parts.ref_chip(s.number, active=True, controls=s.quote_id) }}{{ s.stop }}</span></p>
+    {% if t.inline %}{{ inline_items(t.inline[loop.index0]) }}{% endif %}<p class="ask-statement">{{ s.head }}<span class="ask-tail">{{ parts.ref_chip(s.number, active=True, controls=s.quote_id) }}{{ s.stop }}</span>{% if s.draft %} <span class="ask-draft">Entwurf</span>{% endif %}</p>
     <div class="ask-quote" id="{{ s.quote_id }}">
         {% call parts.card() %}
         {% if s.passage %}
         <div class="ask-quote-head">
             <span class="ask-quote-doc" dir="auto">{{ s.passage.title }}</span>
+            {%- if s.draft %} <span class="ask-draft">Entwurf</span>{% endif %}
             {%- if s.passage.page %}<span class="k-muted">Seite {{ s.passage.page }}</span>{% endif %}
         </div>
         {% endif %}
         <p class="ask-quote-text">«<span dir="auto">{{ s.quote }}</span>»</p>
         {% if s.passage and s.passage.href %}
-        <a class="k-link k-small" href="{{ s.passage.href }}" target="_blank" rel="noopener">Im Dokument zeigen <span aria-hidden="true">→</span></a>
+        <a class="k-link k-small" href="{{ s.passage.href }}" target="_blank" rel="noopener">{% if s.passage.node %}Im Knoten zeigen{% else %}Im Dokument zeigen{% endif %} <span aria-hidden="true">→</span></a>
         {% endif %}
         {% endcall %}
     </div>

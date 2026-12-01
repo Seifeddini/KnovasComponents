@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="de">
+{# A read-only node (SS-963 NS-4). assistant_routes.node hands in `node`
+   (assistant.node_view.NodePage) and `neighbours` (name and href only). Not a
+   graph builder page: nothing here is edited, and a neighbour is a link.
+   Autoescape is on. A missing node is `message` and no node. #}
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% if node %}{{ node.name }}{% else %}Knoten{% endif %} · {{ app_title }}</title>
+    <link rel="icon" href="{{ url_for('static', filename='img/favicon.svg') }}" type="image/svg+xml">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v={{ asset_version }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/ask.css') }}?v={{ asset_version }}">
+</head>
+<body>
+{% import "_parts.html" as parts %}
+<div class="app-shell">
+    {% include '_sidebar.html' %}
+    <div class="app-content">
+        <div class="container">
+            <main class="ask-main">
+            {% if node %}
+            {% call parts.page() %}
+            {{ parts.page_head(node.name, node.type_name or None) }}
+            <p class="node-meta" data-status="{{ node.status }}">
+                {% if node.key %}<span dir="auto">{{ node.key }}</span>{% endif %}
+                {% if node.status == 'retired' %}
+                <span class="ask-draft">Stillgelegt{% if node.retired_since %} seit {{ node.retired_since }}{% endif %}</span>
+                {% elif node.status == 'draft' %}
+                <span class="ask-draft">Entwurf</span>
+                {% else %}
+                <span>Angenommen</span>
+                {% endif %}
+            </p>
+            {% if node.description or node.facts %}
+            {% call parts.section('Text') %}
+            {% if node.description %}<p dir="auto">{{ node.description }}</p>{% endif %}
+            {% for fact in node.facts %}
+            <p dir="auto">{% if fact.draft %}<span class="ask-draft">Entwurf</span> {% endif %}{{ fact.text }}</p>
+            {% endfor %}
+            {% endcall %}
+            {% endif %}
+            {% if neighbours %}
+            {% call parts.section('Nachbarn') %}
+            <ul class="ask-sources">
+                {% for item in neighbours %}
+                <li><a class="k-link" href="{{ item.href }}" dir="auto">{{ item.name }}</a></li>
+                {% endfor %}
+            </ul>
+            {% endcall %}
+            {% endif %}
+            {% endcall %}
+            {% else %}
+            <p class="ask-message" role="status">{{ message }}</p>
+            {% endif %}
+            </main>
+        </div>
+    </div>
+</div>
+</body>
+</html>

@@ -24,6 +24,9 @@ The addresses (blueprint ``assistant``):
   passage (the dossier's pattern, PMVP-30a). A stored chat outlives the grants of its answer (an hour). A reference
   to a node of the knowledge graph (<<Wissensgraph>>, PMVP-20 brain-graph: ``brain:<node id>``) redirects to that
   node's dossier while the Brain views are on (the dossier reads as the person) and is the same 404 otherwise.
+  A node passage (SS-963 NS-4, pointer ``node:<node id>``) redirects to the read-only node view and grants nothing.
+- ``GET /fragen/knoten/<node id>`` (``node``): the read-only node view (SS-963 NS-4). Name, type, key, status and
+  text, neighbours as links. Not a graph builder page.
 - ``GET /fragen/verlauf`` (``history``): every chat of the person, 50 a page, newest first.
 - the sidebar's block (``assistant_chats``, for ``_sidebar.html``): "+ Neue Frage" and the person's newest 20
   chats, grouped by their last change; "Alle Gespraeche" when there are more. A failed read draws no block.
@@ -74,6 +77,7 @@ from flask import Blueprint, Flask, abort, current_app, g, make_response, redire
 
 from assistant.conversation import KINDS, NEAREST_PASSAGES, clean_title
 from assistant.service import (MAX_QUESTION_BYTES, NO_ANSWER_TEXT, QUESTION_TOO_LONG_TEXT, STATUSES, Passage, Reply,
+                               node_id_of_pointer,
                                Sentence, Turn, clean_unchecked, cut_to_bytes)
 
 logger = logging.getLogger(__name__)
@@ -208,6 +212,10 @@ class ShownPassage:
     title: str
     page: Optional[int]
     href: str
+    #: A statement of this turn quoted draft text from this passage (SS-963 NS-4).
+    draft: bool = False
+    #: A node passage: the link opens the read-only node view.
+    node: bool = False
 
 
 @dataclass(frozen=True)
@@ -220,6 +228,8 @@ class ShownStatement:
     quote: str
     quote_id: str
     passage: Optional[ShownPassage]
+    #: The quote stands in draft text (SS-963 NS-4). The page labels the statement and the quote.
+    draft: bool = False
 
 
 @dataclass(frozen=True)
@@ -298,6 +308,14 @@ def brain_views_on() -> bool:
         return False
 
 
+def _node_href(passage: Passage) -> Optional[str]:
+    """The read-only node view for a node passage (``node:<id>``), else None."""
+    node_id = node_id_of_pointer(getattr(passage, "pointer", None))
+    if node_id is None:
+        return None
+    return url_for("assistant.node", node_id=node_id)
+
+
 def _graph_href(passage: Passage) -> Optional[str]:
     """For a passage of the knowledge graph (<<Wissensgraph>>, pointer ``brain:...``): the node's dossier while the
     Brain views are on, else "" (the title alone; a count has no page). None for any other passage (a document's)."""
@@ -359,13 +377,19 @@ def shown_reply(reply: Reply, pdf_preview: bool, *, turn: Optional[int] = None,
         document_href = lambda passage: ""  # noqa: E731
 
     def open_href(passage: Passage) -> str:
+        node = _node_href(passage)
+        if node is not None:
+            return node
         graph = _graph_href(passage)
         return document_href(passage) if graph is None else graph
 
     listed = list(reply.passages)
     if reply.status != "answered":  # "Die naechsten Stellen": at most five (PMVP-20 conversation), stored ones too
         listed = listed[:NEAREST_PASSAGES]
-    passages = [ShownPassage(number=p.number, title=clean_title(p.title), page=p.page, href=open_href(p))
+    draft_sources = {sentence.refs[0] for sentence in reply.sentences
+                     if getattr(sentence, "draft", False) and sentence.refs}
+    passages = [ShownPassage(number=p.number, title=clean_title(p.title), page=p.page, href=open_href(p),
+                             draft=p.number in draft_sources, node=node_id_of_pointer(p.pointer) is not None)
                 for p in listed]
     by_number = {p.number: p for p in passages}
     statements: List[ShownStatement] = []
@@ -374,7 +398,8 @@ def shown_reply(reply: Reply, pdf_preview: bool, *, turn: Optional[int] = None,
         head, stop = split_tail(sentence.text)
         quote_id = f"zitat-{index}" if turn is None else f"zitat-{turn}-{index}"
         statements.append(ShownStatement(head=head, stop=stop, number=number, quote=sentence.quote,
-                                         quote_id=quote_id, passage=by_number.get(number)))
+                                         quote_id=quote_id, passage=by_number.get(number),
+                                         draft=bool(getattr(sentence, "draft", False))))
     graph, graph_json = shown_graph(getattr(reply, "graph", None)) if reply.status == "answered" else (None, "")
     shown = {"statements": statements, "passages": passages, "removed": removed_line(reply.removed),
              "reply": getattr(reply, "reply_text", "") or "", "graph": graph, "graph_json": graph_json}
@@ -445,8 +470,13 @@ def stored_answer(reply: Reply, *, keep_unchecked: bool = False) -> Tuple[str, L
     passages: number, pointer, page, title and the passage text as search returned it (D2). Cleaned first (FU-01):
     no NUL anywhere, a page outside 1 to 2^31-1 as no page, a reference without a pointer left out.
     """
-    statements = [{"text": _clean(s.text), "source": (s.refs[0] if s.refs else 0), "quote": _clean(s.quote)}
-                  for s in reply.sentences]
+    statements = []
+    for sentence in reply.sentences:
+        item = {"text": _clean(sentence.text), "source": (sentence.refs[0] if sentence.refs else 0),
+                "quote": _clean(sentence.quote)}
+        if getattr(sentence, "draft", False):
+            item["draft"] = True
+        statements.append(item)
     references: List[Dict[str, Any]] = []
     sentences: Dict[str, int] = {}
     for passage in reply.passages:
@@ -498,7 +528,8 @@ def stored_reply(message: Any) -> Reply:
     for item in statements:
         if not isinstance(item, dict) or not isinstance(item["text"], str) or not isinstance(item["quote"], str):
             raise TypeError("not a statement")
-        sentences.append(Sentence(text=item["text"], refs=(_int_value(item["source"]),), quote=item["quote"]))
+        sentences.append(Sentence(text=item["text"], refs=(_int_value(item["source"]),), quote=item["quote"],
+                                  draft=item.get("draft") is True))
     numbers = {int(key): _int_value(value) for key, value in sentence_of.items()}
     passages = [Passage(number=ref["number"], pointer=ref["pointer"], title=ref.get("title") or "",
                         page=ref.get("page"), text=ref.get("text") or "", sentence=numbers.get(ref["number"]))
@@ -790,6 +821,8 @@ def create_assistant_blueprint(*, csrf_valid: Callable[[str], bool], grant: Call
         if not getattr(reply, "opens_directly", True):
             return
         pointers = [_clean(p.pointer) for p in reply.passages] if reply.status in STORED_STATUSES else []
+        # A node passage opens the node view, which reads as the person. It is not a document grant.
+        pointers = [pointer for pointer in pointers if pointer and node_id_of_pointer(pointer) is None]
         if any(pointers):
             grant([{"doc_id": pointer} for pointer in pointers if pointer])
 
@@ -843,6 +876,29 @@ def create_assistant_blueprint(*, csrf_valid: Callable[[str], bool], grant: Call
                                newer_page=page - 1 if page > 1 else None,
                                older_page=page + 1 if len(rows) > HISTORY_PAGE_SIZE else None,
                                status="", **dict(page_context()))
+
+    @bp.route("/fragen/knoten/<node_id>")
+    def node(node_id: str):
+        """The read-only node view (SS-963 NS-4): name, type, key, status, text, neighbours as links."""
+        from assistant.node_view import NotFound, Unavailable, read_node
+
+        refuse_unless_open()
+        if client is None:
+            abort(404)
+        try:
+            page = read_node(client, node_id)
+        except NotFound:
+            abort(404)
+        except Unavailable as exc:
+            logger.warning("Fragen: the node view is not readable (%s)", type(exc).__name__)
+            return render_template("node_view.html", node=None, neighbours=[], active_nav="fragen",
+                                   message="Dieser Knoten ist gerade nicht lesbar.",
+                                   **dict(page_context())), 503
+        neighbours = [{"name": item.name, "href": url_for("assistant.node", node_id=item.node_id)}
+                      for item in page.neighbours]
+        logger.info("Fragen: a node was opened")
+        return render_template("node_view.html", node=page, neighbours=neighbours, message="",
+                               active_nav="fragen", **dict(page_context()))
 
     @bp.route("/fragen/<chat_id>", methods=["GET"])
     def chat(chat_id: str):
@@ -921,6 +977,10 @@ def create_assistant_blueprint(*, csrf_valid: Callable[[str], bool], grant: Call
         reference = next((r for r in message.references if r.get("number") == number), None)
         if reference is None:
             not_found()
+        node_id = node_id_of_pointer(reference.get("pointer"))
+        if node_id is not None:  # a node passage: the read-only view, as the person, no document grant
+            logger.info("Fragen: a stored node source was opened")
+            return redirect(url_for("assistant.node", node_id=node_id))
         graph = _graph_href(Passage(number=number, pointer=reference["pointer"], title="", page=None, text=""))
         if graph is not None:  # a node of the knowledge graph: its dossier, which reads as the person
             if not graph:

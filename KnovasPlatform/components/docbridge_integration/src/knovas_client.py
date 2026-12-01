@@ -1917,6 +1917,7 @@ class KnovasAPIClient:
         limit: Optional[int] = None,
         where: Optional[Dict[str, Any]] = None,
         return_fields: Optional[Union[bool, List[str]]] = None,
+        include_nodes: bool = False,
     ) -> Dict[str, Any]:
         """The /secured/query body: the keys Knovas reads (1.5.0).
 
@@ -1944,6 +1945,8 @@ class KnovasAPIClient:
             body['where'] = where
         if return_fields is not None:
             body['return_fields'] = return_fields
+        if include_nodes:
+            body['include_nodes'] = True
         return body
 
     def _build_session(self) -> requests.Session:
@@ -2756,6 +2759,7 @@ class KnovasAPIClient:
         *,
         where: Optional[Dict[str, Any]] = None,
         return_fields: Optional[Union[bool, List[str]]] = None,
+        include_nodes: bool = False,
     ) -> Dict[str, Any]:
         """
         Search documents in Knovas.
@@ -2791,7 +2795,8 @@ class KnovasAPIClient:
             extra['where'] = where
         if return_fields is not None:
             extra['return_fields'] = return_fields
-        return self._search_documents_secured(query=query, limit=limit, **extra)
+        return self._search_documents_secured(
+            query=query, limit=limit, include_nodes=bool(include_nodes), **extra)
 
     def llm_generate(
         self,
@@ -3175,9 +3180,16 @@ class KnovasAPIClient:
         return _graph_payload_list(
             self._graph_request('GET', '/nodes', params=params), 'nodes')
 
-    def graph_node(self, node_id: str) -> Optional[Dict[str, Any]]:
-        """GET /secured/graph/nodes/<id> - Detail inkl. Zuordnungen und Fakten."""
-        return self._graph_request('GET', f'/nodes/{quote(str(node_id), safe="")}')
+    def graph_node(self, node_id: str, *, include_retired: bool = False) -> Optional[Dict[str, Any]]:
+        """GET /secured/graph/nodes/<id> - Detail inkl. Zuordnungen und Fakten.
+
+        ``include_retired`` asks the Core to open a node whose validity has
+        ended (SS-963 NS-4). Without it the request is the one it has always been.
+        """
+        path = f'/nodes/{quote(str(node_id), safe="")}'
+        if include_retired:
+            return self._graph_request('GET', path, params={'include_retired': 'true'})
+        return self._graph_request('GET', path)
 
     def graph_node_name(self, node_id: str, timeout: float) -> Optional[str]:
         """The name of one node as the signed-in person sees it: one
@@ -4173,6 +4185,7 @@ class KnovasAPIClient:
         limit: int,
         where: Optional[Dict[str, Any]] = None,
         return_fields: Optional[Union[bool, List[str]]] = None,
+        include_nodes: bool = False,
     ) -> Dict[str, Any]:
         endpoint = self.endpoints.get('query', '/secured/query')
         snippets = bool(getattr(getattr(self, "_snippets_local", None), "on", False))
@@ -4187,7 +4200,8 @@ class KnovasAPIClient:
             response = self._make_request(
                 method='POST',
                 endpoint=endpoint,
-                data=self._secured_query_request_body(query, limit=limit, **extra),
+                data=self._secured_query_request_body(
+                    query, limit=limit, include_nodes=bool(include_nodes), **extra),
             )
         except requests.exceptions.HTTPError as exc:
             rejected = _query_rejection(exc, where_sent=where is not None) if extra else None
@@ -4246,8 +4260,14 @@ class KnovasAPIClient:
         }
         semantix_meta.update(_secured_query_honesty(result))
 
-        return {
+        answer = {
             'results': normalized_results,
             'total': len(normalized_results),
             'semantix': semantix_meta,
         }
+        if include_nodes:
+            raw_nodes = result.get('node_results')
+            answer['node_results'] = (
+                [row for row in raw_nodes if isinstance(row, dict)]
+                if isinstance(raw_nodes, list) else [])
+        return answer

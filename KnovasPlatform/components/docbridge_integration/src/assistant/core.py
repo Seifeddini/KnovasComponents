@@ -202,8 +202,17 @@ SplitFn = Callable[[Any], Tuple[Any, List[Dict[str, Any]]]]
 UserKey = Union[None, str, Callable[[], Optional[str]]]
 
 
+class SearchRows(list):
+    """Document rows, with ``node_results`` when the search asked for nodes (SS-963 NS-4)."""
+
+    def __init__(self, rows: List[Dict[str, Any]], node_results: List[Dict[str, Any]]) -> None:
+        super().__init__(rows)
+        self.node_results = node_results
+
+
 def make_search(client: Any, *, split: SplitFn, user_key: UserKey = None, enabled: bool = True,
-                deadline: Optional[Deadline] = None) -> Callable[[str, int], List[Dict[str, Any]]]:
+                deadline: Optional[Deadline] = None, include_nodes: bool = False
+                ) -> Callable[[str, int], List[Dict[str, Any]]]:
     """``search(question, limit) -> rows`` for ``AssistantService``.
 
     ``split`` is ``SearchIntegration.split`` (``app.extensions["experiments"]
@@ -234,7 +243,8 @@ def make_search(client: Any, *, split: SplitFn, user_key: UserKey = None, enable
                     raise CoreFailed("search_refused")
                 with client.keeping_snippets():
                     answer = doc_fields_routes.run_search(
-                        client, plan, query=question, limit=limit, filters={})
+                        client, plan, query=question, limit=limit, filters={},
+                        include_nodes=include_nodes)
             except requests.exceptions.HTTPError as exc:
                 status = getattr(getattr(exc, "response", None), "status_code", None)
                 if status in BUSY_STATUSES:
@@ -255,8 +265,13 @@ def make_search(client: Any, *, split: SplitFn, user_key: UserKey = None, enable
         answer, _experiment_hits = split(answer)
         rows = answer.get("results") if isinstance(answer, Mapping) else None
         if not isinstance(rows, list):
-            return []
-        return [row for row in rows if isinstance(row, dict)]
+            rows = []
+        kept = [row for row in rows if isinstance(row, dict)]
+        if not include_nodes:
+            return kept
+        raw_nodes = answer.get("node_results") if isinstance(answer, Mapping) else None
+        nodes = [row for row in raw_nodes if isinstance(row, dict)] if isinstance(raw_nodes, list) else []
+        return SearchRows(kept, nodes)
 
     return search
 
@@ -394,8 +409,11 @@ def make_service(settings: Any, client: Any, *, split: SplitFn, user_key: UserKe
         ), deadline)
     else:
         generate = providers.unavailable_generate("provider_unknown")
-    return AssistantService(search=make_search(client, split=split, user_key=user_key, deadline=deadline),
-                            generate=generate, read_text=make_read_text(client))
+    node_passages = providers.is_enabled(settings.value(providers.SETTING_NODE_PASSAGES))
+    return AssistantService(search=make_search(client, split=split, user_key=user_key, deadline=deadline,
+                                               include_nodes=node_passages),
+                            generate=generate, read_text=make_read_text(client),
+                            node_passages=node_passages)
 
 
 def _brain_tools_service(settings: Any, provider: Optional[str], mode: Optional[str],

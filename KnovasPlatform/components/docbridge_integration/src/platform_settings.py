@@ -233,6 +233,12 @@ REGISTRY: Dict[str, Setting] = {s.key: s for s in (
             "Antwort und \u00f6ffnen kein Dokument. Aus: Sie werden wie bisher nur gez\u00e4hlt, nicht gespeichert und "
             "nicht angezeigt.",
             "choice", "installation", env=("ASSISTANT_SHOW_UNCHECKED",), choices=("aus", "an"), fallback="aus"),
+    # Node hits beside document hits (SS-963 NS-4). Off until NS-6 turns it on for a tenant. Passages mode only.
+    Setting("assistant.node_passages", "Knoten als Textstellen",
+            "an oder aus (Standard: aus). An: Die Passagen-Antwort nimmt Knoten-Treffer aus der Suche als "
+            "Textstellen, neben den Dokumentstellen. Ein Knoten \u00f6ffnet eine nur lesbare Ansicht. Ein Zitat aus "
+            "einem Entwurf ist als Entwurf gekennzeichnet. Aus: Die Suche und die Antworten bleiben wie bisher.",
+            "choice", "installation", env=("ASSISTANT_NODE_PASSAGES",), choices=("aus", "an"), fallback="aus"),
     # External agents (RB-7): the Platform hands the Core's MCP gateway each external agent's signed claims
     # (identity/agent_delivery.py), read through the Resolver on every push. Off until the Core has CR-R5 and, on a
     # client's installation, until enforcement is «Ein» (founder, 2026-11-21: "only after «Ein»").

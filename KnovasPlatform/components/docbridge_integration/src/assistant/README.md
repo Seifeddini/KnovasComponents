@@ -22,6 +22,7 @@ numbers all stand in their cited passage. No routes, no pages (PMVP-22a, 22b), n
 | `errors.py` | `CoreBusy`, `CoreFailed` (base `CoreError`): an HTTP status and a reason code, never a body. |
 | `core.py` | `make_search`, `make_generate`, `make_read_text`: the callables, built from `KnovasAPIClient`. `make_service` and `OFF`: the switch and the provider the settings choose (PMVP-25). |
 | `context.py` | `widen_passages`: the context around each hit, read from its document's text under the five limits (PMVP-20 context); `find_chunk`, `cut_around`, the three settings. Imports nothing of the service. |
+| `node_view.py` | The read-only node page (SS-963 NS-4): one node as the person, neighbours as links. |
 | `providers.py` | `make_anthropic_generate` (Claude, the provider `anthropic`), `connection_test` ("Verbindung testen"), `settings_problems`, the four settings' names and values (PMVP-25); `make_brain_mcp_ask`, `make_brain_graph_turn`. |
 | `brain_tools.py` | «Brain-Werkzeuge» (`brain_mcp`): Claude with the MCP connector against the Knovas gateway. |
 | `brain_graph.py`, `graph_reads.py` | «Wissensgraph» (`brain_graph`): Claude with client tools that read the knowledge graph through the Core (below). |
@@ -101,6 +102,18 @@ without a number and a name ("Ja, das ist erlaubt"); the instruction forbids it,
 Measured on the demo tenant (2026-11-22, Claude): a clarifying reply that described what the passages were about
 ("eine Klage und Fristen zur Stellungnahme") was dropped for "Stellungnahme"; the instruction now says a reply does
 not say what the passages contain. The harness and the log line use it to tune the instruction to the model. Counts only.
+
+## Node passages (SS-963 NS-4)
+
+`assistant.node_passages` is off unless a deployment or the settings page turns it on. Off, passages mode
+does not send `include_nodes` and ignores `node_results`. On, `POST /secured/query` is asked with
+`include_nodes: true`. Each `node_results[]` row becomes one passage: the node's name, then up to three
+context facts. Document rows are unchanged and stay in search order when there is no node hit. With node
+hits the two lists are merged by stage-2 score (a document's `final_score`, else its `score`) and cut to
+the passage limit. `check_quote` is unchanged and runs on that text. A statement whose quote stands in a
+draft fact is stored and shown as Entwurf, in the answer and under the quote. The passage's pointer is
+`node:<id>` and opens `GET /fragen/knoten/<id>`, a read-only page (name, type, key, status, text,
+neighbours as links). A retired node is marked. Neighbour context is not part of this epic.
 
 ## The switch and the provider (PMVP-25)
 
