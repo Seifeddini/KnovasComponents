@@ -108,7 +108,7 @@ terms:
 - follow-up (a question asked in a chat, after its earlier turns)
 operations:
 - id: http.GET.fragen
-  name: 'GET /fragen - the chat start page (PMVP-27): «Hey <first name>, was möchtest du wissen?», the box with the model picker; asks
+  name: 'GET /fragen - the chat start page (PMVP-27): «Guten Tag <first name>, was möchten Sie wissen?», the box with the model picker; asks
     and stores nothing'
   entrance: http
   ref: GET /fragen
@@ -967,7 +967,7 @@ contract:
         - test_switched_off_the_menu_holds_suchen_alone_and_there_is_no_start_page
     promises:
     - id: L2-PLATFORM-ASSISTANT/http.GET.fragen/P-1
-      statement: 'The start page: in the Workspace, «Hey <first name>, was möchtest du wissen?» (the first word of the person''s display name; «Hey, …» without one) as the page''s one h1, then one form posting
+      statement: 'The start page: in the Workspace, «Guten Tag <first name>, was möchten Sie wissen?» (the first word of the person''s display name; «Guten Tag, …» without one) as the page''s one h1, then one form posting
         to POST /fragen with the session''s form token: a multi-line field question, the model picker (exactly the
         allowed models with their labels, the default chosen; one allowed model shown as text without a choice; none
         with the provider knovas) and one send button, in that order. Opening it asks nothing and stores nothing;

@@ -6,8 +6,9 @@ BET-2026-11-platform-mvp; the founding engineer's decisions of 2026-11-30, his a
 questions O-1 to O-10 included). Changed by the coordinator on 2026-11-30 on the founding engineer's decision after
 seeing the build: the entries are named «Assistent» and «Dokumentensuche», the link «+ Neuer Chat»; addresses,
 order, icons and the current entry stay (docs/platform-mvp/decisions/PMVP-27-menu-names.md); and «+ Neuer Chat»
-stands at the top, above the menu (the same decision note). On 2026-12-01 the title became the greeting
-"Hey <first name>, was moechtest du wissen?" (the same decision note).
+stands at the top, above the menu (the same decision note). On 2026-12-01 the title became a greeting with the
+person's first name, "Guten Tag <first name>, was moechten Sie wissen?" (the same decision note; first "Hey ...,
+was moechtest du wissen?", then back to Sie the same day).
 
 What is pinned (the outcome, not the implementation):
 
@@ -83,7 +84,7 @@ from web_interface import assistant_routes  # noqa: E402
 pytestmark = pytest.mark.skipif(not conftest.platform_db_reachable(),
                                 reason="No PostgreSQL at the identity test DSN")
 
-START_TITLE = "was m\u00f6chtest du wissen?"
+START_TITLE = "was m\u00f6chten Sie wissen?"
 #: What the picker shows for each model the provider anthropic offers (providers.ANTHROPIC_MODELS).
 MODEL_LABELS = {
     "claude-opus-5-5": "Claude Opus 5.5",
@@ -512,7 +513,7 @@ def test_the_start_page_has_its_title_and_one_box(member_client, on):
     assert _area(page) == "work"
     main = _main(page)
     titles = [_text(h) for h in re.findall(r"<h1\b.*?</h1>", main, flags=re.S)]
-    assert len(titles) == 1 and re.fullmatch(r"Hey(?: \S+)?, " + re.escape(START_TITLE), titles[0]), titles
+    assert len(titles) == 1 and re.fullmatch(r"Guten Tag(?: \S+)?, " + re.escape(START_TITLE), titles[0]), titles
     assert "runde-" not in main, "the start page shows no turn"
     form = _form(main, "/fragen")
     field = _question_field(form)

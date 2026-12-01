@@ -108,16 +108,17 @@ EXPIRED_TEXT = "Formular ist abgelaufen. Bitte erneut versuchen."
 NOT_SAVED_TEXT = "Dieses Gespr\u00e4ch konnte nicht gespeichert werden."
 #: A question with a model that is not allowed (PMVP-27, O-9): status 400, nothing asked.
 MODEL_REFUSED_TEXT = "Dieses Modell steht nicht zur Auswahl. Bitte w\u00e4hlen Sie ein anderes."
-#: The start page's title (O-1; the founding engineer, 2026-12-01: "Hey <Name des Users>, was m\u00f6chtest du
-#: wissen?"): the greeting with the person's first name (the first word of her display name), without one when she
-#: has none.
-START_TITLE = "was m\u00f6chtest du wissen?"
+#: The start page's title (O-1; the founding engineer, 2026-12-01: a greeting with the person's name, and "Sie"
+#: throughout): "Guten Tag <first name>, was moechten Sie wissen?" (the first word of her display name), without a
+#: name when she has none.
+START_TITLE = "was m\u00f6chten Sie wissen?"
 
 
 def start_title(person: Any) -> str:
-    """The start page's title for ``person``: "Hey Anna, was moechtest du wissen?", or "Hey, ..." without a name."""
+    """The start page's title for ``person``: "Guten Tag Anna, was moechten Sie wissen?", or "Guten Tag, ..." without
+    a name."""
     words = str(getattr(person, "display_name", "") or "").split()
-    return f"Hey {words[0]}, {START_TITLE}" if words else f"Hey, {START_TITLE}"
+    return f"Guten Tag {words[0]}, {START_TITLE}" if words else f"Guten Tag, {START_TITLE}"
 #: The question before a chat is deleted: in the Knovas dialog and on the confirmation page (PMVP-27).
 DELETE_TITLE = "Gespr\u00e4ch l\u00f6schen"
 DELETE_TEXT = ("Dieses Gespr\u00e4ch wird mit allen Antworten gel\u00f6scht. "
