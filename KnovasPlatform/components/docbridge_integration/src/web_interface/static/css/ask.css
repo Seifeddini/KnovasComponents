@@ -9,20 +9,32 @@
 /* --- the answer ------------------------------------------------------------ */
 .ask-main { padding-top: var(--k-space-lg); }
 
-/* --- a chat: a thread, oldest first (PMVP-23, a normal back-and-forth) ------ */
-/* The person's message, then the assistant's reply. The 303 after a question lands on the newest turn (its id). */
+/* --- a chat: one quiet column (oldest first) -------------------------------- */
+/* The person's words sit at the right of the column as plain text. The assistant's reply is full-width prose
+   under them. The composer stays at the bottom of that column. No bubble, no speaker label. */
+.ask-main.is-chat {
+    padding-top: 0;
+    background: var(--k-gray-50);
+    font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+.ask-main.is-chat .k-page {
+    min-height: calc(100vh - 56px);
+    max-width: 42rem;
+    gap: 0;
+    background: transparent;
+}
 .ask-thread {
     display: flex;
     flex-direction: column;
-    gap: var(--k-space-md);
+    gap: 2.25rem;
     margin: 0;
-    padding: 0;
+    padding: 2.5rem 0 1.5rem;
     list-style: none;
 }
 .ask-turn {
     display: flex;
     flex-direction: column;
-    gap: var(--k-space-xs);
+    gap: 1.25rem;
     min-width: 0;
     margin: 0;
     padding: 0;
@@ -31,34 +43,34 @@
 }
 .ask-msg {
     min-width: 0;
-    padding: var(--k-space-sm) var(--k-space-md);
-    border: 1px solid var(--k-color-border);
-    border-radius: var(--k-radius-lg);
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
 }
 .ask-msg--user {
     align-self: flex-end;
-    width: fit-content;
-    max-width: 100%;
-    background: var(--k-color-surface-sunken);
+    max-width: 75%;
+    text-align: right;
 }
 .ask-msg--assistant {
     align-self: stretch;
-    background: var(--k-color-surface);
-}
-.ask-msg-who {
-    margin: 0 0 var(--k-space-2xs);
-    font-size: var(--k-text-xs);
-    font-weight: var(--k-weight-semibold);
-    color: var(--k-color-text-muted);
+    width: 100%;
+    text-align: left;
 }
 .ask-thread .k-page-head { margin: 0; }
-.ask-thread .k-title,
-.ask-turn-question {
+.ask-main.is-chat .k-title,
+.ask-main.is-chat .ask-turn-question {
     margin: 0;
-    font-size: var(--k-text-base);
-    font-weight: var(--k-weight-medium);
-    line-height: var(--k-leading-normal);
-    color: var(--k-color-text-strong);
+    font-family: inherit;
+    font-size: 1rem;
+    font-weight: 400;
+    line-height: 1.5;
+    letter-spacing: 0;
+    text-align: right;
+    color: var(--k-color-text);
     overflow-wrap: anywhere;
 }
 /* A stored answer that is not in the stored shape: its text as one paragraph. */
@@ -442,19 +454,63 @@
     color: var(--k-color-accent);
 }
 
-/* --- the box under the answer ---------------------------------------------- */
+/* Quiet sources and notes inside the column: no accent fill, no card chrome. */
+.ask-main.is-chat .ask-reply {
+    margin: 0;
+    padding: 0;
+    border-radius: 0;
+    background: transparent;
+}
+.ask-main.is-chat .ask-reply-who,
+.ask-main.is-chat .ask-reply-note { color: var(--k-gray-500); }
+.ask-main.is-chat .ask-num {
+    background: var(--k-gray-100);
+    color: var(--k-gray-600);
+}
+.ask-main.is-chat .ask-quote .k-card {
+    border-left-color: var(--k-gray-200);
+    background: transparent;
+    box-shadow: none;
+}
+.ask-main.is-chat .ask-statement,
+.ask-main.is-chat .ask-reply-text,
+.ask-main.is-chat .ask-message {
+    font-size: 1rem;
+    line-height: 1.7;
+}
+.ask-main.is-chat .k-section { margin-top: var(--k-space-md); }
+.ask-main.is-chat .k-section-title { color: var(--k-gray-500); }
+
+/* --- the composer, fixed to the bottom of the column ----------------------- */
+.ask-dock {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    margin-top: auto;
+    padding: 1.5rem 0 0.25rem;
+    background: linear-gradient(to top, var(--k-gray-50) 72%, transparent);
+}
 .ask-again {
     display: flex;
     gap: var(--k-space-xs);
     align-items: flex-end;
-    margin-top: var(--k-space-md);
-    padding: var(--k-space-xs) var(--k-space-xs) var(--k-space-xs) var(--k-space-md);
-    border: 1px solid var(--k-color-border-strong);
-    border-radius: var(--k-radius-lg);
-    background: var(--k-color-surface);
+    margin: 0;
+    padding: 0.65rem 0.65rem 0.65rem 1rem;
+    border: 1px solid var(--k-gray-300);
+    border-radius: 1.5rem;
+    background: var(--k-white);
     box-shadow: var(--k-shadow-sm);
 }
-.ask-again:focus-within { border-color: var(--k-color-accent); }
+.ask-again:focus-within { border-color: var(--k-gray-400); }
+.ask-again .btn-primary {
+    border: 0;
+    border-radius: 999px;
+    background: var(--k-gray-900);
+    color: var(--k-white);
+    box-shadow: none;
+    font-weight: 500;
+}
+.ask-again .btn-primary:hover { background: var(--k-gray-800); }
 .ask-again-input {
     flex: 1 1 auto;
     min-width: 0;

@@ -141,7 +141,7 @@
 
     <div class="app-content">
         <div class="container">
-            <main class="ask-main" data-status="{{ status }}">
+            <main class="ask-main{% if view != 'verlauf' %} is-chat{% endif %}" data-status="{{ status }}">
             {% call parts.page() %}
             {% if view == 'verlauf' %}
                 {{ parts.page_head('Alle Gespräche') }}
@@ -171,7 +171,6 @@
                 <li class="ask-turn"{% if t.anchor %} id="{{ t.anchor }}"{% endif %}>
                 {% if t.question %}
                 <article class="ask-msg ask-msg--user">
-                    <p class="ask-msg-who">Sie</p>
                     {% if loop.first %}
                     {{ parts.page_head(t.question) }}
                     {% else %}
@@ -181,14 +180,13 @@
                 {% endif %}
                 {% if t.status or t.notice %}
                 <article class="ask-msg ask-msg--assistant">
-                    <p class="ask-msg-who">Knovas Assistent</p>
                     {{ answer(t) }}
                 </article>
                 {% endif %}
                 </li>
                 {% endfor %}
                 </ol>
-
+                <div class="ask-dock">
                 {% if chat_id %}
                 <form class="ask-again" method="post" action="{{ url_for('assistant.follow_up', chat_id=chat_id) }}">
                 {% else %}
@@ -196,8 +194,8 @@
                 {% endif %}
                     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                     <label class="ask-sr" for="askAgain">{% if chat_id %}Nachfrage{% else %}Neue Frage{% endif %}</label>
-                    <textarea class="ask-again-input" id="askAgain" name="question" rows="2" autocomplete="off"
-                              placeholder="{% if chat_id %}Nachfragen oder etwas Neues fragen …{% else %}Etwas Neues fragen …{% endif %}" required>{{ box_value }}</textarea>
+                    <textarea class="ask-again-input" id="askAgain" name="question" rows="1" autocomplete="off"
+                              placeholder="Nachricht schreiben…" required>{{ box_value }}</textarea>
                     <button type="submit" class="btn btn-primary">Fragen</button>
                 </form>
                 <p class="ask-wait" role="status" aria-live="polite" data-wait-slow-ms="20000" data-wait-giveup-ms="170000"></p>
@@ -208,6 +206,7 @@
                     <button type="submit" class="ask-delete-button">Gespräch löschen</button>
                 </form>
                 {% endif %}
+                </div>
             {% endif %}
             {% endcall %}
             </main>
