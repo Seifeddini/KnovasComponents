@@ -76,6 +76,7 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from flask import Blueprint, Flask, abort, current_app, g, make_response, redirect, render_template, request, url_for
 
+from assistant.choice import Choice, ChoiceRefused
 from assistant.conversation import KINDS, NEAREST_PASSAGES, clean_title
 from assistant.service import (MAX_QUESTION_BYTES, NO_ANSWER_TEXT, QUESTION_TOO_LONG_TEXT, STATUSES, Passage, Reply,
                                node_id_of_pointer,
@@ -687,6 +688,12 @@ def history_of(chat: Any) -> List[Turn]:
     return turns
 
 
+def stored_choice(chat: Any) -> Choice:
+    """The model and the effort a stored chat chose (PMVP-25 follow-up); empty fields are the settings' defaults."""
+    model, effort = getattr(chat, "model", ""), getattr(chat, "effort", "")
+    return Choice(model=model if isinstance(model, str) else "", effort=effort if isinstance(effort, str) else "")
+
+
 def follow_up_search_text(last_question: str, follow_up: str) -> str:
     """What a follow-up searches (D1): the chat's last question and the follow-up, within ``MAX_QUESTION_BYTES``.
 
@@ -829,14 +836,39 @@ def create_assistant_blueprint(*, csrf_valid: Callable[[str], bool], grant: Call
             logger.warning("Fragen: the chat list is not readable (%s)", type(exc).__name__)
             return None
 
+    def chat_offer():
+        """What a question may choose now (``assistant.choice.offer``), or None: nothing to choose, or the settings
+        cannot be read (logged by the error's type; the forms then send no choice and the settings answer)."""
+        from assistant.choice import offer
+
+        try:
+            resolver = current_app.extensions.get("platform_settings")
+            return offer(resolver) if resolver is not None else None
+        except Exception as exc:  # noqa: BLE001 - a picker never breaks a page
+            logger.warning("Fragen: the model choice is not readable (%s)", type(exc).__name__)
+            return None
+
+    def picker(stored: Any = None) -> Optional[Dict[str, Any]]:
+        """The two lists of a form (``_assistant_choice.html``), preselected with ``stored`` or the defaults."""
+        found = chat_offer()
+        return found.picker(stored) if found is not None else None
+
+    def pick(stored: Any = None):
+        """This request's choice from the form (``assistant.choice.resolve``); ``ChoiceRefused`` for a model or an
+        effort that is not offered."""
+        from assistant.choice import resolve
+
+        return resolve(chat_offer(), request.form.get("model"), request.form.get("effort"), stored)
+
     @bp.app_context_processor
     def _assistant_context() -> Dict[str, Any]:
         # Functions, so the switch and the list are read only by a page that asks (the search page's box, the
         # Workspace's sidebar), not by every page.
-        return {"assistant_box_on": assistant_enabled, "assistant_chats": sidebar_chats}
+        return {"assistant_box_on": assistant_enabled, "assistant_chats": sidebar_chats,
+                "assistant_picker": picker}
 
     def render(turns: Sequence[ShownTurn], *, question_box: str = "", chat_id: Optional[str] = None,
-               status: str = "", code: int = 200):
+               status: str = "", code: int = 200, choice: Any = None):
         return render_template(
             "ask.html",
             active_nav="fragen",
@@ -846,6 +878,7 @@ def create_assistant_blueprint(*, csrf_valid: Callable[[str], bool], grant: Call
             chat_id=chat_id,
             open_chat=chat_id,
             box_value=question_box,
+            chat_picker=picker(choice),
             **dict(page_context()),
         ), code
 
@@ -886,15 +919,21 @@ def create_assistant_blueprint(*, csrf_valid: Callable[[str], bool], grant: Call
             turns.append(ShownTurn(question=question, status=""))
         return turns
 
-    def save(person: Any, question: str, reply: Reply, chat_id: Any = None) -> Optional[str]:
+    def save(person: Any, question: str, reply: Reply, chat_id: Any = None, choice: Any = None) -> Optional[str]:
         """Store the question and its answer (and a new chat) in one transaction: the chat's id, or None when the
-        write failed (logged by the error's type; nothing is left half stored)."""
+        write failed (logged by the error's type; nothing is left half stored). ``choice``: the model and the effort
+        the question was asked with, stored with the chat so a follow-up keeps them (PMVP-25 follow-up)."""
         text, references = stored_answer(reply, keep_unchecked=show_unchecked())
+        model = getattr(choice, "model", "") or None
+        effort = getattr(choice, "effort", "") or None
         try:
             chats = store()
             with gate.connection().transaction():
                 if chat_id is None:
-                    chat_id = chats.create_chat(owner=person.id, title=chat_title(question))
+                    chat_id = chats.create_chat(owner=person.id, title=chat_title(question), model=model,
+                                                effort=effort)
+                elif choice is not None:
+                    chats.set_choice(chat_id, owner=person.id, model=model, effort=effort)
                 chats.add_message(chat_id, owner=person.id, role="user", text=question)
                 chats.add_message(chat_id, owner=person.id, role="assistant", text=text, references=references)
         except Exception as exc:  # noqa: BLE001 - shown once, unsaved; never a 500
@@ -943,19 +982,27 @@ def create_assistant_blueprint(*, csrf_valid: Callable[[str], bool], grant: Call
             # Refused before the service (assistant/README.md), and repeated neither as the page head nor in the box.
             logger.info("Fragen: status=failed too_long=1")
             return render([ShownTurn(question="", status="failed", message=QUESTION_TOO_LONG_TEXT)])
+        try:
+            choice = pick()
+        except ChoiceRefused as exc:  # a model or an effort that is not offered: nothing is asked
+            logger.info("Fragen: status=failed choice_refused=1")
+            return render([ShownTurn(question="", status="failed", message=str(exc))], question_box=question,
+                          code=400)
+        g.assistant_choice = choice
         reply = service_or_404().answer(question)
         if reply.status not in STATUSES:  # pragma: no cover - the service gives one of the four
             reply = _plain("failed", "")
         granted(reply)
         person = gate.current_user() if gate is not None else None
-        saved = save(person, question, reply) if reply.status in STORED_STATUSES and person is not None else None
+        saved = (save(person, question, reply, choice=choice)
+                 if reply.status in STORED_STATUSES and person is not None else None)
         logger.info("Fragen: status=%s stored=%s statements=%d passages=%d removed=%d",
                     reply.status, "yes" if saved else "no", len(reply.sentences), len(reply.passages), reply.removed)
         if saved:
             return redirect(url_for("assistant.chat", chat_id=saved, _anchor="runde-1"), code=303)
         notice = NOT_SAVED_TEXT if reply.status in STORED_STATUSES and person is not None else ""
         box = "" if reply.status in STORED_STATUSES else question
-        return render([shown_turn(question, reply, turn=1, notice=notice)], question_box=box)
+        return render([shown_turn(question, reply, turn=1, notice=notice)], question_box=box, choice=choice)
 
     @bp.route("/fragen/verlauf")
     def history():
@@ -1008,7 +1055,7 @@ def create_assistant_blueprint(*, csrf_valid: Callable[[str], bool], grant: Call
         found = read_chat(chat_id, person)
         turns = chat_turns(found)
         logger.info("Fragen: chat shown turns=%d", len(_answers(found)))
-        return render(turns, chat_id=str(found.id))
+        return render(turns, chat_id=str(found.id), choice=stored_choice(found))
 
     @bp.route("/fragen/<chat_id>", methods=["POST"])
     def follow_up(chat_id: str):
@@ -1023,10 +1070,18 @@ def create_assistant_blueprint(*, csrf_valid: Callable[[str], bool], grant: Call
         if not question:
             return redirect(url_for("assistant.chat", chat_id=here), code=303)
         turns = chat_turns(found)
+        stored = stored_choice(found)
         if len(question.encode("utf-8")) > MAX_QUESTION_BYTES:
             logger.info("Fragen: follow-up status=failed too_long=1")
             return render(turns + [ShownTurn(question="", status="failed", message=QUESTION_TOO_LONG_TEXT)],
-                          chat_id=here)
+                          chat_id=here, choice=stored)
+        try:
+            choice = pick(stored)
+        except ChoiceRefused as exc:  # a model or an effort that is not offered: nothing is asked
+            logger.info("Fragen: follow-up status=failed choice_refused=1")
+            return render(turns + [ShownTurn(question="", status="failed", message=str(exc))],
+                          question_box=question, chat_id=here, choice=stored, code=400)
+        g.assistant_choice = choice
         history = history_of(found)
         last_question = next((t.text for t in reversed(history) if t.role == "user"), "")
         reply = service_or_404().answer(question, history,
@@ -1034,7 +1089,8 @@ def create_assistant_blueprint(*, csrf_valid: Callable[[str], bool], grant: Call
         if reply.status not in STATUSES:  # pragma: no cover - the service gives one of the four
             reply = _plain("failed", "")
         granted(reply)
-        saved = save(person, question, reply, chat_id=found.id) if reply.status in STORED_STATUSES else None
+        saved = (save(person, question, reply, chat_id=found.id, choice=choice)
+                 if reply.status in STORED_STATUSES else None)
         logger.info("Fragen: follow-up status=%s stored=%s turns=%d history=%d statements=%d passages=%d removed=%d",
                     reply.status, "yes" if saved else "no", len(_answers(found)), len(history),
                     len(reply.sentences), len(reply.passages), reply.removed)
@@ -1043,10 +1099,10 @@ def create_assistant_blueprint(*, csrf_valid: Callable[[str], bool], grant: Call
             return redirect(url_for("assistant.chat", chat_id=here, _anchor=f"runde-{number}"), code=303)
         if reply.status in STORED_STATUSES:  # the write failed: the reply once, unsaved
             return render(turns + [shown_turn(question, reply, turn=number, anchor=f"runde-{number}",
-                                              notice=NOT_SAVED_TEXT)], chat_id=here)
+                                              notice=NOT_SAVED_TEXT)], chat_id=here, choice=choice)
         # busy, failed: the chat as it was, the message under the last turn, the question back in the box.
         return render(turns + [ShownTurn(question="", status=reply.status, message=reply.message)],
-                      question_box=question, chat_id=here)
+                      question_box=question, chat_id=here, choice=choice)
 
     @bp.route("/fragen/<chat_id>/loeschen", methods=["POST"])
     def delete_chat(chat_id: str):
@@ -1169,7 +1225,7 @@ def install_assistant(app: Flask, *, client: Any, identity_gate: Any, split: Cal
 
         service = make_service(app.extensions["platform_settings"], client, split=split,
                                user_key=lambda: doc_fields_routes.user_key_for(identity_gate),
-                               deadline=g.get("assistant_deadline"))
+                               deadline=g.get("assistant_deadline"), choice=g.get("assistant_choice"))
         if service is OFF:
             return OFF
         return AsTheAssistant(service, client=client, identity_gate=identity_gate)
@@ -1188,5 +1244,5 @@ __all__: Sequence[str] = (
     "EXPIRED_TEXT", "NOT_SAVED_TEXT", "SWITCH_ENV", "AsTheAssistant", "ShownTurn", "SidebarChats",
     "assistant_enabled", "chat_title", "create_assistant_blueprint", "follow_up_search_text", "group_label",
     "history_of", "install_assistant", "removed_line", "show_unchecked", "shown_graph", "shown_reply", "split_tail",
-    "stored_answer", "stored_reply",
+    "stored_answer", "stored_choice", "stored_reply",
 )

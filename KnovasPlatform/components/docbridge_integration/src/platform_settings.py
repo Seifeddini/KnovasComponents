@@ -195,10 +195,20 @@ REGISTRY: Dict[str, Setting] = {s.key: s for s in (
             "2026): claude-opus-5-5 4 / 20, der Standard und am genauesten; claude-sonnet-5-5 2 / 10; "
             "claude-haiku-5-5 0,10 / 0,50, am g\u00fcnstigsten; claude-haiku-4-5 1 / 5, \u00e4ltere Generation, zum "
             "Vergleich mit einem kleineren Modell. Ein Modell von OpenAI, und jedes weitere Modell eines Anschlusses, "
-            "wird unter Sprachmodelle gewählt, nicht in dieser Liste.",
+            "wird unter Sprachmodelle gewählt, nicht in dieser Liste. Das gewählte Modell ist der Standard: Im "
+            "Gespräch kann jede Person für ihre Fragen ein anderes Modell des Anschlusses wählen.",
             "choice", "installation", env=("ASSISTANT_MODEL",),
             choices=("claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-haiku-4-5"),
             fallback="claude-opus-5-5"),
+    # The default effort (PMVP-25 follow-up): output_config.effort of every Claude request, unless the chat chose
+    # another (src/assistant/choice.py). The choices are providers.ANTHROPIC_EFFORTS.
+    Setting("assistant.effort", "Effort des Knovas Assistenten",
+            "Nur mit anthropic. Wie gründlich Claude überlegt, bevor es antwortet: low, medium (Standard), high, "
+            "xhigh oder max. Höher ist gründlicher, aber langsamer und teurer. Das ist der Standard: Im Gespräch kann "
+            "jede Person für ihre Fragen einen anderen wählen. claude-haiku-4-5 kennt keinen Effort und antwortet "
+            "ohne. Mit openai oder knovas gilt er nicht.",
+            "choice", "installation", env=("ASSISTANT_EFFORT",),
+            choices=("low", "medium", "high", "xhigh", "max"), fallback="medium"),
     Setting("assistant.anthropic_api_key", "Schlüssel für die Claude API (Knovas Assistent)",
             "Nur mit anthropic. Ein eigener Schlüssel, nicht der des Ansichten-Assistenten: Dieser hier bekommt "
             "Textstellen aus den Dokumenten des Mandanten. Wird nur geschrieben, nie angezeigt. „Verbindung testen“ "

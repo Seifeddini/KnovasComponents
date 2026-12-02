@@ -412,6 +412,9 @@ assistant:
   enabled: "${ASSISTANT_ENABLED:-aus}"
   provider: "${ASSISTANT_PROVIDER:-knovas}"
   model: "${ASSISTANT_MODEL:-claude-opus-5-5}"
+  # The default effort of Claude's answers (low, medium, high, xhigh, max); a chat may choose another for its own
+  # answers, and so may its model (PMVP-25 follow-up).
+  effort: "${ASSISTANT_EFFORT:-medium}"
   # «Brain-Werkzeuge» (PMVP-20 brain-mcp): passages (the default), brain_mcp, or brain_graph («Wissensgraph»,
   # PMVP-20 brain-graph: Claude reads the knowledge graph with tools the Platform runs), and the Knovas MCP gateway
   # Claude calls for brain_mcp.

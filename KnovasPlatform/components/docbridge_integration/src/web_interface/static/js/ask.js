@@ -86,11 +86,13 @@
         var searchMode = document.getElementById('askModeSearch');
         var chosen = false;
 
+        var choiceRow = form.querySelector('.ask-choice');
         var mode = function () { return searchMode.checked ? 'suchen' : 'fragen'; };
         var show = function () {
             var asking = mode() === 'fragen';
             askButton.hidden = !asking;
             searchButton.hidden = asking;
+            if (choiceRow) choiceRow.hidden = !asking;  // the model and the effort belong to a question only
         };
         // One to three words and no question mark read as search terms.
         var looksLikeTerms = function (text) {
@@ -231,6 +233,21 @@
     document.addEventListener('click', closePreviews);
     document.addEventListener('keydown', function (event) {
         if (event.key === 'Escape') closePreviews();
+    });
+
+    // --- the model and the effort of a question (PMVP-25 follow-up) ---------------------------------------------
+    // A model that takes no effort (data-effort="nein") disables the effort list while it is chosen; a disabled
+    // list is not sent, and the server ignores an effort for that model anyway.
+    Array.prototype.forEach.call(document.querySelectorAll('.ask-choice'), function (row) {
+        var model = row.querySelector('select[data-ask-model]');
+        var effort = row.querySelector('select[data-ask-effort]');
+        if (!model || !effort) return;
+        var sync = function () {
+            var option = model.options[model.selectedIndex];
+            effort.disabled = !!option && option.getAttribute('data-effort') === 'nein';
+        };
+        model.addEventListener('change', sync);
+        sync();
     });
 
     // --- a chat's page: deleting asks first ------------------------------------------------------------------

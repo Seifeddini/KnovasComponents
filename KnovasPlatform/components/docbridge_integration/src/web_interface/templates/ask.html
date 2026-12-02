@@ -47,6 +47,7 @@
 </head>
 <body>
 {% import "_parts.html" as parts %}
+{% import "_assistant_choice.html" as choice %}
 {% macro sources(items) %}
 <ol class="ask-sources">
     {% for p in items %}
@@ -240,6 +241,9 @@
                 <form class="ask-again" method="post" action="{{ url_for('assistant.ask') }}">
                 {% endif %}
                     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                    {# The model and the effort (PMVP-25 follow-up): first in the form, drawn as the row under the box
+                       (ask.css, order). On a chat preselected with the chat's own choice. #}
+                    {{ choice.fields(chat_picker) }}
                     <label class="ask-sr" for="askAgain">{% if chat_id %}Nachfrage{% else %}Neue Frage{% endif %}</label>
                     <textarea class="ask-again-input" id="askAgain" name="question" rows="1" autocomplete="off"
                               placeholder="Nachricht schreiben…" required>{{ box_value }}</textarea>
