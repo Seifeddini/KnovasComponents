@@ -75,6 +75,16 @@ operations:
 contract:
   '*':
     always:
+    - id: L3-CONNECTOR-KIT/*/A-5
+      statement: The reference gate (gate.LinkGate) refuses an act conformance_missing, writes nothing and logs it when
+        the connector did not declare actions and pass every write property, as Link does (SS-1194); the conformance
+        suite's own gate does not check it, since it runs a connector before the connector has passed.
+      risk_class: critical
+      evidence:
+      - kind: test
+        ref: KnovasConnectorKit/tests/test_gate.py
+        checks:
+        - test_an_act_reaches_only_a_connector_enrolled_for_writing
     - id: L3-CONNECTOR-KIT/*/A-4
       statement: A declaration built with conformance.stamp names properties and a report hash only from the report a
         package keeps beside its code, and only when that report is intact, of this suite, without a failure and made

@@ -21,6 +21,10 @@
       "meaning": "The action did not declare the job's staging (direct or native_review)."
     },
     {
+      "code": "conformance_missing",
+      "meaning": "The connector serving the job's source did not declare actions and every conformance property that covers writing (its declaration's conformance.passed); no preview, act, reread, review_outcome or unstage reaches it."
+    },
+    {
       "code": "grouping_unsupported",
       "meaning": "Several steps in one act job for an action whose grouping is none, or steps on more than one item for an action whose grouping is item."
     },
