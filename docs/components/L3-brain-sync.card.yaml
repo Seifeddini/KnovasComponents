@@ -1,0 +1,169 @@
+# Component card (format 2) of L3-BRAIN-SYNC: the Platform's own runner that reads a tenant's knowledge base from
+# GitHub into its Brain, without a site (WP KC-0.2). Carded on 2026-12-02 by AGENT-claude-code for SS-1218 (epic
+# SS-953, gap of the backend sheet BKD-github; skill map-components, DEC-0068). Operations from code-map.
+card: 2
+id: L3-BRAIN-SYNC
+name: Platform sync from GitHub (brain_sync)
+kind: code
+owner: ROLE-ENGINE-OWNER
+status: live
+level: 3
+parent: L2-CONNECTION
+source_paths:
+- KnovasPlatform/components/docbridge_integration/src/brain_sync
+- KnovasPlatform/components/docbridge_integration/src/web_interface/sync_routes.py
+- KnovasPlatform/components/docbridge_integration/src/identity/migrations/0010_brain_sync.sql
+purpose: Reads a tenant's knowledge base from a GitHub repository into its Brain from the Platform itself, in three
+  steps a tenant admin starts (Neuen Stand holen, Probelauf, Anwenden), fetching only the files that changed and
+  keeping counts and hashes as its history.
+responsible_for:
+- id: L3-BRAIN-SYNC/R-1
+  statement: Resolve the configured branch to a commit and count the changed files the mappings read (check).
+  code:
+  - KnovasPlatform/components/docbridge_integration/src/brain_sync/service.py
+- id: L3-BRAIN-SYNC/R-2
+  statement: Plan every mapping at that commit through the installed brain-runner package with the GitHub source,
+    fetching only changed files, and keep the plans (Probelauf).
+  code:
+  - KnovasPlatform/components/docbridge_integration/src/brain_sync/service.py
+  - KnovasPlatform/components/docbridge_integration/src/brain_sync/runner.py
+- id: L3-BRAIN-SYNC/R-3
+  statement: Apply exactly the Probelauf's plans with the tenant's certificate, then evaluate and bundle (Anwenden).
+  code:
+  - KnovasPlatform/components/docbridge_integration/src/brain_sync/service.py
+- id: L3-BRAIN-SYNC/R-4
+  statement: Keep one history row per run, with counts and hashes only, and one audit entry per finished run.
+  code:
+  - KnovasPlatform/components/docbridge_integration/src/brain_sync/store.py
+  - KnovasPlatform/components/docbridge_integration/src/identity/migrations/0010_brain_sync.sql
+not_responsible_for:
+- Reading a source at a company's site; the sync component behind Knovas Link does (L3-SYNC-COMPONENT).
+- What the mappings write; brain-runner and the tenant's mappings decide (EXT-brain-runner).
+operations:
+- id: http.GET.sync
+  name: GET /sync, the sync page
+  entrance: http
+  ref: GET /sync @web_interface.sync_routes.bp
+- id: http.GET.api.sync
+  name: GET /api/sync, the tenant's sync state, settings without the token, and history
+  entrance: http
+  ref: GET /api/sync @web_interface.sync_routes.bp
+- id: http.POST.api.sync.check
+  name: POST /api/sync/check, Neuen Stand holen
+  entrance: http
+  ref: POST /api/sync/check @web_interface.sync_routes.bp
+- id: http.POST.api.sync.probe
+  name: POST /api/sync/probe, Probelauf in the background
+  entrance: http
+  ref: POST /api/sync/probe @web_interface.sync_routes.bp
+- id: http.POST.api.sync.apply
+  name: POST /api/sync/apply, Anwenden in the background
+  entrance: http
+  ref: POST /api/sync/apply @web_interface.sync_routes.bp
+- id: http.GET.api.sync.runs._run_id
+  name: GET /api/sync/runs/<run_id>, one run's progress and result
+  entrance: http
+  ref: GET /api/sync/runs/<run_id> @web_interface.sync_routes.bp
+- id: call.brain_sync.service.SyncService
+  name: SyncService
+  entrance: call
+  ref: KnovasPlatform/components/docbridge_integration/src/brain_sync/service.py#SyncService
+- id: call.brain_sync.runner.PackageRunner
+  name: PackageRunner
+  entrance: call
+  ref: KnovasPlatform/components/docbridge_integration/src/brain_sync/runner.py#PackageRunner
+- id: call.brain_sync.store.SyncStore
+  name: SyncStore
+  entrance: call
+  ref: KnovasPlatform/components/docbridge_integration/src/brain_sync/store.py#SyncStore
+- id: call.web_interface.sync_routes.create_sync_blueprint
+  name: create_sync_blueprint
+  entrance: call
+  ref: KnovasPlatform/components/docbridge_integration/src/web_interface/sync_routes.py#create_sync_blueprint
+contract:
+  '*':
+    always:
+    - id: L3-BRAIN-SYNC/*/A-1
+      statement: The GitHub token is a tenant secret setting; it is in no log line and never comes back in an answer.
+      risk_class: critical
+      evidence:
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_brain_sync.py
+        checks:
+        - test_the_sync_settings_are_registered
+        - TestSync::test_the_token_is_in_no_log
+        - TestPage::test_an_admin_runs_a_sync_and_the_token_never_comes_back
+    - id: L3-BRAIN-SYNC/*/A-2
+      statement: Only a tenant admin reaches the sync page and its API; a member is refused everywhere.
+      risk_class: critical
+      evidence:
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_brain_sync.py
+        checks:
+        - TestPage::test_a_member_is_refused_everywhere
+  call.brain_sync.service.SyncService:
+    promises:
+    - id: L3-BRAIN-SYNC/call.brain_sync.service.SyncService/P-1
+      statement: The first sync fetches every configuration file, applies, evaluates and bundles; a later sync fetches
+        only the files that changed.
+      risk_class: standard
+      evidence:
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_brain_sync.py
+        checks:
+        - TestSync::test_first_sync_fetches_every_configuration_file_then_applies_evaluates_and_bundles
+        - TestSync::test_the_second_sync_fetches_only_the_changed_files
+    - id: L3-BRAIN-SYNC/call.brain_sync.service.SyncService/P-2
+      statement: Anwenden applies only after a successful Probelauf, and is refused when the branch moved to another
+        commit or the tenant changed since that Probelauf.
+      risk_class: critical
+      evidence:
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_brain_sync.py
+        checks:
+        - TestSync::test_anwenden_needs_a_probelauf
+        - TestSync::test_anwenden_is_refused_when_the_commit_changed_since_the_probelauf
+        - TestSync::test_anwenden_is_refused_when_the_tenant_changed_since_the_probelauf
+    - id: L3-BRAIN-SYNC/call.brain_sync.service.SyncService/P-3
+      statement: The last successful sync, or a bundle published later, becomes the source of the tenant's views.
+      risk_class: low
+      evidence:
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_brain_sync.py
+        checks:
+        - TestSync::test_the_last_sync_becomes_the_views_source
+        - TestSync::test_a_published_bundle_becomes_the_views_source
+  call.brain_sync.store.SyncStore:
+    promises:
+    - id: L3-BRAIN-SYNC/call.brain_sync.store.SyncStore/P-1
+      statement: One sync per tenant runs at a time; the history holds counts and hashes, and every finished run leaves
+        one audit row with its outcome (ok, denied or error).
+      risk_class: standard
+      evidence:
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_brain_sync.py
+        checks:
+        - TestSync::test_one_sync_per_tenant_at_a_time
+        - TestSync::test_history_holds_counts_and_hashes_and_is_audited
+        - TestAuditOutcome::test_a_finished_run_leaves_one_audit_row_with_its_outcome
+  call.web_interface.sync_routes.create_sync_blueprint:
+    promises:
+    - id: L3-BRAIN-SYNC/call.web_interface.sync_routes.create_sync_blueprint/P-1
+      statement: A refused step answers 409 with its reason.
+      risk_class: low
+      evidence:
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_brain_sync.py
+        checks:
+        - TestPage::test_a_refusal_is_a_409_with_the_reason
+uses:
+- component: EXT-BRAIN-RUNNER
+  operations: []
+- component: EXT-GITHUB-API
+  operations: []
+- component: EXT-BRAIN-API
+  operations: []
+review:
+- at: /operations
+  why: The six HTTP operations and PackageRunner have no contract line of their own; their behaviour is covered by the
+    component-wide lines and SyncService's (the tests drive them through the routes). Lines per route can follow.

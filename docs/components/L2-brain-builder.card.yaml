@@ -3108,6 +3108,13 @@ uses:
   - L3-KNOVAS-LINK/heartbeat-loop/P-1
   - L3-KNOVAS-LINK/local.config/P-1
   method: the site's install package starts Link's image with LINK_PLATFORM_URL and the one-time token in knovas-link.env, and points the components at its local API (http://knovas-link:8460); Link calls the protocol, the Builder never calls Link
+- component: L3-BRAIN-SYNC
+  operations:
+  - call.brain_sync.runner.PackageRunner
+  - call.brain_sync.service.SyncService
+  expects:
+  - L3-BRAIN-SYNC/call.brain_sync.service.SyncService/P-2
+  method: the Builder's adapters read the Platform's own sync (its runs as dry runs and applies, its held plans) through SyncService, and the installed brain-runner's version through PackageRunner (builder/adapters.py)
 - component: L3-SYNC-COMPONENT
   operations:
   - cli.sync_component.__main__

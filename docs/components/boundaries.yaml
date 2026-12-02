@@ -97,6 +97,15 @@ components:
       site file that runs it beside Knovas Link are its own (FEAT-2026-11-10-write-back J-4); the image installs the
       kit from KnovasConnectorKit/. The tests, the fakes, the conformance harness and the README are evidence and
       documentation, not the component.
+  L3-BRAIN-SYNC:
+    card: L3-brain-sync.card.yaml
+    paths:
+      - KnovasPlatform/components/docbridge_integration/src/brain_sync
+      - KnovasPlatform/components/docbridge_integration/src/web_interface/sync_routes.py
+      - KnovasPlatform/components/docbridge_integration/src/identity/migrations/0010_brain_sync.sql
+    why: The Platform's own runner (WP KC-0.2) reads a tenant's knowledge base from GitHub without a site; its own
+      component so the backend sheet BKD-github can name it (SS-1218). The sync page's routes and its history table
+      belong with it.
   L3-SYNC-COMPONENT:
     card: L3-sync-component.card.yaml
     paths:

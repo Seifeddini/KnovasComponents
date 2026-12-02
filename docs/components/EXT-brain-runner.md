@@ -111,6 +111,7 @@ None stated.
 | Component | Operations | Expects |
 |---|---|---|
 | `L2-BRAIN-BUILDER` | `call.publish-api`; `call.mapping-api` | `EXT-BRAIN-RUNNER/call.publish-api/P-1`; `EXT-BRAIN-RUNNER/call.mapping-api/P-1` |
+| `L3-BRAIN-SYNC` |  |  |
 | `L3-SYNC-COMPONENT` | `cli.plan`; `cli.apply`; `cli.compile-write`; `cli.affected`; `call.runner-entry` | `EXT-BRAIN-RUNNER/cli.plan/P-1`; `EXT-BRAIN-RUNNER/cli.apply/P-1`; `EXT-BRAIN-RUNNER/cli.compile-write/P-1`; `EXT-BRAIN-RUNNER/cli.affected/P-1`; `EXT-BRAIN-RUNNER/call.runner-entry/P-1` |
 
 ## Hides
