@@ -1,0 +1,117 @@
+# Component card, format 2 (SS-959, epic SS-953): the check and renderer of the backend sheets of the Knovas GmbH
+# Brain folder. Carded on 2026-12-02 by AGENT-claude-code as the first step of SS-959 (DEC-0068).
+card: 2
+id: L2-BACKEND-SHEETS
+name: Backend sheet check
+kind: code
+owner: ROLE-ENGINE-OWNER
+status: planned
+level: 2
+source_paths:
+- scripts/backend_sheets/backend_sheets.py
+purpose: Checks each backend sheet (one kind of source a company connects) against what this repository's code
+  declares and serves, and renders the sheet's generated fields into a page, so the sheets stay true by themselves.
+responsible_for:
+- id: L2-BACKEND-SHEETS/R-1
+  statement: Fails when a sheet and the code disagree on the kinds of source, on what is read, fetched and written, on
+    the protocol 2.0 declaration and its conformance report, on the declared staging, or on a card, switch or file the
+    sheet names.
+  code:
+  - scripts/backend_sheets/backend_sheets.py
+- id: L2-BACKEND-SHEETS/R-2
+  statement: Renders one page per sheet and an index, and finds a page that differs from what it would write.
+  code:
+  - scripts/backend_sheets/backend_sheets.py
+not_responsible_for:
+- The sheets' written fields; their owner keeps them in the Knovas GmbH Brain folder.
+- Where the check runs; the folder's own CI runs it against this repository's main branch.
+operations:
+- id: check
+  name: backend_sheets.py check --sheets DIR --settings FILE --repo DIR [--json]
+  entrance: cli
+  ref: scripts/backend_sheets/backend_sheets.py
+- id: render
+  name: backend_sheets.py render --sheets DIR --settings FILE --repo DIR --out DIR [--check]
+  entrance: cli
+  ref: scripts/backend_sheets/backend_sheets.py
+contract:
+  '*':
+    always:
+    - id: L2-BACKEND-SHEETS/*/A-1
+      statement: The tool names no kind of source; everything it knows about the code comes from the settings file
+        beside the sheets.
+      risk_class: standard
+      evidence:
+      - kind: test
+        ref: scripts/backend_sheets/tests/test_backend_sheets.py
+        checks:
+        - test_the_tool_names_no_source_kind
+  check:
+    promises:
+    - id: L2-BACKEND-SHEETS/check/P-1
+      statement: Exits 1 and names the sheet when a sheet claims to read, fetch or write what the code does not offer
+        for its kind, or the code offers what no path of the sheet claims.
+      risk_class: standard
+      evidence:
+      - kind: test
+        ref: scripts/backend_sheets/tests/test_backend_sheets.py
+        checks:
+        - test_a_deliberate_mismatch_is_caught_a_sheet_claims_a_fetch_the_declaration_does_not_offer
+        - test_the_code_offers_more_than_the_sheet_says
+        - test_the_command_exits_1_on_a_problem_and_prints_json
+    - id: L2-BACKEND-SHEETS/check/P-2
+      statement: A kind the code serves without a sheet, a sheet whose kind no code serves unless it is planned, and
+        two sheets for one kind are problems.
+      risk_class: standard
+      evidence:
+      - kind: test
+        ref: scripts/backend_sheets/tests/test_backend_sheets.py
+        checks:
+        - test_a_kind_the_code_serves_without_a_sheet
+        - test_a_sheet_whose_kind_no_code_serves_fails_unless_planned
+        - test_a_sheet_without_kind_may_only_have_paths_outside_the_protocol
+        - test_two_sheets_for_one_kind
+    - id: L2-BACKEND-SHEETS/check/P-3
+      statement: A path on protocol 2.0 needs a declaration, a declaration needs such a path, and the declaration and
+        its conformance report must name the same kind, passed properties and report hash, with no failed property.
+      risk_class: standard
+      evidence:
+      - kind: test
+        ref: scripts/backend_sheets/tests/test_backend_sheets.py
+        checks:
+        - test_protocol_2_needs_a_declaration_and_a_declaration_needs_a_2_0_path
+        - test_the_declaration_and_its_conformance_report_must_agree
+        - test_a_declaration_for_another_kind
+        - test_write_permissions_per_staging_must_match_the_declared_staging
+    - id: L2-BACKEND-SHEETS/check/P-4
+      statement: A component card, a switch or a file a sheet names must be in the repository, unless the settings
+        list it as kept elsewhere; a switch counts only where a file other than a Markdown page names it.
+      risk_class: standard
+      evidence:
+      - kind: test
+        ref: scripts/backend_sheets/tests/test_backend_sheets.py
+        checks:
+        - test_a_card_the_repository_does_not_hold_unless_it_is_kept_elsewhere
+        - test_a_switch_must_be_named_by_a_file_other_than_a_page
+        - test_a_cited_file_that_is_gone
+        - test_a_registry_that_is_gone
+  render:
+    promises:
+    - id: L2-BACKEND-SHEETS/render/P-1
+      statement: Writes one page per sheet and an index, marks a sheet whose written fields are not accepted as a
+        draft, and with --check writes nothing and exits 1 when a page differs.
+      risk_class: low
+      evidence:
+      - kind: test
+        ref: scripts/backend_sheets/tests/test_backend_sheets.py
+        checks:
+        - test_render_writes_a_page_per_sheet_and_check_finds_a_stale_one
+uses:
+- component: L3-JIRA-CONNECTOR
+  operations: []
+  expects:
+  - L3-JIRA-CONNECTOR/*/A-5
+- component: L3-SYNC-COMPONENT
+  operations: []
+  expects:
+  - L3-SYNC-COMPONENT/*/A-9
