@@ -581,8 +581,9 @@
     color: var(--k-gray-700);
 }
 .ask-preview-mark {
-    background: var(--k-gray-100);
+    background: var(--k-gray-200);
     color: var(--k-gray-900);
+    padding: 0 var(--k-space-3xs);
 }
 .ask-main.is-chat .ask-statement,
 .ask-main.is-chat .ask-reply-text,
