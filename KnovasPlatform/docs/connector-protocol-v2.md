@@ -290,8 +290,12 @@ declaration, so a repeat of a written permit gets its first result whatever chan
    answers the earlier receipt ("Idempotency and exactly once"); after the expiry it is refused at step 6.
 6. Now is before `exp`: else `refused permit_expired`.
 7. The job's deadline has not passed: else `unreachable`; the source's switch allows writing (`access: read_write`):
-   else `refused write_disabled` (1.x code); the connector serving the source declared the action with this staging:
-   else `refused action_not_declared` or `refused staging_unsupported`; several steps only when no step's action
+   else `refused write_disabled` (1.x code); the connector serving the source is enrolled for writing, that is it
+   declared actions and its declaration's `conformance.passed` names every conformance property that covers writing
+   (`preview_equals_receipt`, `exactly_once`, `permit_refusals`, `no_credential_leaves_site`): else `refused
+   conformance_missing` (SS-1194; the same holds for `preview`, `reread`, `review_outcome` and `unstage`, and the
+   last two go only to a connector that declared `native_review`, else `refused staging_unsupported`); it declared
+   the action with this staging: else `refused action_not_declared` or `refused staging_unsupported`; several steps only when no step's action
    declares `grouping: none`, and only on one item when one of them declares `grouping: item`: else `refused
    grouping_unsupported`.
 8. Link reserves each permit in its used-permit store and records it in its write log at the site before it hands
@@ -383,6 +387,7 @@ The statuses are 1.1's: `ok`, `refused`, `conflict`, `unsupported`, `unreachable
 | `site_not_declared` | The Brain has no site declaration for this certificate yet |
 | `action_not_declared` | The connector did not declare this action |
 | `params_invalid` | A parameter is missing, unknown or of the wrong kind |
+| `conformance_missing` | The connector did not declare actions and pass every conformance property that covers writing; no write job reaches it |
 | `staging_unsupported` | The action did not declare the job's staging |
 | `grouping_unsupported` | Several steps for an action declaring `grouping: none`, or steps on more than one item for one declaring `grouping: item` |
 | `preview_inexact` | The connector cannot compute the change exactly; not approvable |
@@ -465,6 +470,11 @@ and two details go beyond them; the founder approved both with the full text (D-
 
 ## Change notes
 
+- **v2.0, amended 2026-12-02 (SS-1194)** (the founder's decision of 2026-11-30): Link itself checks the class bar
+  before it hands a connector a write job. Step 7 refuses `conformance_missing` to a connector that did not declare
+  actions and pass every write property, and a `review_outcome` or `unstage` to one without `native_review`. New code
+  `conformance_missing` in `codes.json` (Link and the kit, `contracts.lock` updated); the kit's reference gate does the
+  same (the conformance suite's own gate does not, since it runs a connector before it has passed).
 - **v2.0, text corrected 2026-11-10** after the independent verification of Phase A (KnowledgeBase
   `docs/ModernDocs/steering/reports/verification/2026-11-10-write-back-phase-a.md`); no contract file changed, the
   implementations follow the text: Link answers a repeat before anything else about an `act` and reserves a permit

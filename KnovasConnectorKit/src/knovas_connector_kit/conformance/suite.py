@@ -79,7 +79,8 @@ class Brain:
         return self.job("act", {"steps": full, "staging": staging}, permits=tokens)
 
     def gate(self, connector, now: int = NOW) -> LinkGate:
-        return LinkGate(connector, self.ring, tenant=TENANT, serial=SERIAL, clock=lambda: now)
+        # The connector has not passed yet: that is what the suite finds out, so its gate checks no enrolment.
+        return LinkGate(connector, self.ring, tenant=TENANT, serial=SERIAL, clock=lambda: now, check_enrolment=False)
 
 
 STAGINGS = ("direct", "native_review")

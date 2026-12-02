@@ -68,6 +68,19 @@ _PART_NUMBER = re.compile(r"^[0-9]{1,9}$")
 _REMEMBERED = 500
 #: Connector protocol 2.0 (draft): the write path's job kinds.
 V2_KINDS = ("preview", "act", "reread", "review_outcome", "unstage")
+#: The conformance properties that cover writing (the connector kit's WRITE_PROPERTIES; Link imports no Knovas
+#: package, so test_protocol_v2.py holds the two lists together). A v2 job goes only to a connector whose
+#: declaration names actions and every one of them in conformance.passed (step 7; SS-1194, GI-CONN-08).
+WRITE_PROPERTIES = ("preview_equals_receipt", "exactly_once", "permit_refusals", "no_credential_leaves_site")
+#: The v2 job kinds that need the connector to have declared a review step of the source's own (native_review).
+REVIEW_KINDS = ("review_outcome", "unstage")
+
+
+def write_enrolled(declaration: dict) -> bool:
+    """Whether a connector's declaration enrols it for writing: it declared actions and passed every conformance
+    property that covers writing (connector_protocol.als::EnrolMechanism, ClassWrite)."""
+    passed = set(((declaration or {}).get("conformance") or {}).get("passed") or [])
+    return bool((declaration or {}).get("actions")) and set(WRITE_PROPERTIES) <= passed
 
 
 def grouping_allows(steps: list, declared: dict) -> bool:
@@ -304,7 +317,8 @@ class WorkChannel:
 
     def _connector_for(self, job: dict, kind: str):
         """The name of the connector that serves the job's source and declared what the job needs (step 7: the
-        source's switch, the action and its staging, grouping), or the (status, code) Link answers instead."""
+        source's switch, the connector's enrolment for writing, the action and its staging, grouping), or the
+        (status, code) Link answers instead."""
         source = self.link.source(job["source"])
         if source is None:
             return "unsupported", "unsupported"
@@ -316,7 +330,11 @@ class WorkChannel:
             return "unsupported", "unsupported"
         if kind == "act" and source.get("access") != "read_write":
             return "refused", "write_disabled"
+        if kind in V2_KINDS and not write_enrolled(declaration):
+            return "refused", "conformance_missing"
         declared = {a["name"]: a for a in declaration["actions"]}
+        if kind in REVIEW_KINDS and not any("native_review" in a["staging"] for a in declaration["actions"]):
+            return "refused", "staging_unsupported"
         if kind in ("preview", "act"):
             steps, staging = job["args"]["steps"], job["args"]["staging"]
             for step in steps:

@@ -881,6 +881,23 @@ contract:
         - test_link_pins_the_brains_permit_keys_on_its_volume
         - test_link_declares_its_site_with_each_connectors_declaration_and_its_sources_of_that_kind
         - test_the_heartbeat_carries_each_connectors_declaration_only_with_the_switch_on
+    - id: L3-KNOVAS-LINK/work-channel/P-7
+      statement: A v2 job (preview, act, reread, review_outcome, unstage) goes only to a connector enrolled for
+        writing, one that declared actions and whose declaration's conformance.passed names every write property
+        (preview_equals_receipt, exactly_once, permit_refusals, no_credential_leaves_site), else refused
+        conformance_missing with nothing written and an act's refusal in the write log; review_outcome and unstage
+        go only to a connector that declared native_review, else refused staging_unsupported (SS-1194, GI-CONN-08,
+        connector_protocol.als DispatchMechanism). The verdicts agree with the kit's reference gate.
+      risk_class: critical
+      evidence:
+      - kind: test
+        ref: KnovasLink/tests/test_protocol_v2.py
+        checks:
+        - test_a_connector_that_did_not_pass_every_write_property_gets_no_write_job
+        - test_a_connector_without_actions_is_not_enrolled_for_writing
+        - test_a_review_outcome_goes_only_to_a_connector_that_declared_native_review
+        - test_links_write_properties_are_the_kits
+        - test_links_verdicts_agree_with_the_kits_reference
     limits:
     - id: L3-KNOVAS-LINK/work-channel/L-2
       statement: Protocol 2.0 is a draft behind LINK_PROTOCOL_V2, off by default.
