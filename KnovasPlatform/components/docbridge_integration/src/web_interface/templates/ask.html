@@ -100,8 +100,6 @@
 <div class="ask-answer">
     {% for s in t.statements %}
     {% if t.inline %}{{ inline_items(t.inline[loop.index0]) }}{% endif %}<p class="ask-statement">{{ s.head }}<span class="ask-tail">{{ parts.ref_chip(s.number, active=True, controls=s.quote_id) }}{{ s.stop }}</span>{% if s.draft %} <span class="ask-draft">Entwurf</span>{% endif %}</p>
-    <div class="ask-quote" id="{{ s.quote_id }}">
-    {% if t.inline %}{{ inline_items(t.inline[loop.index0]) }}{% endif %}<p class="ask-statement">{{ s.head }}<span class="ask-tail">{{ parts.ref_chip(s.number, active=True, controls=s.quote_id) }}{{ s.stop }}</span></p>
     {# A quoted passage is the source that matters for this section (no separate impact score). #}
     <div class="ask-quote{% if s.passage and s.quote %} ask-source-box{% endif %}" id="{{ s.quote_id }}">
         {% call parts.card() %}

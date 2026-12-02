@@ -403,8 +403,7 @@ def shown_reply(reply: Reply, pdf_preview: bool, *, turn: Optional[int] = None,
     draft_sources = {sentence.refs[0] for sentence in reply.sentences
                      if getattr(sentence, "draft", False) and sentence.refs}
     passages = [ShownPassage(number=p.number, title=clean_title(p.title), page=p.page, href=open_href(p),
-                             draft=p.number in draft_sources, node=node_id_of_pointer(p.pointer) is not None)
-    passages = [ShownPassage(number=p.number, title=clean_title(p.title), page=p.page, href=open_href(p),
+                             draft=p.number in draft_sources, node=node_id_of_pointer(p.pointer) is not None,
                              context=p.text or "")
                 for p in listed]
     by_number = {p.number: p for p in passages}
@@ -416,9 +415,8 @@ def shown_reply(reply: Reply, pdf_preview: bool, *, turn: Optional[int] = None,
         passage = by_number.get(number)
         before, after = _around_quote(sentence.quote, passage.context if passage is not None else "")
         statements.append(ShownStatement(head=head, stop=stop, number=number, quote=sentence.quote,
-                                         quote_id=quote_id, passage=by_number.get(number),
-                                         draft=bool(getattr(sentence, "draft", False))))
                                          quote_id=quote_id, passage=passage,
+                                         draft=bool(getattr(sentence, "draft", False)),
                                          context_before=before, context_after=after))
     graph, graph_json = shown_graph(getattr(reply, "graph", None)) if reply.status == "answered" else (None, "")
     shown = {"statements": statements, "passages": passages, "removed": removed_line(reply.removed),
