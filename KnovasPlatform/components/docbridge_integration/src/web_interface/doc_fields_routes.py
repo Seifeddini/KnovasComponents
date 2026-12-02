@@ -232,7 +232,7 @@ def search_plan(client: Any, where: Optional[Dict[str, Any]], user_key: Any, *,
     """H1: ``where`` only under ``filters``; ``return_fields`` under
     ``filters`` and ``listing_only``, from ``card_return_fields``.
 
-    ``enabled=False`` (the local test fixtures) treats the feature as off.
+    ``enabled=False`` treats the feature as off.
     A filter the capability cannot carry is refused here, before anything is
     sent. A registry that cannot be read leaves ``return_fields`` out: the
     search still runs (``fields_unavailable``), and a filter still goes out
@@ -255,7 +255,7 @@ def search_plan(client: Any, where: Optional[Dict[str, Any]], user_key: Any, *,
 
 
 def run_search(client: Any, plan: SearchPlan, *, query: Any, limit: int,
-               filters: Dict[str, Any]) -> Dict[str, Any]:
+               filters: Dict[str, Any], include_nodes: bool = False) -> Dict[str, Any]:
     """``client.search_documents`` with the plan's keys -- passed only when
     they are not None, so a search without them is the call it always was.
 
@@ -271,6 +271,8 @@ def run_search(client: Any, plan: SearchPlan, *, query: Any, limit: int,
         extra["where"] = plan.where
     if plan.return_fields is not None:
         extra["return_fields"] = plan.return_fields
+    if include_nodes:
+        extra["include_nodes"] = True
     try:
         return client.search_documents(query=query, limit=limit, filters=filters, **extra)
     except QueryRejected as exc:
@@ -284,7 +286,8 @@ def run_search(client: Any, plan: SearchPlan, *, query: Any, limit: int,
                     exc.status, exc.error_code)
         plan.return_fields = None
         plan.fields_unavailable = True
-        return client.search_documents(query=query, limit=limit, filters=filters)
+        extra.pop("return_fields", None)
+        return client.search_documents(query=query, limit=limit, filters=filters, **extra)
 
 
 def filter_refusal(exc: BaseException,

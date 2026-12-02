@@ -468,7 +468,7 @@ class FakeGraphApi(DummyKnovasClient):
         self.facts[node["id"]] = []
         return {"node": node}
 
-    def graph_node(self, node_id):
+    def graph_node(self, node_id, *, include_retired=False):
         node = self.nodes.get(node_id)
         return None if node is None else {"node": node, "facts": self.facts.get(node_id, [])}
 

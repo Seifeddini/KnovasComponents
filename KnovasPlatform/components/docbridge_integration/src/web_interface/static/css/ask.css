@@ -1,0 +1,771 @@
+/* Knovas Platform: the ask page and the switch in the search page's box
+   (PMVP-22a; reference screen docs/platform-mvp/reference-screens/01-assistent.html).
+
+   Values come from the brand tokens (knovas-tokens.css) only; no colour is named here. A length that is written
+   out is the own size of a thing: a line of 1 or 3 pixels, the number box of a passage (18 px, as the reference
+   chip of parts.css). The page itself is built from the shared parts (_parts.html, parts.css); these rules place
+   them and draw what the parts do not have: a statement, its quote, the list of passages, the box. */
+
+/* --- the answer ------------------------------------------------------------ */
+.ask-main { padding-top: var(--k-space-lg); }
+
+/* --- a chat: one quiet column (oldest first) -------------------------------- */
+/* The person's words sit at the right of the column as plain text. The assistant's reply is full-width prose
+   under them. The composer stays at the bottom of that column. No bubble, no speaker label. */
+.app-content:has(.ask-main.is-chat),
+.app-content:has(.ask-main.is-chat) .container,
+.ask-main.is-chat {
+    background: var(--k-gray-50);
+}
+.ask-main.is-chat {
+    padding-top: 0;
+    font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+.ask-main.is-chat .k-page {
+    min-height: 100vh;
+    gap: 0;
+    background: transparent;
+}
+.ask-thread {
+    display: flex;
+    flex-direction: column;
+    gap: var(--k-space-xl);
+    margin: 0;
+    padding: var(--k-space-2xl) 0 var(--k-space-lg);
+    list-style: none;
+}
+.ask-turn {
+    display: flex;
+    flex-direction: column;
+    gap: var(--k-space-lg);
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    scroll-margin-top: var(--k-space-md);
+}
+.ask-msg {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+}
+.ask-msg--user {
+    align-self: flex-end;
+    max-width: 75%;
+    text-align: right;
+}
+.ask-msg--assistant {
+    align-self: stretch;
+    width: 100%;
+    text-align: left;
+}
+.ask-thread .k-page-head { margin: 0; }
+.ask-main.is-chat .k-title,
+.ask-main.is-chat .ask-turn-question {
+    margin: 0;
+    font-family: inherit;
+    font-size: var(--k-text-base);
+    font-weight: 400;
+    line-height: 1.5;
+    letter-spacing: 0;
+    text-align: right;
+    color: var(--k-color-text);
+    overflow-wrap: anywhere;
+}
+/* A stored answer that is not in the stored shape: its text as one paragraph. */
+.ask-plain {
+    margin: 0;
+    font-size: var(--k-text-base);
+    line-height: var(--k-leading-normal);
+    color: var(--k-color-text);
+    overflow-wrap: anywhere;
+}
+/* The line under a reply whose chat could not be written. */
+.ask-notice { margin: var(--k-space-sm) 0 0; color: var(--k-color-warning-fg); }
+.ask-answer { display: flex; flex-direction: column; min-width: 0; }
+.ask-statement {
+    margin: 0 0 var(--k-space-sm);
+    font-size: var(--k-text-base);
+    line-height: var(--k-leading-relaxed);
+    color: var(--k-color-text);
+    overflow-wrap: anywhere;
+}
+/* The reference and the full stop after it: one line (FU-35). Only these two: the words before them wrap, a long
+   one anywhere (overflow-wrap above), so no statement is wider than the column. */
+.ask-tail { white-space: nowrap; }
+/* A quote taken from draft text (SS-963 NS-4): the word Entwurf on the statement, the quote and the source. */
+.ask-draft {
+    font-size: var(--k-text-sm);
+    font-weight: var(--k-weight-semibold);
+    color: var(--k-color-warning-fg);
+}
+/* A title or a quote is a run of its own direction (dir="auto" in ask.html): a right-to-left mark inside it ends
+   with it and cannot reorder the line around it. */
+.ask-main [dir="auto"] { unicode-bidi: isolate; }
+
+/* The quote under its statement: the card of the parts, marked on its left edge as the reference marks it. */
+.ask-quote { margin: 0 0 var(--k-space-md); min-width: 0; }
+.ask-quote .k-card {
+    border-left: 3px solid var(--k-color-accent);
+    border-radius: 0 var(--k-radius-md) var(--k-radius-md) 0;
+    background: var(--k-color-surface-sunken);
+}
+.ask-quote-head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: var(--k-space-3xs) var(--k-space-md);
+    font-size: var(--k-text-sm);
+}
+.ask-quote-doc {
+    min-width: 0;
+    font-family: var(--k-font-mono);
+    color: var(--k-color-text);
+    overflow-wrap: anywhere;
+}
+.ask-quote-text {
+    margin: var(--k-space-xs) 0 var(--k-space-sm);
+    font-size: var(--k-text-sm);
+    line-height: var(--k-leading-normal);
+    color: var(--k-gray-700);
+    overflow-wrap: anywhere;
+}
+
+.ask-removed { margin: 0; }
+
+/* --- «Ohne Beleg»: the statements the check removed (the founder, 2026-11-28; assistant.show_unchecked) ------- */
+/* Closed by default and set apart from the answer: a dashed border, muted text, no accent, no chip, so nobody
+   takes them for checked statements. Each carries the label «nicht belegt» and the reason. Tokens only, so the
+   block follows the light and the dark theme. */
+.ask-unchecked {
+    min-width: 0;
+    margin: var(--k-space-sm) 0 0;
+    padding: var(--k-space-xs) var(--k-space-md);
+    border: 1px dashed var(--k-color-border-strong);
+    border-radius: var(--k-radius-lg);
+    background: var(--k-color-surface-sunken);
+}
+.ask-unchecked-title {
+    font-size: var(--k-text-2xs);
+    font-weight: var(--k-weight-semibold);
+    letter-spacing: var(--k-tracking-label);
+    text-transform: uppercase;
+    color: var(--k-color-text-muted);
+    cursor: pointer;
+}
+.ask-unchecked-title:focus-visible { outline: 2px solid var(--k-color-accent); outline-offset: 2px; }
+.ask-unchecked-note {
+    margin: var(--k-space-xs) 0 0;
+    font-size: var(--k-text-sm);
+    color: var(--k-color-text-muted);
+}
+.ask-unchecked-list { margin: var(--k-space-xs) 0 0; padding: 0; list-style: none; }
+.ask-unchecked-item {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--k-space-3xs) var(--k-space-xs);
+    padding: var(--k-space-xs) 0;
+    border-top: 1px solid var(--k-color-border);
+    min-width: 0;
+}
+.ask-unchecked-label {
+    flex: none;
+    padding: 0 var(--k-space-2xs);
+    border: 1px solid var(--k-color-warning-fg);
+    border-radius: var(--k-radius-xs);
+    font-size: var(--k-text-2xs);
+    color: var(--k-color-warning-fg);
+}
+.ask-unchecked-text {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: var(--k-text-sm);
+    line-height: var(--k-leading-normal);
+    color: var(--k-color-text-muted);
+    overflow-wrap: anywhere;
+}
+.ask-unchecked-why { flex-basis: 100%; font-size: var(--k-text-2xs); color: var(--k-color-text-muted); }
+/* A removed statement at its place in the answer (the founder, 2026-11-28: in the order the model wrote it):
+   muted, dashed, with the label and the reason; never a chip or a quote. */
+.ask-unchecked-inline {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--k-space-3xs) var(--k-space-xs);
+    margin: 0 0 var(--k-space-sm);
+    padding: var(--k-space-2xs) var(--k-space-sm);
+    border: 1px dashed var(--k-color-border-strong);
+    border-radius: var(--k-radius-md);
+    background: var(--k-color-surface-sunken);
+    min-width: 0;
+}
+.ask-answer.is-unchecked-only { margin-top: var(--k-space-sm); }
+
+/* --- «Im Wissensgraphen» under an answer of «Wissensgraph» (PMVP-20 brain-graph) ------------------------------ */
+/* A collapsible block: its title as the parts' section titles read, then the SVG ask_graph.js draws (its size is
+   set there, as attributes) and the legend; without the script the list of nodes. Every colour is a token, so the
+   block follows the light and the dark theme; only the type colours come from the script (the views' palette). */
+.ask-graph {
+    min-width: 0;
+    margin: var(--k-space-md) 0 0;
+    padding: var(--k-space-sm) var(--k-space-md);
+    border: 1px solid var(--k-color-border);
+    border-radius: var(--k-radius-lg);
+    background: var(--k-color-surface);
+}
+.ask-graph-title {
+    font-size: var(--k-text-2xs);
+    font-weight: var(--k-weight-semibold);
+    letter-spacing: var(--k-tracking-label);
+    text-transform: uppercase;
+    color: var(--k-color-text-muted);
+    cursor: pointer;
+}
+.ask-graph-title:focus-visible { outline: 2px solid var(--k-color-accent); outline-offset: 2px; }
+.ask-graph-canvas { min-width: 0; margin-top: var(--k-space-xs); }
+.ask-graph-svg { display: block; width: 100%; overflow: visible; font-family: var(--k-font-sans); }
+/* Nodes are dragged with a mouse, a pen or a finger (the founder, 2026-11-28): the page does not scroll or select
+   text while a finger or the mouse moves one. */
+.ask-graph-svg { touch-action: none; -webkit-user-select: none; user-select: none; }
+.ask-graph-svg .ask-graph-node { cursor: grab; }
+.ask-graph-svg .ask-graph-node.is-link { cursor: pointer; }
+.ask-graph-svg.is-dragging .ask-graph-node { cursor: grabbing; }
+.ask-graph-edge.is-short { display: none; }
+/* Under the drawing: the legend and the button that puts the nodes back. */
+.ask-graph-under {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--k-space-2xs) var(--k-space-md);
+}
+.ask-graph-buttons { display: flex; flex-wrap: wrap; gap: var(--k-space-2xs); }
+.ask-graph-reset,
+.ask-graph-switch {
+    margin: var(--k-space-xs) 0 0;
+    padding: var(--k-space-3xs) var(--k-space-xs);
+    border: 1px solid var(--k-color-border);
+    border-radius: var(--k-radius-sm);
+    background: var(--k-color-surface);
+    font: inherit;
+    font-size: var(--k-text-xs);
+    color: var(--k-color-text-muted);
+    cursor: pointer;
+}
+.ask-graph-switch { color: var(--k-color-text); border-color: var(--k-color-border-strong); }
+.ask-graph-reset:hover,
+.ask-graph-switch:hover { color: var(--k-color-text); border-color: var(--k-color-accent); }
+.ask-graph-reset:focus-visible,
+.ask-graph-switch:focus-visible { outline: 2px solid var(--k-color-accent); outline-offset: 1px; }
+/* The assistant's selection (the founder, 2026-11-28): its description, its edge labels; hidden keys. */
+.ask-graph-caption {
+    margin: var(--k-space-2xs) 0 0;
+    font-size: var(--k-text-sm);
+    font-style: italic;
+    color: var(--k-color-text-muted);
+    overflow-wrap: anywhere;
+}
+.ask-graph-edge-label.is-named { fill: var(--k-color-text); font-weight: var(--k-weight-semibold); }
+.ask-graph-node.is-hidden,
+.ask-graph-edge.is-hidden { display: none; }
+/* The legend's keys of types, counts and relations are toggle buttons: pressed is shown. */
+.ask-graph-keys { min-width: 0; flex: 1 1 auto; }
+.ask-graph-key {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--k-space-2xs);
+    padding: 0 var(--k-space-2xs);
+    border: 1px solid transparent;
+    border-radius: var(--k-radius-sm);
+    background: transparent;
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+}
+.ask-graph-key:hover { border-color: var(--k-color-border); }
+.ask-graph-key:focus-visible { outline: 2px solid var(--k-color-accent); outline-offset: 1px; }
+.ask-graph-key[aria-pressed="false"] { opacity: 0.45; text-decoration: line-through; }
+.ask-graph-legend.is-relations { margin-top: var(--k-space-2xs); }
+.ask-graph-legend-head { font-weight: var(--k-weight-semibold); }
+.ask-graph-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--k-space-2xs) var(--k-space-md);
+    margin: var(--k-space-xs) 0 0;
+    padding: 0;
+    list-style: none;
+    font-size: var(--k-text-sm);
+}
+.ask-graph-item { min-width: 0; overflow-wrap: anywhere; }
+
+/* The edges: a quiet line, its relation's name on hover or focus of a node (always with few edges). */
+.ask-graph-line { fill: none; stroke: var(--k-color-border-strong); stroke-width: 1.4; }
+.ask-graph-hit { fill: none; stroke: transparent; stroke-width: 10; }
+.ask-graph-arrow { fill: var(--k-color-border-strong); }
+.ask-graph-edge-label {
+    font-size: var(--k-text-2xs);
+    fill: var(--k-color-text-muted);
+    paint-order: stroke;
+    stroke: var(--k-color-surface);     /* the halo: a line that crosses the label never cuts through its text */
+    stroke-width: 4;
+    stroke-linejoin: round;
+    opacity: 0;
+    pointer-events: none;
+}
+.ask-graph-svg.is-few .ask-graph-edge-label:not(.is-crowded),
+.ask-graph-edge:hover .ask-graph-edge-label,
+.ask-graph-edge.is-on .ask-graph-edge-label { opacity: 1; }
+.ask-graph-edge.is-on .ask-graph-line { stroke: var(--k-color-accent); stroke-width: 2; }
+
+/* The nodes: cited filled with its type's colour and its passage's number; read (connecting) a ring; a count a box. */
+.ask-graph-node { cursor: default; outline: none; }
+.ask-graph-node.is-link { cursor: pointer; }
+.ask-graph-dot { stroke: var(--k-color-surface); stroke-width: 2.5; }
+.ask-graph-ring { fill: var(--k-color-surface); stroke-width: 2.5; }
+.ask-graph-num {
+    font-size: var(--k-text-2xs);
+    font-weight: var(--k-weight-bold);
+    fill: var(--k-white);
+    pointer-events: none;
+}
+.ask-graph-box { fill: var(--k-color-accent-soft); stroke: var(--k-color-accent); stroke-width: 1.5; }
+.ask-graph-box-text {
+    font-size: var(--k-text-xs);
+    font-weight: var(--k-weight-semibold);
+    fill: var(--k-color-text-strong);
+}
+.ask-graph-badge { fill: var(--k-color-accent); stroke: var(--k-color-surface); stroke-width: 2; }
+.ask-graph-label {
+    font-size: var(--k-text-2xs);
+    fill: var(--k-color-text);
+    paint-order: stroke;
+    stroke: var(--k-color-surface);
+    stroke-width: 3;
+    stroke-linejoin: round;
+}
+.ask-graph-node.is-cited .ask-graph-label { font-weight: var(--k-weight-semibold); fill: var(--k-color-text-strong); }
+.ask-graph-label.is-unnamed { font-style: italic; fill: var(--k-color-text-muted); }
+.ask-graph-node:focus-visible .ask-graph-dot,
+.ask-graph-node:focus-visible .ask-graph-ring,
+.ask-graph-node:focus-visible .ask-graph-box { stroke: var(--k-color-accent); stroke-width: 3; }
+.ask-graph-node.is-link:hover .ask-graph-label { text-decoration: underline; }
+/* Hover or focus on a node: it and its neighbours stay, the rest steps back. */
+.ask-graph-svg.is-focus .ask-graph-node { opacity: 0.35; }
+.ask-graph-svg.is-focus .ask-graph-node.is-me,
+.ask-graph-svg.is-focus .ask-graph-node.is-near { opacity: 1; }
+@media (prefers-reduced-motion: no-preference) {
+    .ask-graph-node, .ask-graph-edge-label { transition: opacity var(--k-transition-fast); }
+}
+
+/* The legend under the drawing. */
+.ask-graph-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--k-space-2xs) var(--k-space-md);
+    margin: var(--k-space-xs) 0 0;
+    padding: 0;
+    list-style: none;
+    font-size: var(--k-text-xs);
+    color: var(--k-color-text-muted);
+}
+.ask-graph-legend li { display: inline-flex; align-items: center; gap: var(--k-space-2xs); }
+.ask-graph-swatch {
+    display: inline-block;
+    width: var(--k-space-sm);
+    height: var(--k-space-sm);
+    border-radius: var(--k-radius-full);
+}
+.ask-graph-swatch.is-cited-key { background: var(--k-color-text-muted); }
+.ask-graph-swatch.is-read-key { border: 2px solid var(--k-color-text-muted); background: var(--k-color-surface); }
+.ask-graph-swatch.is-count-key {
+    border: 1px solid var(--k-color-accent);
+    border-radius: var(--k-radius-xs);
+    background: var(--k-color-accent-soft);
+}
+
+/* The assistant's own words (PMVP-20 conversation): a reply that cites nothing, drawn as the assistant speaking and
+   never as a statement: its name over it, on the accent's soft surface, no reference, no quote, no source. */
+.ask-reply {
+    min-width: 0;
+    margin: 0 0 var(--k-space-md);
+    padding: var(--k-space-sm) var(--k-space-md);
+    border-radius: var(--k-radius-lg);
+    background: var(--k-color-accent-soft);
+}
+/* Its head: the name, and the label that says it is a note without a source, so nobody takes it for a checked
+   fact (PMVP-20 conversation, the verifier's note). */
+.ask-reply-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--k-space-2xs) var(--k-space-sm);
+    margin: 0 0 var(--k-space-2xs);
+}
+.ask-reply-who {
+    font-size: var(--k-text-xs);
+    font-weight: var(--k-weight-semibold);
+    color: var(--k-color-accent);
+}
+.ask-reply-note {
+    padding: 0 var(--k-space-2xs);
+    border: 1px solid var(--k-color-border);
+    border-radius: var(--k-radius-xs);
+    background: var(--k-color-surface);
+    font-size: var(--k-text-2xs);
+    color: var(--k-color-text-muted);
+}
+.ask-reply-text {
+    margin: 0;
+    font-size: var(--k-text-base);
+    line-height: var(--k-leading-relaxed);
+    color: var(--k-color-text);
+    overflow-wrap: anywhere;
+}
+
+/* The plain message: no answer, busy, failed. */
+.ask-message {
+    margin: 0;
+    font-size: var(--k-text-base);
+    line-height: var(--k-leading-normal);
+    color: var(--k-color-text);
+}
+
+/* --- the passages: number, title, page -------------------------------------- */
+.ask-sources {
+    display: flex;
+    flex-direction: column;
+    gap: var(--k-space-xs);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: var(--k-text-sm);
+}
+.ask-source { display: flex; align-items: baseline; gap: var(--k-space-xs); min-width: 0; }
+.ask-source-name { min-width: 0; overflow-wrap: anywhere; }
+.ask-num {
+    box-sizing: border-box;
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 var(--k-space-2xs);
+    border-radius: var(--k-radius-xs);
+    background: var(--k-color-accent-soft);
+    font-size: var(--k-text-2xs);
+    font-weight: var(--k-weight-bold);
+    line-height: 1;
+    color: var(--k-color-accent);
+}
+
+/* Quiet sources and notes inside the column: no accent fill, no card chrome. */
+.ask-main.is-chat .ask-reply {
+    margin: 0;
+    padding: 0;
+    border-radius: 0;
+    background: transparent;
+}
+.ask-main.is-chat .ask-reply-who { display: none; }
+.ask-main.is-chat .ask-reply-head { margin: 0 0 var(--k-space-2xs); }
+.ask-main.is-chat .ask-reply-note {
+    border: 0;
+    padding: 0;
+    background: transparent;
+    color: var(--k-gray-500);
+}
+.ask-main.is-chat .ask-num {
+    background: var(--k-gray-100);
+    color: var(--k-gray-600);
+}
+/* A message is text on the page: no card, no border, no filled well. The composer stays outside this. */
+.ask-main.is-chat .ask-turn,
+.ask-main.is-chat .ask-msg,
+.ask-main.is-chat .ask-answer,
+.ask-main.is-chat .ask-quote,
+.ask-main.is-chat .ask-quote .k-card,
+.ask-main.is-chat .k-card,
+.ask-main.is-chat .k-section,
+.ask-main.is-chat .ask-reply,
+.ask-main.is-chat .ask-unchecked,
+.ask-main.is-chat .ask-unchecked-inline,
+.ask-main.is-chat .ask-graph {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+}
+.ask-main.is-chat .ask-quote .k-card,
+.ask-main.is-chat .k-card {
+    padding: 0;
+}
+/* The passage a section quotes, beside that section: name and text, not only the number. */
+.ask-main.is-chat .ask-source-box {
+    margin: var(--k-space-xs) 0 var(--k-space-3xs);
+}
+.ask-main.is-chat .ask-source-box .k-card {
+    padding: var(--k-space-sm) var(--k-space-md);
+    border: 1px solid var(--k-gray-200);
+    border-radius: var(--k-radius-lg);
+    background: var(--k-white);
+}
+.ask-main.is-chat .ask-source-box .ask-quote-doc {
+    font-family: inherit;
+    font-size: var(--k-text-sm);
+    font-weight: 600;
+    color: var(--k-gray-700);
+}
+.ask-main.is-chat .ask-source-box .ask-quote-text {
+    margin: var(--k-space-2xs) 0 0;
+    font-size: var(--k-text-sm);
+    line-height: 1.5;
+    color: var(--k-gray-600);
+}
+.ask-main.is-chat .ask-source-box { position: relative; cursor: pointer; }
+/* A window onto the spot in the file: the quoted line in place, the sentences already held above and below. */
+.ask-preview {
+    position: fixed;
+    z-index: 40;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: var(--k-space-lg);
+}
+.ask-preview[hidden] { display: none; }
+.ask-preview-backdrop {
+    position: absolute;
+    inset: 0;
+    border: 0;
+    background: var(--k-gray-900);
+    opacity: 0.28;
+    cursor: pointer;
+}
+.ask-preview-window {
+    position: relative;
+    z-index: 1;
+    width: min(100%, calc(var(--k-space-5xl) * 5));
+    padding: var(--k-space-lg);
+    border: 1px solid var(--k-gray-300);
+    border-radius: var(--k-radius-lg);
+    background: var(--k-gray-50);
+    box-shadow: var(--k-shadow-md);
+}
+.ask-preview-close {
+    position: absolute;
+    top: var(--k-space-sm);
+    right: var(--k-space-sm);
+    padding: 0;
+    border: 0;
+    background: transparent;
+    font: inherit;
+    font-size: var(--k-text-base);
+    line-height: 1;
+    color: var(--k-gray-500);
+    cursor: pointer;
+}
+.ask-preview-doc {
+    margin: 0 var(--k-space-lg) var(--k-space-sm) 0;
+    font-size: var(--k-text-xs);
+    font-weight: 600;
+    color: var(--k-gray-500);
+}
+.ask-preview-sheet {
+    padding: var(--k-space-lg);
+    border: 1px solid var(--k-gray-200);
+    border-radius: var(--k-radius-sm);
+    background: var(--k-white);
+}
+.ask-preview-text {
+    margin: 0;
+    font-size: var(--k-text-base);
+    line-height: 1.75;
+    color: var(--k-gray-700);
+}
+.ask-preview-mark {
+    background: var(--k-gray-200);
+    color: var(--k-gray-900);
+    padding: 0 var(--k-space-3xs);
+}
+.ask-main.is-chat .ask-statement,
+.ask-main.is-chat .ask-reply-text,
+.ask-main.is-chat .ask-message {
+    font-size: var(--k-text-base);
+    line-height: 1.7;
+}
+.ask-main.is-chat .k-section { margin-top: var(--k-space-md); }
+.ask-main.is-chat .k-section-title { color: var(--k-gray-500); }
+
+/* --- the composer, fixed to the bottom of the column ----------------------- */
+.ask-dock {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    margin-top: auto;
+    padding: var(--k-space-lg) 0 var(--k-space-2xs);
+    background: linear-gradient(to top, var(--k-gray-50) 72%, transparent);
+}
+.ask-again {
+    display: flex;
+    gap: var(--k-space-xs);
+    align-items: flex-end;
+    margin: 0;
+    padding: var(--k-space-sm) var(--k-space-sm) var(--k-space-sm) var(--k-space-md);
+    border: 1px solid var(--k-gray-300);
+    border-radius: var(--k-radius-2xl);
+    background: var(--k-white);
+    box-shadow: var(--k-shadow-sm);
+}
+.ask-again:focus-within { border-color: var(--k-gray-400); }
+.ask-again .btn-primary {
+    border: 0;
+    border-radius: var(--k-radius-full);
+    background: var(--k-gray-900);
+    color: var(--k-white);
+    box-shadow: none;
+    font-weight: 500;
+}
+.ask-again .btn-primary:hover { background: var(--k-gray-800); }
+.ask-again-input {
+    flex: 1 1 auto;
+    min-width: 0;
+    max-height: var(--k-space-5xl);
+    padding: var(--k-space-xs) 0;
+    border: 0;
+    background: transparent;
+    font: inherit;
+    font-size: var(--k-text-base);
+    line-height: var(--k-leading-normal);
+    color: var(--k-color-text);
+    resize: vertical;
+}
+.ask-again-input:focus { outline: none; }
+
+/* --- the waiting line under a box (PMVP-24) ---------------------------------- */
+/* An empty status line until a question is sent; ask.js then writes one of its three texts into it. While the
+   question is on its way a small dot before the text breathes quietly (the text itself keeps its contrast); with
+   reduced motion the dot stands still. */
+.ask-wait {
+    margin: var(--k-space-xs) 0 0;
+    font-size: var(--k-text-sm);
+    line-height: var(--k-leading-normal);
+    color: var(--k-color-text-muted);
+}
+.ask-wait:empty { margin: 0; }
+.ask-wait[data-wait-step="3"] { color: var(--k-color-text); }
+.ask-wait[data-wait-step="1"]::before,
+.ask-wait[data-wait-step="2"]::before {
+    content: "";
+    display: inline-block;
+    width: var(--k-space-2xs);
+    height: var(--k-space-2xs);
+    margin-right: var(--k-space-xs);
+    border-radius: var(--k-radius-full);
+    background: var(--k-color-accent);
+    vertical-align: middle;
+    animation: ask-wait-pulse 1.6s ease-in-out infinite;
+}
+@keyframes ask-wait-pulse {
+    50% { opacity: 0.3; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .ask-wait[data-wait-step="1"]::before,
+    .ask-wait[data-wait-step="2"]::before { animation: none; }
+}
+
+/* --- deleting a chat: a quiet button under the box -------------------------- */
+.ask-delete { margin-top: var(--k-space-sm); text-align: right; }
+.ask-delete-button {
+    padding: var(--k-space-3xs) var(--k-space-xs);
+    border: 0;
+    border-radius: var(--k-radius-sm);
+    background: transparent;
+    font: inherit;
+    font-size: var(--k-text-sm);
+    color: var(--k-color-text-muted);
+    cursor: pointer;
+}
+.ask-delete-button:hover { color: var(--k-color-danger-fg); }
+.ask-delete-button:focus-visible { outline: 2px solid var(--k-color-accent); outline-offset: 1px; }
+
+/* --- all chats (GET /fragen/verlauf) ----------------------------------------- */
+.ask-chats {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+.ask-chat {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--k-space-3xs) var(--k-space-md);
+    min-width: 0;
+    padding: var(--k-space-xs) 0;
+    border-bottom: 1px solid var(--k-color-border);
+}
+.ask-chat-title { min-width: 0; overflow-wrap: anywhere; }
+.ask-pages {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--k-space-md);
+    margin: var(--k-space-md) 0 0;
+    font-size: var(--k-text-sm);
+}
+
+/* --- the switch in the search page's box: Fragen / Suchen ------------------ */
+/* Its own row above the box, so the box keeps the shape it has without the assistant. Each choice is a radio
+   input followed by its label; the input is out of sight but takes the focus and the keys. */
+.ask-box { margin: 0; }
+.ask-switch {
+    display: inline-flex;
+    min-width: 0;
+    margin: 0 0 var(--k-space-xs);
+    padding: var(--k-space-3xs);
+    border: 1px solid var(--k-color-border);
+    border-radius: var(--k-radius-full);
+    background: var(--k-color-surface-sunken);
+}
+.ask-switch-input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    opacity: 0;
+}
+.ask-switch-label {
+    padding: var(--k-space-3xs) var(--k-space-sm);
+    border-radius: var(--k-radius-full);
+    font-size: var(--k-text-sm);
+    font-weight: var(--k-weight-medium);
+    line-height: var(--k-leading-snug);
+    color: var(--k-gray-600);
+    cursor: pointer;
+}
+.ask-switch-label:hover { color: var(--k-color-text-strong); }
+.ask-switch-input:checked + .ask-switch-label {
+    background: var(--k-color-surface);
+    box-shadow: var(--k-shadow-xs);
+    font-weight: var(--k-weight-semibold);
+    color: var(--k-color-text-strong);
+}
+.ask-switch-input:focus-visible + .ask-switch-label {
+    outline: 2px solid var(--k-color-accent);
+    outline-offset: 1px;
+}
+
+/* For screen readers only. */
+.ask-sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+}

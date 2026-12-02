@@ -280,7 +280,7 @@ class TestFailedOnlyWhenKnown:
         """_with_principal fails closed before anything is sent."""
         client, session = _purge(_response(200, {"status": "success"}))
 
-        def refuse(data):
+        def refuse(data, *_args, **_kwargs):
             raise PermissionError("No authenticated user for this request")
 
         monkeypatch.setattr(client, "_with_principal", refuse)
