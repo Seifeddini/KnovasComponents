@@ -515,7 +515,8 @@ def _brain_tools_service(settings: Any, provider: Optional[str], mode: Optional[
             client_factory=anthropic_client,
             effort=lambda: _chosen(choice, "effort") or settings.value(providers.SETTING_EFFORT),
         )
-    return BrainToolsService(ask=ask, deadline=deadline, word_for_word=LIVE_WORD_FOR_WORD)
+    return BrainToolsService(ask=ask, deadline=deadline, word_for_word=LIVE_WORD_FOR_WORD,
+                             free_replies=providers.is_enabled(settings.value(providers.SETTING_FREE_REPLIES)))
 
 
 def _brain_graph_service(settings: Any, client: Any, provider: Optional[str], *, split: SplitFn,
@@ -542,7 +543,8 @@ def _brain_graph_service(settings: Any, client: Any, provider: Optional[str], *,
         )
     return BrainGraphService(turn=turn, client=client,
                              search=make_search(client, split=split, user_key=user_key, deadline=deadline),
-                             deadline=deadline, word_for_word=LIVE_WORD_FOR_WORD, topology_key=user_key)
+                             deadline=deadline, word_for_word=LIVE_WORD_FOR_WORD, topology_key=user_key,
+                             free_replies=providers.is_enabled(settings.value(providers.SETTING_FREE_REPLIES)))
 
 
 def _secured(client: Any) -> bool:

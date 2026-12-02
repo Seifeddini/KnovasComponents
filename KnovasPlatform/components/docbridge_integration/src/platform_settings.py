@@ -251,6 +251,14 @@ REGISTRY: Dict[str, Setting] = {s.key: s for s in (
             "Antwort und \u00f6ffnen kein Dokument. Aus: Sie werden wie bisher nur gez\u00e4hlt, nicht gespeichert und "
             "nicht angezeigt.",
             "choice", "installation", env=("ASSISTANT_SHOW_UNCHECKED",), choices=("aus", "an"), fallback="aus"),
+    # Free replies (the founder, 2026-12-02): read per answer by assistant/core.py; brain_mcp and brain_graph only.
+    Setting("assistant.free_replies", "Freie Antworten ohne Quelle",
+            "an oder aus (Standard: aus). An: Schl\u00e4gt der Assistent f\u00fcr eine Nachricht nichts nach (Gespr\u00e4ch, "
+            "R\u00fcckfrage, Hilfe beim Formulieren), erscheint seine Antwort so, wie er sie schreibt, mit dem Hinweis "
+            "\u00abohne Quelle\u00bb. Sie ist nicht gepr\u00fcft und kann falsch sein. Aussagen aus Ihren Daten brauchen "
+            "weiterhin eine Quelle. Nur mit brain_mcp und brain_graph. Aus: Antworten ohne Quelle bleiben kurz, ohne "
+            "Zahlen und Namen.",
+            "choice", "installation", env=("ASSISTANT_FREE_REPLIES",), choices=("aus", "an"), fallback="aus"),
     # Node hits beside document hits (SS-963 NS-4). Off until NS-6 turns it on for a tenant. Passages mode only.
     Setting("assistant.node_passages", "Knoten als Textstellen",
             "an oder aus (Standard: aus). An: Die Passagen-Antwort nimmt Knoten-Treffer aus der Suche als "

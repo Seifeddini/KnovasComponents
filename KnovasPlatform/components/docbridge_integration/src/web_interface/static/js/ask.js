@@ -140,6 +140,17 @@
         var field = again.querySelector('.ask-again-input');
         // Enter sends. Shift+Enter keeps a new line in the box, as in a normal chat.
         if (field && field.tagName === 'TEXTAREA') {
+            // The box grows and shrinks with its text, up to the CSS max-height; then it scrolls (2026-12-02).
+            var grow = function () {
+                field.style.height = 'auto';
+                field.style.height = field.scrollHeight + 'px';
+                field.style.overflowY = field.scrollHeight > field.clientHeight + 1 ? 'auto' : 'hidden';
+            };
+            field.classList.add('is-growing');
+            field.addEventListener('input', grow);
+            window.addEventListener('resize', grow);
+            window.addEventListener('pageshow', grow);
+            grow();
             field.addEventListener('keydown', function (event) {
                 if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
                 event.preventDefault();

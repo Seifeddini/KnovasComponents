@@ -33,6 +33,12 @@ document, which matter, how much, how long, when).
 ``clean_title`` is the title the pages show (a leading UUID dropped, ``<matter>_<kind>`` as "matter \u00b7 kind");
 ``nearest`` the passages shown under a clarifying reply or a no-answer.
 
+**Free replies** (the founder, 2026-12-02: "I want it to behave like a coworker answering naturally"): with the
+installation setting ``assistant.free_replies`` on, a reply of an answer that called no tool is shown as the model
+wrote it (``check_replies(..., free=True)``): only rules 1, 6 and 7 and ``MAX_FREE_REPLY_CHARS`` hold. Nothing was
+looked up, so it can carry nothing of a tool result; it can still be wrong, and the page labels it as without a
+source. Off (the default), every rule holds. An answer that called a tool keeps every rule either way.
+
 This module imports neither the service, nor Flask, nor an HTTP client. It is ASCII-only.
 """
 
@@ -67,6 +73,10 @@ KINDS = (KIND_CHAT, KIND_CLARIFY)
 MAX_REPLY_CHARS = 400
 #: The most characters of a reply beside statements ("a short lead-in").
 MAX_LEAD_IN_CHARS = 200
+#: The most characters of a free reply (``assistant.free_replies``).
+MAX_FREE_REPLY_CHARS = 1_500
+#: What the page says when the model looked nothing up and no reply of its own can be shown: never "nothing found".
+NOT_LOOKED_UP_TEXT = "Dazu habe ich noch nichts nachgeschlagen. Was genau m\u00f6chten Sie wissen?"
 #: The most passages listed under a clarifying reply or a no-answer ("Die naechsten Stellen").
 NEAREST_PASSAGES = 5
 #: Words shorter than this are never names (initials); a name of two letters ("Li", "Ng") counts.
@@ -103,12 +113,14 @@ class Seen:
     text: str = ""
 
 
-def check_replies(text: str, passages: Sequence[Any], *, statements_shown: int) -> Tuple[Optional[Said], int]:
+def check_replies(text: str, passages: Sequence[Any], *, statements_shown: int,
+                  free: bool = False) -> Tuple[Optional[Said], int]:
     """``(the reply to show or None, how many reply lines were dropped)`` for a generated answer.
 
     ``passages`` is everything the model was given (anything with ``title``, ``pointer`` and ``text``: the passages,
     and with the Brain's tools every ``Seen`` text of the tool results); ``statements_shown`` how many statements of
-    this answer passed ``check.check_answer``.
+    this answer passed ``check.check_answer``. ``free``: the answer called no tool and ``assistant.free_replies``
+    is on.
     """
     values = check.read_answer(text)
     replies = [value for value in values if check.is_reply(value)]
@@ -122,7 +134,7 @@ def check_replies(text: str, passages: Sequence[Any], *, statements_shown: int) 
     said: Optional[Said] = None
     dropped = 0
     for value in replies:
-        found = None if said is not None else check_reply(value, names, lead_in=lead_in, runs=runs)
+        found = None if said is not None else check_reply(value, names, lead_in=lead_in, runs=runs, free=free)
         if found is None:
             dropped += 1
         else:
@@ -131,7 +143,7 @@ def check_replies(text: str, passages: Sequence[Any], *, statements_shown: int) 
 
 
 def check_reply(value: Any, names: FrozenSet[str], *, lead_in: bool = False,
-                runs: FrozenSet[Tuple[str, ...]] = frozenset()) -> Optional[Said]:
+                runs: FrozenSet[Tuple[str, ...]] = frozenset(), free: bool = False) -> Optional[Said]:
     """The reply ``value`` holds, or None when it breaks a rule. ``names`` are ``passage_names`` and ``runs``
     ``passage_runs`` of what the model was given."""
     if not check.is_reply(value):
@@ -140,11 +152,12 @@ def check_reply(value: Any, names: FrozenSet[str], *, lead_in: bool = False,
     if not isinstance(raw, str):
         return None
     shown = check.shown_text(raw, ())
-    limit = MAX_LEAD_IN_CHARS if lead_in else MAX_REPLY_CHARS
+    free = free and not lead_in
+    limit = MAX_LEAD_IN_CHARS if lead_in else MAX_FREE_REPLY_CHARS if free else MAX_REPLY_CHARS
     if not shown or len(shown) > limit:
         return None
-    if (not _latin_letters_only(shown) or holds_a_number(shown) or names_a_person(shown)
-            or names_a_passage(shown, names) or copies_a_passage(shown, runs)):
+    if not free and (not _latin_letters_only(shown) or holds_a_number(shown) or names_a_person(shown)
+                     or names_a_passage(shown, names) or copies_a_passage(shown, runs)):
         return None
     if lead_in:
         return Said(text=shown, kind="")
@@ -181,7 +194,9 @@ def holds_a_number(text: str) -> bool:
         return True
     # The number check reads a capital letter standing alone as a number ("Kategorie C", "Teil I"): "E-Mail" and the
     # English "I" before a contraction or a verb (the demo tenant, 2026-11-22: "I'm the Knovas Assistent") are words.
-    plain = _ENGLISH_I.sub("me", _E_MAIL.sub("Email", text))
+    # So are "I answer", "Should I" and the pronoun in "Which one" or "create one for you" (2026-12-02: a reply lost).
+    plain = _ENGLISH_I_AFTER.sub(r"\1 me", _ENGLISH_I.sub("me", _E_MAIL.sub("Email", text)))
+    plain = _ENGLISH_ONE.sub("it", plain)
     if check.claimed_numbers(plain) or check.claimed_numbers(_INNER_HYPHEN.sub("", plain)):
         return True
     if _LOWER_ROMAN.search(text):
@@ -205,7 +220,16 @@ def _is_span(folded: str) -> bool:
 _E_MAIL = re.compile("(?<![^\\W_])[Ee]-[Mm]ail")
 _ENGLISH_I = re.compile("(?<![^\\s\"'(\u201c\u201e\u00ab])I(?=['\u2019](?:m|ll|ve|d)\\b|\\s+(?:am|can|cannot|"
                         "could|would|will|have|had|do|did|don|found|looked|searched|see|think|help|need|was|only|just|"
-                        "also|couldn|didn|haven|wasn)\\b)")
+                        "also|couldn|didn|haven|wasn|answer|work|look|search|create|write|draft|make|show|tell|"
+                        "read|use|know|understand|get|give|suggest|recommend|want|like|should|shall|must|might|"
+                        "never|always|usually|currently|don|won|shouldn|appreciate|hope|mean|offer|check)\\b)")
+#: "Should I ...", "What can I ...", "so I ...": never after a word a numeral follows ("Teil I", "part I").
+_ENGLISH_I_AFTER = re.compile("(?<![^\\W_])((?i:should|shall|can|could|would|do|did|how|what|if|when|because|but|so))"
+                              "\\s+I(?=\\s+[a-z]{2,})")
+#: "one" as a pronoun; "one contract", "only one", "there is one" and "one month" stay numbers.
+_ENGLISH_ONE = re.compile("(?i:(?<![^\\W_])(?:which|this|that|another|create|write|draft|make|prepare)\\s+one"
+                          "(?=\\s*(?:[.,;:!?)]|$)|\\s+(?:do|does|did|is|are|would|should|can|could|you|for|to|from|"
+                          "with|yet|myself|directly|here)(?![^\\W_])))")
 _INNER_HYPHEN = re.compile("(?<=[^\\W\\d_])[-\u2010\u2011\u00ad](?=[^\\W\\d_])")
 _LOWER_ROMAN = re.compile("(?<![^\\W_])(?=[ivx]{2,}(?![^\\W_]))x{0,3}(?:ix|iv|v?i{0,3})(?![^\\W_])")
 _NUMBER_WORDS = frozenset("""
@@ -546,7 +570,8 @@ def nearest(passages: Sequence[Any]) -> List[Any]:
 
 
 __all__: Sequence[str] = (
-    "KINDS", "KIND_CHAT", "KIND_CLARIFY", "MAX_LEAD_IN_CHARS", "MAX_REPLY_CHARS", "NEAREST_PASSAGES", "Said",
+    "KINDS", "KIND_CHAT", "KIND_CLARIFY", "MAX_FREE_REPLY_CHARS", "MAX_LEAD_IN_CHARS", "MAX_REPLY_CHARS",
+    "NOT_LOOKED_UP_TEXT", "NEAREST_PASSAGES", "Said",
     "check_replies", "check_reply", "clean_title", "fold", "holds_a_number", "is_common", "names_a_passage",
     "nearest", "passage_names", "strip_uuid",
 )

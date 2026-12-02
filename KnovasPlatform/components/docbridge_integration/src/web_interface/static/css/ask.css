@@ -438,6 +438,8 @@
     color: var(--k-color-text);
     resize: vertical;
 }
+/* ask.js fits the height to the text; without it the person drags the box. */
+.ask-again-input.is-growing { resize: none; max-height: calc(var(--k-space-5xl) * 2); }
 .ask-again-input:focus { outline: none; }
 
 /* --- the waiting line under a box (PMVP-24) ---------------------------------- */

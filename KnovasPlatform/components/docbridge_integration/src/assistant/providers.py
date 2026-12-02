@@ -96,6 +96,9 @@ SETTING_BRAIN_MCP_KEY = "assistant.brain_mcp_key"
 #: <<Ohne Beleg>> (the founder, 2026-11-28): whether the statements the check removed are stored and shown apart
 #: (``an``; the environment also takes ``true`` and the other values of ``ON_VALUES``) or only counted (``aus``).
 SETTING_SHOW_UNCHECKED = "assistant.show_unchecked"
+#: Free replies (the founder, 2026-12-02): whether a reply of an answer that called no tool is shown as the model
+#: wrote it (``assistant.conversation``). Off by default; the modes brain_mcp and brain_graph only.
+SETTING_FREE_REPLIES = "assistant.free_replies"
 #: Node hits as passages (SS-963 NS-4). Off until someone turns it on. ``an`` uses the same values as the switch.
 SETTING_NODE_PASSAGES = "assistant.node_passages"
 

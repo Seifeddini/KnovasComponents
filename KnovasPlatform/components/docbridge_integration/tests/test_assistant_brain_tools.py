@@ -388,7 +388,6 @@ def test_what_claude_writes_before_a_tool_call_is_not_the_answer():
 
 
 @pytest.mark.parametrize("turn", [
-    message(text(lines(S_FRIST))),                                                        # no tool called
     message(use("u1", "search", {"query": "q"}), result("u1", "nicht lesbar", as_string=True), text(lines(S_FRIST))),
     message(use("u1", "search", {"query": "q"}), result("u1", search_json(hit(PTR_LEASE, [SNIP_1])), error=True),
             text(lines(S_FRIST))),
@@ -398,6 +397,13 @@ def test_no_tool_result_means_no_answer(turn):
     reply = _service(FakeAnthropic(turn)).answer(QUESTION)
     assert reply.status == "no_answer" and reply.sentences == [] and reply.passages == []
     assert reply.message == NO_ANSWER_TEXT
+
+
+def test_no_tool_called_asks_back():
+    from assistant.conversation import NOT_LOOKED_UP_TEXT
+
+    reply = _service(FakeAnthropic(message(text(lines(S_FRIST))))).answer(QUESTION)
+    assert reply.status == "no_answer" and reply.sentences == [] and reply.message == NOT_LOOKED_UP_TEXT
 
 
 def test_a_gateway_that_was_only_busy_is_busy():

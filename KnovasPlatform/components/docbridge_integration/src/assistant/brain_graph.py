@@ -59,6 +59,7 @@ from assistant import graph_reads as gr
 from assistant.brain_tools import cited, closest
 from assistant.conversation import check_replies
 from assistant.errors import CoreBusy, CoreError
+from assistant.service import FREE_REPLY_RULES, finished_without_lookup
 from assistant.service import (BUSY_TEXT, CORE_MAX_MESSAGES, DEFAULT_PROMPT_BUDGET_BYTES, FAILED_TEXT,
                                MAX_QUESTION_BYTES, MAX_QUOTE_WORDS, MAX_STATEMENTS, NO_ANSWER_TEXT,
                                QUESTION_TOO_LONG_TEXT, SELF_DESCRIPTION, Reply, _fit_history, _usable_turns,
@@ -168,6 +169,13 @@ TOOLS: List[Dict[str, Any]] = [
          "limit": _LIMIT}, "required": ["type"]}},
 ]
 
+#: What a reply may hold (``assistant.conversation`` checks it).
+_REPLY_RULES = (
+    "A reply is one or two short sentences. It holds no digit and no number, never answers a yes/no question about "
+    "the company's things, never states anything about them and names no thing, person, company, place or matter of "
+    "the tool results; otherwise it is discarded. "
+)
+
 #: The rules and the form of the answer with the graph's tools: the form of ``brain_tools.BRAIN_SYSTEM_INSTRUCTION``
 #: with a passage's number as ``source``. Generic: no type, relation or fact name of any tenant.
 GRAPH_SYSTEM_INSTRUCTION = (
@@ -228,9 +236,7 @@ GRAPH_SYSTEM_INSTRUCTION = (
     "\n"
     "Or a reply, your own words to the person, shown without a source:\n"
     '{"reply": "...", "kind": "chat"}\n'
-    "A reply is one or two short sentences. It holds no digit and no number, never answers a yes/no question about "
-    "the company's things, never states anything about them and names no thing, person, company, place or matter of "
-    "the tool results; otherwise it is discarded. "
+    + _REPLY_RULES +
     '"kind" is "chat" for a greeting, thanks or what you can do, and "clarify" when you ask the person to be more '
     "specific or say that nothing fits. When the tool results do not answer the question, write no statement but one "
     "reply, kind clarify, that says what you looked for and asks one helpful follow-up question.\n"
@@ -272,6 +278,9 @@ GRAPH_SYSTEM_INSTRUCTION = (
     '{"no_answer": true}'
 )
 
+#: The same with the free replies' rules (``assistant.free_replies``, the founder, 2026-12-02).
+FREE_GRAPH_SYSTEM_INSTRUCTION = GRAPH_SYSTEM_INSTRUCTION.replace(_REPLY_RULES, FREE_REPLY_RULES)
+
 _QUESTION_LABEL = "Question: "
 _FORM_REMINDER = "Use the tools, then answer only with the JSON lines your instructions describe."
 _SAFE_ID = re.compile("[A-Za-z0-9_-]{1,80}")
@@ -307,6 +316,7 @@ class BrainGraphService:
                  clock: Callable[[], float] = time.monotonic, deadline_seconds: float = ANSWER_DEADLINE_SECONDS,
                  min_seconds: float = MIN_GENERATE_SECONDS, max_tokens: int = DEFAULT_MAX_TOKENS,
                  deadline: Any = None, max_rounds: int = MAX_ROUNDS, word_for_word: bool = True,
+                 free_replies: bool = False,
                  topology_key: Any = None) -> None:
         if not callable(turn):
             raise TypeError("turn must be a callable")
@@ -315,6 +325,8 @@ class BrainGraphService:
         self._topology_key = topology_key
         # The strict check unless the Platform asks otherwise (core.make_service, the founder, 2026-11-30).
         self.word_for_word = bool(word_for_word)
+        #: ``assistant.free_replies``: a reply of an answer without a tool call is shown as written.
+        self.free_replies = bool(free_replies)
         self._turn = turn
         self._client = client
         self._search = search
@@ -360,7 +372,7 @@ class BrainGraphService:
         if stats.question_bytes > MAX_QUESTION_BYTES:
             return GraphReply(status="failed", message=QUESTION_TOO_LONG_TEXT)
 
-        system_instruction, messages = compose(question, history)
+        system_instruction, messages = compose(question, history, free_replies=self.free_replies)
         stats.history_sent = len(messages) - 1
         left = self._deadline.left() if self._deadline is not None else self.deadline_seconds
         deadline_at = self._clock() + left
@@ -409,12 +421,15 @@ class BrainGraphService:
         if not book.passages:
             if run.busy and not text.strip():
                 return _busy()
-            said, dropped = check_replies(text, book.seen, statements_shown=0)
+            said, dropped = check_replies(text, book.seen, statements_shown=0,
+                                          free=self.free_replies and run.calls == 0)
             removed_by = dict.fromkeys(check.REASONS, 0)
             removed_by[check.REPLY_DROPPED] = dropped
             stats.reply = said.kind if said is not None else "-"
             if said is None and run.busy:
                 return _busy()
+            if all(tool == TOOL_DESCRIBE for tool in stats.calls):  # the vocabulary alone is no look-up
+                return finished_without_lookup(removed_by, said, make=GraphReply)
             return finished([], removed_by, said, answered_passages=(), nearest_passages=(), make=GraphReply)
         statements, removed_by = check.check_answer(text, book.numbered(), word_for_word=self.word_for_word)
         sentences, passages = cited(statements, book.passages)
@@ -550,15 +565,17 @@ class _Run:
 # ---------------------------------------------------------------------------
 
 
-def compose(question: str, history: Sequence[Any] = ()) -> Tuple[str, List[Dict[str, Any]]]:
+def compose(question: str, history: Sequence[Any] = (), *,
+            free_replies: bool = False) -> Tuple[str, List[Dict[str, Any]]]:
     """``(system_instruction, messages)``: the chat so far as the passages mode sends it (whole pairs within the
     prompt budget, the oldest dropped first) and the question as the last user message."""
+    instruction = FREE_GRAPH_SYSTEM_INSTRUCTION if free_replies else GRAPH_SYSTEM_INSTRUCTION
     final = _QUESTION_LABEL + question + "\n\n" + _FORM_REMINDER
-    budget = max(0, DEFAULT_PROMPT_BUDGET_BYTES - _size(GRAPH_SYSTEM_INSTRUCTION) - _size(final))
+    budget = max(0, DEFAULT_PROMPT_BUDGET_BYTES - _size(instruction) - _size(final))
     kept = _fit_history(_usable_turns(history), budget, CORE_MAX_MESSAGES - 1)
     messages: List[Dict[str, Any]] = [{"role": role, "content": text} for role, text in kept]
     messages.append({"role": "user", "content": final})
-    return GRAPH_SYSTEM_INSTRUCTION, messages
+    return instruction, messages
 
 
 def _kind(block: Any) -> Any:

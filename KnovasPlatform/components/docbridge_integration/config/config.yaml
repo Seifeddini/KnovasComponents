@@ -424,6 +424,9 @@ assistant:
   # «Ohne Beleg» (the founder, 2026-11-28): aus (the default) only counts the statements the check removed; an
   # stores them with the answer and shows them apart, marked «nicht belegt».
   show_unchecked: "${ASSISTANT_SHOW_UNCHECKED:-aus}"
+  # Free replies (the founder, 2026-12-02): an shows a reply of an answer that looked nothing up as the model wrote
+  # it, labelled as without a source and unchecked; aus (the default) keeps every rule. brain_mcp, brain_graph only.
+  free_replies: "${ASSISTANT_FREE_REPLIES:-aus}"
   # Node hits beside document hits (SS-963 NS-4), passages mode only: aus (the default) or an.
   node_passages: "${ASSISTANT_NODE_PASSAGES:-aus}"
 

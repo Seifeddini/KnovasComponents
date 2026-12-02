@@ -22,6 +22,7 @@ from assistant.check import REASONS, REPLY_DROPPED
 from assistant.conversation import (KIND_CHAT, KIND_CLARIFY, MAX_LEAD_IN_CHARS, MAX_REPLY_CHARS, NEAREST_PASSAGES,
                                     check_reply, clean_title, holds_a_number, is_common, names_a_passage,
                                     passage_names)
+from assistant.conversation import NOT_LOOKED_UP_TEXT
 from assistant.service import NO_ANSWER_TEXT, SYSTEM_INSTRUCTION, AssistantService, Passage, Turn
 
 UUID_1 = "0ef33273-3627-56a4-8353-e31584baf6a7"
@@ -493,7 +494,8 @@ def test_brain_tools_a_greeting_needs_no_tool():
 @pytest.mark.parametrize("text", ["Ich sehe 3 Dokumente.", "\u041f\u0440\u0438\u0432\u0435\u0442!", "x" * 401])
 def test_brain_tools_a_reply_breaking_a_rule_without_tools_is_dropped(text):
     reply = _brain([_text(lines({"reply": text}))])
-    assert reply.reply_text == "" and reply.message == NO_ANSWER_TEXT and reply.removed_by[REPLY_DROPPED] == 1
+    assert reply.reply_text == reply.message == NOT_LOOKED_UP_TEXT and reply.removed == 0   # nothing was looked up
+    assert reply.removed_by[REPLY_DROPPED] == 1
 
 
 def test_brain_tools_a_reply_naming_a_tool_result_is_dropped():
