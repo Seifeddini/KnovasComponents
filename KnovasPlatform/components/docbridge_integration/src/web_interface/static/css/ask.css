@@ -521,12 +521,9 @@
 }
 .ask-main.is-chat .ask-source-box { position: relative; cursor: pointer; }
 .ask-preview {
-    position: absolute;
+    position: relative;
     z-index: 4;
-    left: 0;
-    right: 0;
-    top: 100%;
-    margin-top: var(--k-space-2xs);
+    margin-top: var(--k-space-xs);
     padding: var(--k-space-sm) var(--k-space-md);
     border: 1px solid var(--k-gray-300);
     border-radius: var(--k-radius-md);
