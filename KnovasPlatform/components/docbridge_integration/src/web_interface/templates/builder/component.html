@@ -89,8 +89,8 @@
             <dl class="b-dl" data-declaration-hashes>
                 <dt>Art</dt><dd><span class="b-mono" data-declaration-kind>{{ declaration.source_kind }}</span></dd>
                 <dt>Ströme</dt><dd class="b-mono">{{ declaration.streams | join(', ') or '–' }}</dd>
-                <dt>Paket</dt><dd class="b-mono">{{ declaration.package_sha256 or '–' }}</dd>
-                <dt>Bericht</dt><dd class="b-mono">{{ declaration.report_sha256 or '–' }}</dd>
+                <dt>Paket</dt><dd class="b-mono" title="{{ declaration.package_sha256 or '' }}">{{ (declaration.package_sha256 or '–')[:12] }}{% if declaration.package_sha256 %}…{% endif %}</dd>
+                <dt>Bericht</dt><dd class="b-mono" title="{{ declaration.report_sha256 or '' }}">{{ (declaration.report_sha256 or '–')[:12] }}{% if declaration.report_sha256 %}…{% endif %}</dd>
                 {% if declaration.suite %}<dt>Suite</dt><dd class="b-mono">{{ declaration.suite }}</dd>{% endif %}
             </dl>
             <h3 class="b-h3">Prüfungen</h3>
