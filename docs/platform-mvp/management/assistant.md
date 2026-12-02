@@ -198,6 +198,7 @@ default.
 | 22 Nov | coordinator | After the demo tenant's question 4 lost every statement: the model is told to take numbers, dates and file numbers only from a passage's text, never from its title or file name; «ein/eine/einen…» counts as the number 1 only before a unit or quantity word (Tag, Monat, Jahr, Franken, Prozent, Hälfte, Seite, …), otherwise it is the article and not checked; an em dash before a number is no minus sign |
 | 22 Nov | founder | «Brain-Werkzeuge»: the LLM with access to the Brain's MCP tools, as an answer mode now; only without «Ein» |
 | 2 Dec | founder | A person chooses the model and the effort in the chat; the settings hold the defaults |
+| 2 Dec | founder | The assistant writes ordinary Markdown documents in the chat («Wissensgraph», agent documents on): a preview, the person saves it into «Dokumente», the normal sync brings it into the search. Built on `cl/practical-dirac-4uo5u8` (`assistant/drafting.py`); its tests were written, not run |
 
 ## Known limits and open points
 

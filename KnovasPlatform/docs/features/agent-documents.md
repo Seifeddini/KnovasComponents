@@ -37,6 +37,13 @@ holds each version's checksum.
 - **Fassungen**: every version with its author and date; open one, or **Wiederherstellen** it (that saves its text as
   a new version).
 - **Dokument löschen**: removes the document, its versions and its files.
+- **Ask the Knovas Assistent to write one** (answer mode «Wissensgraph»): "write a one-page summary of …". It looks up
+  what it needs, writes ordinary Markdown and shows a preview in the chat with **Speichern** and **Verwerfen**. Only
+  «Speichern» puts it into `allgemein`, from where the Brain ingests it like every document here. "Make it shorter" gives
+  a new draft; saving that adds a version, or a document of its own when someone changed the saved one meanwhile. Facts
+  from the company's data carry a source number and the document ends with its sources; the preview names numbers that
+  stand in none of them and counts paragraphs without a source. That is a help, not a check: read it before saving.
+  A source in an answer that is such a document is marked «vom Assistenten erstellt».
 - **Als Dokument speichern** on a chat of the Knovas Assistent: the assistant writes the chat (questions, statements
   with their reference numbers, quotes, the list of sources) as a document in `allgemein`, for the person signed in.
   The sources are recorded with the version.

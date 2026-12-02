@@ -991,6 +991,8 @@ def create_app(config_path: Optional[str] = None):
         'agent_documents.restore',
         'agent_documents.delete',
         'agent_documents.from_chat',
+        'agent_documents.save_draft',
+        'agent_documents.discard_draft',
     })
 
     @app.before_request
@@ -1637,7 +1639,14 @@ def create_app(config_path: Optional[str] = None):
                 gate=identity_gate, root=agent_documents_settings.path, csrf_valid=_csrf_token_is_valid,
                 page_context=lambda: {**_sidebar_context(), 'app_title': web_app_title, 'brand': web_brand,
                                       'csrf_token': _ensure_csrf_token(), 'asset_version': _static_asset_version()}))
-            app.extensions['agent_documents'] = {'settings': agent_documents_settings, 'brain': None}
+            from agent_documents.store import DocumentStore as AgentDocumentStore
+
+            app.extensions['agent_documents'] = {
+                'settings': agent_documents_settings, 'brain': None,
+                # Whether an agent wrote the document first (a source's label in the Knovas Assistent).
+                'by_agent': lambda document_id: bool(AgentDocumentStore(
+                    identity_gate.connection(), agent_documents_settings.path).get(document_id).created_by_agent),
+            }
             if not app.testing:
                 app.extensions['agent_documents']['brain'] = BrainSyncJob(
                     connect=identity_gate.open_connection, client=api_client, root=agent_documents_settings.path,

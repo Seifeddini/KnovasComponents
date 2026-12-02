@@ -46,7 +46,8 @@ logger = logging.getLogger(__name__)
 ASSISTANT_AGENT = "knovas-assistent"
 #: The form posts that check their own hidden csrf_token (app.py exempts them from the header gate).
 FORM_ENDPOINTS = ("agent_documents.create", "agent_documents.save", "agent_documents.restore",
-                  "agent_documents.delete", "agent_documents.from_chat")
+                  "agent_documents.delete", "agent_documents.from_chat", "agent_documents.save_draft",
+                  "agent_documents.discard_draft")
 
 BAD_FORM = "Das Formular ist abgelaufen. Bitte die Seite neu laden."
 PAGE_HEADERS = {
@@ -84,6 +85,8 @@ def chat_markdown(chat: Any, *, stored_reply: Callable[[Any], Any]) -> tuple:
         said = (getattr(reply, "reply_text", "") or "").strip()
         if said:
             lines += ["", said]
+        if getattr(reply, "draft", None):
+            lines += ["", f"### Entwurf: {reply.draft['title']}", "", reply.draft["text"]]
         local: Dict[int, int] = {}
         for passage in reply.passages:
             pointer = passage.pointer
@@ -313,6 +316,60 @@ def create_agent_documents_blueprint(*, gate: Any, root: Path, csrf_valid: Calla
             abort(Response(str(exc), status=400))
         _audit(granted, doc.id, version=1, sources=len(sources))
         return redirect(url_for("agent_documents.show", document_id=doc.id), code=303)
+
+    def _chat_drafts(chat_id: str):
+        """The signed-in person's own chat and its drafts by turn, or 404."""
+        from identity.chats import ChatNotFound, ChatStore
+        from web_interface.assistant_routes import drafts_of
+
+        try:
+            chat = ChatStore(gate.connection()).get_chat(chat_id, owner=gate.current_user().id)
+        except ChatNotFound:
+            abort(404)
+        return chat, drafts_of(chat)
+
+    def _back(chat: Any, turn: int):
+        return redirect(url_for("assistant.chat", chat_id=str(chat.id), _anchor=f"runde-{turn}"), code=303)
+
+    @bp.post("/aus-entwurf/<chat_id>/<int:turn>/speichern")
+    def save_draft(chat_id: str, turn: int):
+        """The person saves a draft the Knovas Assistent wrote in their chat (AD-4): once, whatever is pressed."""
+        _form_ok()
+        granted = _pass("create", DEFAULT_FOLDER, agent=ASSISTANT_AGENT)
+        from agent_documents import drafts
+        from assistant.drafting import document_text
+
+        chat, found = _chat_drafts(chat_id)
+        if turn not in found:
+            abort(404)
+        before = drafts.revised_document(turn, found, drafts.states(gate.connection(), chat.id))
+        if before is not None:
+            granted = _pass("edit", str(before.document_id), agent=ASSISTANT_AGENT)
+        pointers = list(dict.fromkeys(source["pointer"] for source in found[turn]["sources"]))
+        try:
+            doc, written = drafts.save(gate.connection(), store(), chat_id=chat.id, turn=turn, drafts=found,
+                                       text=document_text(found[turn]), sources=pointers,
+                                       user_id=gate.current_user().id, agent=ASSISTANT_AGENT)
+        except LimitReached as exc:
+            abort(Response(str(exc), status=429))
+        except ValueError as exc:
+            abort(Response(str(exc), status=400))
+        if written:
+            _audit(granted, doc.id, version=doc.current_version, sources=len(pointers), draft=True)
+        return _back(chat, turn)
+
+    @bp.post("/aus-entwurf/<chat_id>/<int:turn>/verwerfen")
+    def discard_draft(chat_id: str, turn: int):
+        _form_ok()
+        granted = _pass("create", DEFAULT_FOLDER, agent=ASSISTANT_AGENT)
+        from agent_documents import drafts
+
+        chat, found = _chat_drafts(chat_id)
+        if turn not in found:
+            abort(404)
+        drafts.discard(gate.connection(), chat.id, turn)
+        _audit(granted, DEFAULT_FOLDER, step="draft_discarded")
+        return _back(chat, turn)
 
     return bp
 

@@ -53,13 +53,13 @@ import time
 from dataclasses import dataclass, field, replace
 from typing import Any, Callable, ClassVar, Dict, List, Optional, Sequence, Tuple
 
-from assistant import answer_graph, check
+from assistant import answer_graph, check, drafting
 from assistant import core as _core
 from assistant import graph_reads as gr
 from assistant.brain_tools import cited, closest
-from assistant.conversation import check_replies
+from assistant.conversation import KIND_CHAT, check_replies
 from assistant.errors import CoreBusy, CoreError
-from assistant.service import FREE_REPLY_RULES, finished_without_lookup
+from assistant.service import CANNOT_WRITE_RULE, FREE_REPLY_RULES, TALK_BUDGET_BYTES, finished_without_lookup
 from assistant.service import (BUSY_TEXT, CORE_MAX_MESSAGES, DEFAULT_PROMPT_BUDGET_BYTES, FAILED_TEXT,
                                MAX_QUESTION_BYTES, MAX_QUOTE_WORDS, MAX_STATEMENTS, NO_ANSWER_TEXT,
                                QUESTION_TOO_LONG_TEXT, SELF_DESCRIPTION, Reply, _fit_history, _usable_turns,
@@ -316,7 +316,8 @@ class BrainGraphService:
                  clock: Callable[[], float] = time.monotonic, deadline_seconds: float = ANSWER_DEADLINE_SECONDS,
                  min_seconds: float = MIN_GENERATE_SECONDS, max_tokens: int = DEFAULT_MAX_TOKENS,
                  deadline: Any = None, max_rounds: int = MAX_ROUNDS, word_for_word: bool = True,
-                 free_replies: bool = False,
+                 free_replies: bool = False, documents: bool = False,
+                 current_draft: Optional[Dict[str, Any]] = None,
                  topology_key: Any = None) -> None:
         if not callable(turn):
             raise TypeError("turn must be a callable")
@@ -327,6 +328,9 @@ class BrainGraphService:
         self.word_for_word = bool(word_for_word)
         #: ``assistant.free_replies``: a reply of an answer without a tool call is shown as written.
         self.free_replies = bool(free_replies)
+        #: Agent documents on: Claude may write one (``assistant.drafting``); ``current_draft`` is the chat's last.
+        self.documents = bool(documents)
+        self.current_draft = current_draft if self.documents else None
         self._turn = turn
         self._client = client
         self._search = search
@@ -335,7 +339,7 @@ class BrainGraphService:
         self._deadline = deadline
         self.deadline_seconds = float(deadline_seconds)
         self.min_seconds = float(min_seconds)
-        self.max_tokens = int(max_tokens)
+        self.max_tokens = max(int(max_tokens), drafting.MAX_TOKENS) if self.documents else int(max_tokens)
         self.max_rounds = int(max_rounds)
 
     def answer(self, question: str, history: Sequence[Any] = (), *, search_text: Optional[str] = None) -> Reply:
@@ -372,7 +376,8 @@ class BrainGraphService:
         if stats.question_bytes > MAX_QUESTION_BYTES:
             return GraphReply(status="failed", message=QUESTION_TOO_LONG_TEXT)
 
-        system_instruction, messages = compose(question, history, free_replies=self.free_replies)
+        system_instruction, messages = compose(question, history, free_replies=self.free_replies,
+                                               documents=self.documents, current_draft=self.current_draft)
         stats.history_sent = len(messages) - 1
         left = self._deadline.left() if self._deadline is not None else self.deadline_seconds
         deadline_at = self._clock() + left
@@ -381,11 +386,14 @@ class BrainGraphService:
             return deadline_at - self._clock()
 
         run = _Run(session=self._session(time_left), search=self._search, stats=stats)
+        said = "\n".join([question] + [str(getattr(t, "text", "")) for t in history or ()
+                                     if getattr(t, "role", "") == "user"])
         responses: List[Any] = []
         for round_number in range(self.max_rounds + 1):
             last = round_number == self.max_rounds or run.out_of_time
             try:
-                response = self._turn(system_instruction=system_instruction, messages=messages, tools=TOOLS,
+                response = self._turn(system_instruction=system_instruction, messages=messages,
+                                      tools=TOOLS + [drafting.DRAFT_TOOL] if self.documents else TOOLS,
                                       tool_choice={"type": "none"} if last else {"type": "auto"},
                                       max_tokens=self.max_tokens, deadline_at=deadline_at,
                                       min_seconds=self.min_seconds)
@@ -400,13 +408,29 @@ class BrainGraphService:
             stop = getattr(response, "stop_reason", None)
             content = list(getattr(response, "content", None) or ())
             uses = [b for b in content if _kind(b) == "tool_use"]
+            written = next((b for b in uses if _get(b, "name") == drafting.TOOL_DRAFT), None) if self.documents else None
+            problem = ""
+            if written is not None:
+                book = run.session.book
+                draft, problem = (None, "") if stop == "max_tokens" else drafting.read_draft(
+                    _get(written, "input"), book.passages, self.current_draft, said)
+                if draft is not None or stop == "max_tokens" or last:
+                    stats.message_ids = [_safe_id(getattr(r, "id", None)) for r in responses]
+                    stats.stop, stats.book, stats.port = _safe_id(stop), book, run.session.port
+                    stats.calls[drafting.TOOL_DRAFT] = 1
+                    stats.reply = "draft" if draft is not None else "draft_too_long"
+                    words = draft["message"] if draft is not None else drafting.TOO_LONG_TEXT
+                    return GraphReply(status="no_answer", message=words, reply_text=words, reply_kind=KIND_CHAT,
+                                      draft=draft)
             if stop == "pause_turn" and not last:
                 messages.append({"role": "assistant", "content": content})
                 continue
             if stop != "tool_use" or not uses or last:
                 break
             messages.append({"role": "assistant", "content": content})
-            results = [run.result_block(block) for block in uses]
+            results = [run.result_block(block) if block is not written else
+                       {"type": "tool_result", "tool_use_id": _get(block, "id"), "content": problem, "is_error": True}
+                       for block in uses]
             if round_number < CACHED_ROUNDS and results:
                 results[-1]["cache_control"] = {"type": "ephemeral"}
             messages.append({"role": "user", "content": results})
@@ -566,12 +590,21 @@ class _Run:
 
 
 def compose(question: str, history: Sequence[Any] = (), *,
-            free_replies: bool = False) -> Tuple[str, List[Dict[str, Any]]]:
+            free_replies: bool = False, documents: bool = False,
+            current_draft: Optional[Dict[str, Any]] = None) -> Tuple[str, List[Dict[str, Any]]]:
     """``(system_instruction, messages)``: the chat so far as the passages mode sends it (whole pairs within the
     prompt budget, the oldest dropped first) and the question as the last user message."""
     instruction = FREE_GRAPH_SYSTEM_INSTRUCTION if free_replies else GRAPH_SYSTEM_INSTRUCTION
-    final = _QUESTION_LABEL + question + "\n\n" + _FORM_REMINDER
+    reminder = _FORM_REMINDER
+    if documents:
+        instruction = instruction.replace(CANNOT_WRITE_RULE, "") + drafting.DOCUMENT_RULES
+        reminder += " Or write the document the person asks for with " + drafting.TOOL_DRAFT + "."
+    final = _QUESTION_LABEL + question + "\n\n" + reminder
     budget = max(0, DEFAULT_PROMPT_BUDGET_BYTES - _size(instruction) - _size(final))
+    if free_replies or documents:
+        budget = TALK_BUDGET_BYTES
+    if documents and current_draft:
+        final = drafting.for_the_model(current_draft) + final
     kept = _fit_history(_usable_turns(history), budget, CORE_MAX_MESSAGES - 1)
     messages: List[Dict[str, Any]] = [{"role": role, "content": text} for role, text in kept]
     messages.append({"role": "user", "content": final})

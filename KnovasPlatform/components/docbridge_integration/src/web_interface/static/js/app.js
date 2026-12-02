@@ -19,6 +19,9 @@ const LUCIDE_ICONS = {
     (fremder Host, "//", "..", ein anderer Pfad) gilt nicht als Link. */
 const EXPERIMENT_APP_URL = /^\/experiments\/[A-Z][A-Z0-9]{1,7}-[0-9]{1,9}$/;
 
+/** Ein Dokument aus «Dokumente» hat keine Datei auf der Ablage: sein Treffer oeffnet /dokumente/<id>. */
+const AGENT_DOCUMENT_POINTER = /^(?:[^\/]+\/)?agent-documents\/[a-z0-9][a-z0-9-]{0,59}\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/;
+
 /** @param {keyof LUCIDE_ICONS} name */
 function lucide(name) {
     return `<svg class="icon" viewBox="0 0 24 24" width="16" height="16" fill="none" `
@@ -1014,6 +1017,11 @@ class DocumentSearchApp {
         if (!doc) return;
         // Experimente haben keine Datei und keine Vorschau.
         if (doc.result_kind === 'experiment') return;
+        const written = AGENT_DOCUMENT_POINTER.exec(String(doc.doc_id || doc.pointer || doc.path || ''));
+        if (written) {
+            window.location.href = `/dokumente/${written[1]}`;
+            return;
+        }
 
         // Laufende Anfrage abbrechen, damit ein schneller Kartenwechsel nicht
         // die Antwort des vorherigen Dokuments einblendet.

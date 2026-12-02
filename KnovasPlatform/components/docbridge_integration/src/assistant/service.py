@@ -344,6 +344,8 @@ class Reply:
     #: The assistant's summary above the statements (the founder, 2026-11-30: text to read, not only facts):
     #: its own words, without a source of its own; the statements below carry the sources (check.summary_of).
     summary: str = ""
+    #: A document the assistant wrote (``assistant.drafting``), shown as a preview; None for every other reply.
+    draft: Optional[Dict[str, Any]] = None
 
 
 #: The most removed statements a reply keeps for <<Ohne Beleg>>, and the most characters of each.
@@ -640,6 +642,12 @@ def finished_without_lookup(removed_by: Dict[str, int], said: Optional[Said], *,
                 reply_text=NOT_LOOKED_UP_TEXT, reply_kind=KIND_CHAT)
 
 
+#: Left out of the instruction where the assistant can write a document (``assistant.drafting``).
+CANNOT_WRITE_RULE = (
+    "You cannot create, change, save or send a document or a message yourself: say so plainly and offer what you can "
+    "do instead. ")
+#: The history and the question may take this with free replies or documents (Claude's window, not the Core's model's).
+TALK_BUDGET_BYTES = 40_000
 #: The free replies' paragraph of an instruction (``assistant.free_replies``), in place of the strict one.
 FREE_REPLY_RULES = (
     "Without any tool call, write the reply as a helpful colleague would say it: natural, as long as it needs to be "
@@ -647,8 +655,7 @@ FREE_REPLY_RULES = (
     "It never states a fact about the company, its clients, people, documents or matters, also not from the earlier "
     "conversation: for that, use the tools and write statements. If the person asks for help, give it in words: "
     "explain, suggest, outline, or ask for what you need to know; the rule against outside knowledge is about "
-    "statements. You cannot create, change, save or send a document or a message yourself: say so plainly and offer "
-    "what you can do instead. "
+    "statements. " + CANNOT_WRITE_RULE +
     "After a tool call, a reply is one or two short sentences. It holds no digit and no number, never answers a "
     "yes/no question about the company's things, never states anything about them and names no thing, document, "
     "person, company, place or matter of the tool results; otherwise it is discarded. ")

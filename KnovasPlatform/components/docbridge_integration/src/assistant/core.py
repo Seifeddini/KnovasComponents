@@ -423,7 +423,7 @@ def make_service(settings: Any, client: Any, *, split: SplitFn, user_key: UserKe
                  anthropic_client: Optional[Callable[..., Any]] = None,
                  deadline: Optional[Deadline] = None,
                  openai_transport: Optional[Callable[..., Any]] = None,
-                 choice: Any = None) -> Any:
+                 choice: Any = None, documents: bool = False, current_draft: Any = None) -> Any:
     """The assistant as the settings say now (PMVP-25): ``OFF``, or an ``AssistantService``.
 
     ``settings`` is the installation's ``platform_settings.Resolver`` (``app.extensions["platform_settings"]``);
@@ -440,7 +440,8 @@ def make_service(settings: Any, client: Any, *, split: SplitFn, user_key: UserKe
     same. ``choice`` (``assistant.choice.Choice``, PMVP-25 follow-up): the model and the effort the chat chose, for
     this service only; empty fields are the settings' (``assistant.model`` or the catalog's, ``assistant.effort``).
     The route checked them against what is offered (``assistant.choice.resolve``); the generate checks the model
-    against its connection's list again.
+    against its connection's list again. ``documents``: agent documents are on, so <<Wissensgraph>> may write one
+    (``assistant.drafting``); ``current_draft``: the chat's last draft.
     """
     from assistant import providers
     from assistant.service import AssistantService
@@ -455,7 +456,8 @@ def make_service(settings: Any, client: Any, *, split: SplitFn, user_key: UserKe
     mode = providers.chosen_mode(raw_mode) if raw_mode not in (None, "") else providers.MODE_PASSAGES
     if mode == providers.MODE_BRAIN_GRAPH:
         return _brain_graph_service(settings, client, provider, split=split, user_key=user_key,
-                                    anthropic_client=anthropic_client, deadline=deadline, choice=choice)
+                                    anthropic_client=anthropic_client, deadline=deadline, choice=choice,
+                                    documents=documents, current_draft=current_draft)
     if mode != providers.MODE_PASSAGES:
         return _brain_tools_service(settings, provider, mode, anthropic_client, deadline, choice=choice)
     if provider == providers.PROVIDER_KNOVAS:
@@ -521,7 +523,8 @@ def _brain_tools_service(settings: Any, provider: Optional[str], mode: Optional[
 
 def _brain_graph_service(settings: Any, client: Any, provider: Optional[str], *, split: SplitFn,
                          user_key: UserKey, anthropic_client: Optional[Callable[..., Any]],
-                         deadline: Optional[Deadline] = None, choice: Any = None) -> Any:
+                         deadline: Optional[Deadline] = None, choice: Any = None, documents: bool = False,
+                         current_draft: Any = None) -> Any:
     """The service of <<Wissensgraph>> (PMVP-20 brain-graph): Claude with client tools the Platform runs, on the
     settings' key and model, read on every call. The graph is read through ``client`` (``assistant.graph_reads``),
     the documents through ``make_search`` (the person's own search, as the passages mode searches). Only with
@@ -544,6 +547,7 @@ def _brain_graph_service(settings: Any, client: Any, provider: Optional[str], *,
     return BrainGraphService(turn=turn, client=client,
                              search=make_search(client, split=split, user_key=user_key, deadline=deadline),
                              deadline=deadline, word_for_word=LIVE_WORD_FOR_WORD, topology_key=user_key,
+                             documents=documents, current_draft=current_draft,
                              free_replies=providers.is_enabled(settings.value(providers.SETTING_FREE_REPLIES)))
 
 

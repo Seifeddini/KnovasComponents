@@ -133,6 +133,9 @@ Built on branch `cl/practical-dirac-4uo5u8`, not yet verified by a fresh session
 - Code: `KnovasPlatform/components/docbridge_integration/src/agent_documents/`, the routes
   `web_interface/agent_documents_routes.py`, migration `0029_agent_documents.sql`; tests
   `tests/test_agent_documents.py`; guide `KnovasPlatform/docs/features/agent-documents.md`.
+- AD-4 also (the founder, 2026-12-02): the assistant writes documents itself (`assistant/drafting.py`, tool
+  `write_document`, mode «Wissensgraph»), previewed in the chat and saved by the person (`agent_documents/drafts.py`,
+  migration `0031_agent_document_drafts.sql`). Its tests (`tests/test_agent_document_drafts.py`) were not run.
 - Off unless `AGENT_DOCUMENTS_ENABLED=true`.
 
 Not built: AD-0 (contract, card, `DEC-…`), AD-1 and AD-6 (SS-1224). With the check off (D11), I-2, I-3 and I-5 do not

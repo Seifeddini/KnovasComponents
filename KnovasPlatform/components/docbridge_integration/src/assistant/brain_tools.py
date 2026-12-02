@@ -57,7 +57,7 @@ from assistant import check
 from assistant import core as _core
 from assistant.errors import CoreBusy
 from assistant.conversation import NEAREST_PASSAGES, Seen, check_replies
-from assistant.service import FREE_REPLY_RULES, finished_without_lookup
+from assistant.service import FREE_REPLY_RULES, TALK_BUDGET_BYTES, finished_without_lookup
 from assistant.service import (BUSY_TEXT, CORE_MAX_MESSAGES, DEFAULT_PROMPT_BUDGET_BYTES, FAILED_TEXT,
                                MAX_QUESTION_BYTES, MAX_QUOTE_WORDS, MAX_STATEMENTS, NO_ANSWER_TEXT,
                                QUESTION_TOO_LONG_TEXT, SELF_DESCRIPTION, Passage, Reply, Sentence, _fit_history,
@@ -326,7 +326,8 @@ def compose(question: str, history: Sequence[Any] = (), *,
     prompt budget, the oldest dropped first, the newest always) and the question as the last user message."""
     instruction = FREE_BRAIN_SYSTEM_INSTRUCTION if free_replies else BRAIN_SYSTEM_INSTRUCTION
     final = _QUESTION_LABEL + question + "\n\n" + _FORM_REMINDER
-    budget = max(0, DEFAULT_PROMPT_BUDGET_BYTES - _size(instruction) - _size(final))
+    budget = TALK_BUDGET_BYTES if free_replies else max(
+        0, DEFAULT_PROMPT_BUDGET_BYTES - _size(instruction) - _size(final))
     kept = _fit_history(_usable_turns(history), budget, CORE_MAX_MESSAGES - 1)
     messages = [{"role": role, "content": text} for role, text in kept]
     messages.append({"role": "user", "content": final})

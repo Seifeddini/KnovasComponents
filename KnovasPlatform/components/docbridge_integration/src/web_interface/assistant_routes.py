@@ -177,6 +177,11 @@ UNCHECKED_REASON_TEXT = {
 UNCHECKED_OTHER = "nicht pr\u00fcfbar"
 
 
+#: An agent document's pointer in the Brain (``agent_documents.store.pointer_of``), with or without a prefix before.
+_DOCUMENT_POINTER = re.compile(r"(?:[^/]+/)?agent-documents/[a-z0-9][a-z0-9-]{0,59}/"
+                               r"([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})")
+
+
 def removed_line(count: int) -> str:
     """The small line under an answer: how many statements the check left out (counts only, never their text)."""
     if count <= 0:
@@ -287,6 +292,56 @@ class ShownTurn:
     inline: List[List[ShownUnchecked]] = field(default_factory=list)
     #: The assistant's summary above the findings (the founder, 2026-11-30), plain text.
     summary: str = ""
+    #: A document the assistant wrote (``shown_draft``), or None.
+    draft: Optional[Dict[str, Any]] = None
+
+
+def shown_draft(draft: Any, *, turn: int = 0, state: Any = None) -> Optional[Dict[str, Any]]:
+    """A draft as ``ask.html`` draws it: its HTML by ``agent_documents.render`` (escaped, then formatted), what to
+    check, and what became of it (``state``: ``agent_documents.drafts.DraftState`` or None)."""
+    if not draft:
+        return None
+    from agent_documents.render import render as markdown_html
+    from assistant.drafting import document_text
+
+    return {"title": draft["title"], "html": markdown_html(document_text(draft)), "turn": turn,
+            "sources": len(draft["sources"]), "numbers": draft["flags"]["numbers"],
+            "unsourced": draft["flags"]["unsourced"], "state": getattr(state, "state", ""),
+            "document_id": getattr(state, "document_id", None)}
+
+
+def documents_on() -> bool:
+    """Whether agent documents are on in this installation (app.py registers the extension only then)."""
+    return bool(current_app.extensions.get("agent_documents"))
+
+
+def drafts_of(chat: Any) -> Dict[int, Dict[str, Any]]:
+    """The drafts a chat holds, by the turn of their answer (1 is the first answer)."""
+    found: Dict[int, Dict[str, Any]] = {}
+    for turn, message in enumerate(_answers(chat), start=1):
+        reply = _read_stored(message)
+        if reply is not None and getattr(reply, "draft", None):
+            found[turn] = reply.draft
+    return found
+
+
+def _document_id(pointer: Any) -> Optional[str]:
+    """The id of an agent document's pointer (``agent-documents/<folder>/<id>``), or None."""
+    match = _DOCUMENT_POINTER.fullmatch(pointer) if isinstance(pointer, str) else None
+    return match.group(1) if match else None
+
+
+def _document_note(pointer: Any) -> str:
+    """What stands after the title of a source that is an agent document: whether the assistant wrote it."""
+    found = _document_id(pointer)
+    if found is None:
+        return ""
+    try:
+        by_agent = current_app.extensions["agent_documents"]["by_agent"](found)
+    except Exception as exc:  # noqa: BLE001 - a label never breaks an answer
+        logger.warning("Fragen: an agent document's author is not readable (%s)", type(exc).__name__)
+        by_agent = None
+    return " \u00b7 vom Assistenten erstellt" if by_agent else " \u00b7 aus \u00abDokumente\u00bb"
 
 
 def _open_href(passage: Passage, pdf_preview: bool) -> str:
@@ -298,6 +353,8 @@ def _open_href(passage: Passage, pdf_preview: bool) -> str:
     file routes' check that the path belongs to the pointer holds. No question goes into the address.
     """
     pointer = passage.pointer
+    if _document_id(pointer) and documents_on():  # no file on the share: its page, which asks for its own pass
+        return url_for("agent_documents.show", document_id=_document_id(pointer))
     if pdf_preview and pointer.lower().endswith(".pdf"):
         args: Dict[str, Any] = {"doc_id": pointer, "path": pointer}
         if passage.sentence is not None:
@@ -466,7 +523,7 @@ def shown_reply(reply: Reply, pdf_preview: bool, *, turn: Optional[int] = None,
         listed = listed[:NEAREST_PASSAGES]
     draft_sources = {sentence.refs[0] for sentence in reply.sentences
                      if getattr(sentence, "draft", False) and sentence.refs}
-    passages = [ShownPassage(number=p.number, title=clean_title(p.title), page=p.page, href=open_href(p),
+    passages = [ShownPassage(number=p.number, title=clean_title(p.title) + _document_note(p.pointer), page=p.page, href=open_href(p),
                              draft=p.number in draft_sources, node=node_id_of_pointer(p.pointer) is not None,
                              context=p.text or "")
                 for p in listed]
@@ -597,6 +654,8 @@ def stored_answer(reply: Reply, *, keep_unchecked: bool = False) -> Tuple[str, L
     summary = _clean(getattr(reply, "summary", "") or "")
     if reply.status == "answered" and summary:
         stored["summary"] = summary
+    if getattr(reply, "draft", None):
+        stored["draft"] = reply.draft
     if keep_unchecked:
         kept = clean_unchecked([_unchecked_item(u) for u in getattr(reply, "unchecked", ()) or ()])
         if kept:
@@ -655,7 +714,15 @@ def stored_reply(message: Any) -> Reply:
     return Reply(status=status, sentences=sentences if status == "answered" else [], passages=passages,
                  removed=max(0, _int_value(data.get("removed", 0))), message=message_text,
                  reply_text=said, reply_kind=kind if said and kind in KINDS else "", graph=graph,
-                 unchecked=unchecked, summary=summary)
+                 unchecked=unchecked, summary=summary, draft=_stored_draft(data.get("draft")))
+
+
+def _stored_draft(value: Any) -> Optional[Dict[str, Any]]:
+    if value is None:
+        return None
+    from assistant.drafting import clean_stored
+
+    return clean_stored(value)
 
 
 def _read_stored(message: Any) -> Optional[Reply]:
@@ -683,6 +750,8 @@ def history_of(chat: Any) -> List[Turn]:
             text = "\n".join(s.text for s in reply.sentences)
         else:
             text = reply.reply_text or NO_ANSWER_TEXT
+            if getattr(reply, "draft", None):
+                text += f" (Entwurf: {reply.draft['title']})"
         if text.strip():
             turns.append(Turn(role="assistant", text=text))
     return turns
@@ -883,20 +952,38 @@ def create_assistant_blueprint(*, csrf_valid: Callable[[str], bool], grant: Call
         ), code
 
     def shown_turn(question: str, reply: Reply, *, turn: int, href: Optional[Callable[[Passage], str]] = None,
-                   anchor: str = "", notice: str = "") -> ShownTurn:
+                   anchor: str = "", notice: str = "", draft_state: Any = None) -> ShownTurn:
         if reply.status in STORED_STATUSES:
             shown = shown_reply(reply, bool(pdf_preview()), turn=turn, href=href, unchecked=show_unchecked(),
                                 question=question)
         else:
             shown = {}
         return ShownTurn(question=question, status=reply.status, message=reply.message, anchor=anchor,
-                         notice=notice, **shown)
+                         notice=notice, draft=shown_draft(getattr(reply, "draft", None), turn=turn or 0,
+                                                          state=draft_state), **shown)
+
+    def draft_states(chat: Any) -> Dict[int, Any]:
+        """What became of the chat's drafts, by turn; empty while agent documents are off or none was written."""
+        if gate is None or not documents_on() or not drafts_of(chat):
+            return {}
+        from agent_documents.drafts import states
+
+        return states(gate.connection(), chat.id)
+
+    def current_draft(chat: Any) -> Optional[Dict[str, Any]]:
+        """The chat's last draft that was not discarded: what "make it shorter" is about."""
+        if not documents_on():
+            return None
+        found, states = drafts_of(chat), draft_states(chat)
+        kept = [turn for turn in found if getattr(states.get(turn), "state", "") != "discarded"]
+        return found[max(kept)] if kept else None
 
     def chat_turns(chat: Any) -> List[ShownTurn]:
         """The stored chat as the page draws it; every document link goes through the click route."""
         turns: List[ShownTurn] = []
         question: Optional[str] = None
         number = 0
+        states = draft_states(chat)
         for message in chat.messages:
             if message.role == "user":
                 if question is not None:
@@ -913,7 +1000,8 @@ def create_assistant_blueprint(*, csrf_valid: Callable[[str], bool], grant: Call
                 def href(passage: Passage, turn: int = number) -> str:
                     return url_for("assistant.source", chat_id=str(chat.id), turn=turn, number=passage.number)
 
-                turns.append(shown_turn(question or "", reply, turn=number, href=href, anchor=anchor))
+                turns.append(shown_turn(question or "", reply, turn=number, href=href, anchor=anchor,
+                                        draft_state=states.get(number)))
             question = None
         if question is not None:
             turns.append(ShownTurn(question=question, status=""))
@@ -1082,6 +1170,7 @@ def create_assistant_blueprint(*, csrf_valid: Callable[[str], bool], grant: Call
             return render(turns + [ShownTurn(question="", status="failed", message=str(exc))],
                           question_box=question, chat_id=here, choice=stored, code=400)
         g.assistant_choice = choice
+        g.assistant_draft = current_draft(found)
         history = history_of(found)
         last_question = next((t.text for t in reversed(history) if t.role == "user"), "")
         reply = service_or_404().answer(question, history,
@@ -1225,7 +1314,8 @@ def install_assistant(app: Flask, *, client: Any, identity_gate: Any, split: Cal
 
         service = make_service(app.extensions["platform_settings"], client, split=split,
                                user_key=lambda: doc_fields_routes.user_key_for(identity_gate),
-                               deadline=g.get("assistant_deadline"), choice=g.get("assistant_choice"))
+                               deadline=g.get("assistant_deadline"), choice=g.get("assistant_choice"),
+                               documents=documents_on(), current_draft=g.get("assistant_draft"))
         if service is OFF:
             return OFF
         return AsTheAssistant(service, client=client, identity_gate=identity_gate)

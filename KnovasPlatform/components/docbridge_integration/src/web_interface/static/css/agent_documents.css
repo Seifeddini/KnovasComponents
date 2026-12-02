@@ -41,6 +41,11 @@
 .adoc-body th, .adoc-body td { border: 1px solid var(--k-color-border); padding: var(--k-space-2xs) var(--k-space-sm); vertical-align: top; }
 .adoc-body th { background: var(--k-color-surface-sunken); }
 
+/* A draft of the Knovas Assistent in a chat (ask.html). */
+.adoc-draft { margin-top: var(--k-space-md); padding: var(--k-space-md) var(--k-space-lg); border: 1px solid var(--k-color-border); border-radius: var(--k-radius-lg); background: var(--k-color-surface); }
+.adoc-draft-head { margin: 0 0 var(--k-space-sm); font-size: var(--k-text-sm); font-weight: var(--k-weight-semibold); }
+.adoc-draft .adoc-notice { margin: var(--k-space-sm) 0; }
+
 /* The editor: the text beside its preview; one above the other on a narrow screen. */
 .adoc-fields { display: flex; flex-wrap: wrap; gap: var(--k-space-md); margin-bottom: var(--k-space-md); }
 .adoc-fields label { display: flex; flex-direction: column; gap: var(--k-space-3xs); flex: 1 1 16rem; }
