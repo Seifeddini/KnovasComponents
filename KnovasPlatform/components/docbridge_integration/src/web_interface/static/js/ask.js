@@ -5,8 +5,8 @@
    until the person chooses; then the person's choice holds. "Fragen" posts the form to /fragen; "Suchen" leaves
    the box to app.js exactly as before (the form is not sent, app.js searches).
 
-   The ask page (ask.html): without this script every quote stands open under its statement. Here each closes,
-   and its reference (a button with aria-controls) opens and closes its own quote, in place.
+   The ask page (ask.html): without this script every quote stands open under its statement. A quote that is the
+   passage for its statement (ask-source-box) stays open. Any other quote closes, and its reference opens it.
 
    A chat's page (PMVP-23): "Gespraech loeschen" asks first, with the form's own data-confirm text; without this
    script the form deletes at once.
@@ -168,7 +168,7 @@
             chip.setAttribute('aria-expanded', open ? 'true' : 'false');
             chip.classList.toggle('k-ref--on', open);
         };
-        set(false);
+        set(quote.classList.contains('ask-source-box'));
         chip.addEventListener('click', function () {
             set(quote.hidden);
         });
