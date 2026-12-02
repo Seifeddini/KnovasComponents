@@ -97,6 +97,12 @@
 /* The reference and the full stop after it: one line (FU-35). Only these two: the words before them wrap, a long
    one anywhere (overflow-wrap above), so no statement is wider than the column. */
 .ask-tail { white-space: nowrap; }
+/* A quote taken from draft text (SS-963 NS-4): the word Entwurf on the statement, the quote and the source. */
+.ask-draft {
+    font-size: var(--k-text-sm);
+    font-weight: var(--k-weight-semibold);
+    color: var(--k-color-warning-fg);
+}
 /* A title or a quote is a run of its own direction (dir="auto" in ask.html): a right-to-left mark inside it ends
    with it and cannot reorder the line around it. */
 .ask-main [dir="auto"] { unicode-bidi: isolate; }

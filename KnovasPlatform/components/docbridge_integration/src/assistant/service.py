@@ -55,6 +55,7 @@ ASCII-only: umlauts are ``\\u`` escapes.
 from __future__ import annotations
 
 import logging
+import re
 import time
 from dataclasses import dataclass, field, replace
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
@@ -262,9 +263,15 @@ class Passage:
     Core's verbatim snippet as search returned it, or the context around it
     read from the document's text (PMVP-20 context); the prompt may hold a
     cut copy when it had to be shortened. ``page`` and ``sentence`` are those
-    of the chunk the search named, also for a context. ``document_uuid`` is
+    of the chunk the search named, also for a context.     ``document_uuid`` is
     the Core's id of the row's document (``None`` when the row has none): the
     only id a context read may take.
+
+    A node passage (SS-963 NS-4, ``assistant.node_passages``) has ``kind``
+    ``"node"``, ``pointer`` ``node:<node id>``, ``node_id``, and ``text`` the
+    node's head plus its context facts. ``draft_spans`` are the slices of
+    ``text`` that are draft facts. ``fact_id`` is set when the hit names one
+    fact. A document passage stays ``kind`` ``"document"`` with the rest unset.
     """
 
     number: int
@@ -275,6 +282,11 @@ class Passage:
     sentence: Optional[int] = None
     score: Optional[float] = None
     document_uuid: Optional[str] = None
+    kind: str = "document"
+    node_id: Optional[str] = None
+    fact_id: Optional[str] = None
+    status: str = ""
+    draft_spans: Tuple[Tuple[int, int], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -289,6 +301,8 @@ class Sentence:
     text: str
     refs: Tuple[int, ...]
     quote: str = ""
+    #: True when ``quote`` stands in a draft fact of a node passage (SS-963 NS-4).
+    draft: bool = False
 
 
 @dataclass(frozen=True)
@@ -447,6 +461,7 @@ class AssistantService:
         max_tokens: int = DEFAULT_MAX_TOKENS,
         prompt_budget_bytes: int = DEFAULT_PROMPT_BUDGET_BYTES,
         read_text: Optional[ReadTextFn] = None,
+        node_passages: bool = False,
     ) -> None:
         if not callable(search) or not callable(generate):
             raise TypeError("search and generate must be callables")
@@ -466,6 +481,7 @@ class AssistantService:
         self._search = search
         self._generate = generate
         self._read_text = read_text
+        self.node_passages = bool(node_passages)
         self.passage_limit = int(passage_limit)
         self.max_tokens = int(max_tokens)
         self.prompt_budget_bytes = int(prompt_budget_bytes)
@@ -523,7 +539,10 @@ class AssistantService:
             return _failed()
         stats.search_ms = _ms(t0)
         stats.rows = len(rows) if isinstance(rows, list) else 0
-        passages = passages_from_rows(rows)
+        node_results = getattr(rows, "node_results", None) if self.node_passages else None
+        passages = passages_from_rows(
+            rows, node_results=node_results or None,
+            limit=self.passage_limit if node_results else None)
         stats.passages = len(passages)
         # Nothing found: the model is still asked, once, with no passage (PMVP-20 conversation): a greeting or a
         # question back needs none, and no statement can stand without one (``unknown_source``).
@@ -564,7 +583,10 @@ class AssistantService:
         # 4. Check -- against the passages as search returned them (or their context); a reply by its own
         #    rules (PMVP-20 conversation).
         statements, removed_by = check_answer(text, {p.number: p.text for p in passages})
-        sentences = [Sentence(text=s.text, refs=(s.source,), quote=s.quote) for s in statements]
+        by_number = {p.number: p for p in passages}
+        sentences = [Sentence(text=s.text, refs=(s.source,), quote=s.quote,
+                              draft=quote_from_draft(by_number.get(s.source), s.quote))
+                     for s in statements]
         said, dropped = check_replies(text, passages, statements_shown=len(sentences))
         removed_by[REPLY_DROPPED] += dropped
         stats.reply = (said.kind or "lead_in") if said is not None else "-"
@@ -600,7 +622,42 @@ def finished(sentences: List[Sentence], removed_by: Dict[str, int], said: Option
 # ---------------------------------------------------------------------------
 
 
-def passages_from_rows(rows: Any) -> List[Passage]:
+#: A node passage's pointer (SS-963 NS-4). Distinct from a document path and from
+#: ``brain:`` (the Wissensgraph dossier).
+NODE_PASSAGE_PREFIX = "node:"
+#: Context facts copied into one node passage. The query serves at most this many.
+_CONTEXT_FACTS = 3
+_NODE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$")
+
+
+def node_id_of_pointer(pointer: Any) -> Optional[str]:
+    """The node id of a ``node:`` pointer, or None when ``pointer`` is not one."""
+    if not isinstance(pointer, str) or not pointer.startswith(NODE_PASSAGE_PREFIX):
+        return None
+    node_id = pointer[len(NODE_PASSAGE_PREFIX):]
+    if not _NODE_ID.fullmatch(node_id):
+        return None
+    return node_id
+
+
+def node_passage_text(name: str, facts: Sequence[Mapping[str, Any]]) -> str:
+    """A node passage's text: the head (``name``) and then each fact's text."""
+    return _compose_node_text(name, facts)[0]
+
+
+def quote_from_draft(passage: Optional[Passage], quote: str) -> bool:
+    """Whether ``quote`` (the passage's own characters) overlaps a draft fact."""
+    if passage is None or not quote or not passage.draft_spans:
+        return False
+    start = passage.text.find(quote)
+    if start < 0:
+        return False
+    end = start + len(quote)
+    return any(start < stop and end > begin for begin, stop in passage.draft_spans)
+
+
+def passages_from_rows(rows: Any, *, node_results: Any = None,
+                       limit: Optional[int] = None) -> List[Passage]:
     """Numbered passages from search rows, in search order.
 
     A row is a passage only when it has passage text (``snippet``) and a
@@ -609,10 +666,28 @@ def passages_from_rows(rows: Any) -> List[Passage]:
     ``snippet_sentence_number``, set by ``KnovasAPIClient.keeping_snippets``;
     None when unknown); only a row without those keys falls back to its own
     ``page_number``. ``document_uuid`` is the row's, when it has one.
+
+    With ``node_results`` (SS-963 NS-4) each node hit becomes one passage, its
+    head plus at most three context facts, and the two lists are merged by
+    stage-2 score (a document's ``final_score``, else its ``score``; a node's
+    ``score``). ``limit`` then keeps the first that many. Without node hits the
+    document rows stay in search order, as before.
     """
+    documents, doc_scores = _document_passages(rows)
+    nodes = _node_passages(node_results) if node_results else []
+    if not nodes:
+        return documents
+    merged = _merge_passages(documents, doc_scores, nodes)
+    if isinstance(limit, int) and not isinstance(limit, bool) and limit >= 0:
+        merged = merged[:limit]
+    return [replace(passage, number=index) for index, passage in enumerate(merged, start=1)]
+
+
+def _document_passages(rows: Any) -> Tuple[List[Passage], List[Optional[float]]]:
     out: List[Passage] = []
+    scores: List[Optional[float]] = []
     if not isinstance(rows, (list, tuple)):
-        return out
+        return out, scores
     for row in rows:
         if not isinstance(row, Mapping):
             continue
@@ -630,6 +705,7 @@ def passages_from_rows(rows: Any) -> List[Passage]:
             if page is None:
                 page = _as_int(row.get("page"))
             sentence = _as_int(row.get("sentence_number"))
+        score = _as_float(row.get("score"))
         out.append(Passage(
             number=len(out) + 1,
             pointer=pointer,
@@ -637,10 +713,132 @@ def passages_from_rows(rows: Any) -> List[Passage]:
             page=page,
             text=text.strip(),
             sentence=sentence,
-            score=_as_float(row.get("score")),
+            score=score,
             document_uuid=_first_text(row.get("document_uuid")) or None,
         ))
+        scores.append(_stage_score(row, score))
+    return out, scores
+
+
+def _node_passages(node_results: Any) -> List[Passage]:
+    out: List[Passage] = []
+    seen = set()
+    if not isinstance(node_results, (list, tuple)):
+        return out
+    for row in node_results:
+        if not isinstance(row, Mapping):
+            continue
+        node_id = row.get("node_id")
+        if not isinstance(node_id, str) or not _NODE_ID.fullmatch(node_id) or node_id in seen:
+            continue
+        name = _first_text(row.get("name"))
+        facts = _context_facts(row.get("context"))
+        text, spans, fact_id = _compose_node_text(name, facts)
+        if not text:
+            continue
+        seen.add(node_id)
+        row_fact = _first_text(row.get("fact_id"))
+        status = row.get("status") if row.get("status") in ("draft", "accepted") else (
+            "draft" if spans else "accepted")
+        out.append(Passage(
+            number=0,
+            pointer=NODE_PASSAGE_PREFIX + node_id,
+            title=name or _first_text(row.get("key"), row.get("type")) or node_id,
+            page=None,
+            text=text,
+            score=_as_float(row.get("score")),
+            kind="node",
+            node_id=node_id,
+            fact_id=row_fact or fact_id,
+            status=status,
+            draft_spans=tuple(spans),
+        ))
     return out
+
+
+def _context_facts(context: Any) -> List[Mapping[str, Any]]:
+    facts: List[Mapping[str, Any]] = []
+    if not isinstance(context, (list, tuple)):
+        return facts
+    for item in context:
+        if len(facts) >= _CONTEXT_FACTS:
+            break
+        if isinstance(item, Mapping) and _fact_text(item):
+            facts.append(item)
+    return facts
+
+
+def _compose_node_text(name: str, facts: Sequence[Mapping[str, Any]]
+                       ) -> Tuple[str, List[Tuple[int, int]], Optional[str]]:
+    parts: List[str] = []
+    spans: List[Tuple[int, int]] = []
+    fact_ids: List[str] = []
+    cursor = 0
+    head = " ".join(name.split()) if isinstance(name, str) else ""
+    if head:
+        parts.append(head)
+        cursor = len(head)
+    for fact in facts:
+        piece = _fact_text(fact)
+        if not piece:
+            continue
+        if parts:
+            parts.append("\n\n")
+            cursor += 2
+        start = cursor
+        parts.append(piece)
+        cursor += len(piece)
+        if _fact_is_draft(fact):
+            spans.append((start, cursor))
+        fact_id = _first_text(fact.get("fact_id"))
+        if fact_id:
+            fact_ids.append(fact_id)
+    only = fact_ids[0] if len(fact_ids) == 1 else None
+    return "".join(parts), spans, only
+
+
+def _fact_text(fact: Mapping[str, Any]) -> str:
+    for key in ("text", "value"):
+        value = fact.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return ""
+
+
+def _fact_is_draft(fact: Mapping[str, Any]) -> bool:
+    if fact.get("draft") is True:
+        return True
+    if fact.get("draft") is False:
+        return False
+    name = fact.get("attribute")
+    return isinstance(name, str) and name.strip() == "draft_text"
+
+
+def _stage_score(row: Mapping[str, Any], fallback: Optional[float]) -> Optional[float]:
+    for key in ("final_score", "FinalScore"):
+        value = _as_float(row.get(key))
+        if value is not None:
+            return value
+    return fallback
+
+
+def _merge_passages(documents: Sequence[Passage], doc_scores: Sequence[Optional[float]],
+                    nodes: Sequence[Passage]) -> List[Passage]:
+    ranked: List[Tuple[Optional[float], int, Passage]] = []
+    for index, passage in enumerate(documents):
+        ranked.append((doc_scores[index], index, passage))
+    base = len(documents)
+    for index, passage in enumerate(nodes):
+        ranked.append((passage.score, base + index, passage))
+
+    def key(item: Tuple[Optional[float], int, Passage]) -> Tuple[int, float, int]:
+        score, index, _passage = item
+        if score is None:
+            return (1, 0.0, index)
+        return (0, -float(score), index)
+
+    ranked.sort(key=key)
+    return [passage for _score, _index, passage in ranked]
 
 
 # ---------------------------------------------------------------------------

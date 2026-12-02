@@ -21,6 +21,7 @@ from assistant.check import (
     QUOTE_NOT_FOUND,
     REASONS,
     NO_ANSWER_WORDINGS,
+    REPLY_DROPPED,
     TOO_LONG,
     UNKNOWN_SOURCE,
     check_answer,
@@ -1371,3 +1372,47 @@ def test_an_absurd_english_number_is_no_number_and_no_exception(count):
     passage = "Die Frist betr\u00e4gt drei Monate. one " + "hundred " * count
     assert isinstance(offered_numbers(passage), frozenset)
     assert _one("Die Frist betr\u00e4gt drei Monate.", passage, "Die Frist betr\u00e4gt drei Monate")[1] == _counts()
+
+
+# --- a node passage is text the quote check already knows (SS-963 NS-4) ---------------------------
+# The passage is a node's head and its context facts, one of them draft. The check is unchanged:
+# a quote is found or it is not, and draft is not a reason.
+
+NODE_PASSAGE = (
+    "Wie funktioniert RBAC\n\n"
+    "Rollen legen fest wer lesen darf.\n\n"
+    "Der Zugriff wird je Rolle geprueft."
+)
+
+
+def test_the_quote_check_has_no_draft_reason():
+    assert REASONS == (
+        NOT_A_STATEMENT, UNKNOWN_SOURCE, QUOTE_NOT_FOUND, NUMBER_NOT_FOUND, TOO_LONG, REPLY_DROPPED)
+
+
+def test_a_quote_from_a_node_passage_is_found_like_a_document_quote():
+    shown, removed_by = _check(
+        st("Rollen legen fest wer lesen darf.", 1, "Rollen legen fest wer lesen darf."),
+        passages={1: NODE_PASSAGE},
+    )
+    assert shown == [("Rollen legen fest wer lesen darf.", 1, "Rollen legen fest wer lesen darf.")]
+    assert removed_by == _counts()
+
+
+def test_a_quote_from_draft_node_text_passes_the_quote_check():
+    """Draft text is still text. The check does not remove it and does not grow a reason."""
+    shown, removed_by = _check(
+        st("Der Zugriff wird je Rolle geprueft.", 1, "Der Zugriff wird je Rolle geprueft."),
+        passages={1: NODE_PASSAGE},
+    )
+    assert shown == [("Der Zugriff wird je Rolle geprueft.", 1, "Der Zugriff wird je Rolle geprueft.")]
+    assert removed_by == _counts()
+
+
+def test_a_quote_missing_from_the_node_passage_is_removed():
+    shown, removed_by = _check(
+        st("Die Frist betraegt sechs Monate.", 1, "Frist betraegt sechs Monate"),
+        passages={1: NODE_PASSAGE},
+    )
+    assert shown == []
+    assert removed_by == _counts(**{QUOTE_NOT_FOUND: 1})
