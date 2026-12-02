@@ -17,9 +17,19 @@
 .adoc-actions { display: flex; flex-wrap: wrap; gap: var(--k-space-xs); margin-top: var(--k-space-md); }
 .adoc-bar .adoc-actions { margin-top: 0; }
 .adoc-delete { margin-top: var(--k-space-xl); }
+.adoc-delete-button { background: none; border: 0; padding: 0; font: inherit; font-size: var(--k-text-sm); color: var(--k-danger); text-decoration: underline; cursor: pointer; }
+.adoc-row-title { color: var(--k-color-accent); text-decoration: none; }
+.adoc-row-title:hover { text-decoration: underline; }
 
 /* The document itself. */
 .adoc-body { line-height: 1.6; overflow-wrap: anywhere; }
+.adoc-body p, .adoc-body ul, .adoc-body ol, .adoc-body pre, .adoc-body blockquote { margin: 0 0 0.9em; }
+.adoc-body ul, .adoc-body ol { padding-left: 1.6em; }
+.adoc-body ul { list-style: disc; }
+.adoc-body ol { list-style: decimal; }
+.adoc-body li > ul, .adoc-body li > ol { margin: 0.2em 0 0.2em; }
+.adoc-body li > ul { list-style: circle; }
+.adoc-body a { color: var(--k-color-accent); }
 .adoc-body h1, .adoc-body h2, .adoc-body h3 { line-height: 1.25; margin: 1.4em 0 0.5em; }
 .adoc-body h1:first-child, .adoc-body h2:first-child { margin-top: 0; }
 .adoc-body pre { background: var(--k-color-surface-sunken); padding: var(--k-space-sm) var(--k-space-md); border-radius: var(--k-radius-md); overflow-x: auto; }
@@ -36,6 +46,8 @@
 .adoc-fields label { display: flex; flex-direction: column; gap: var(--k-space-3xs); flex: 1 1 16rem; }
 .adoc-split { display: grid; grid-template-columns: 1fr 1fr; gap: var(--k-space-md); }
 .adoc-pane { display: flex; flex-direction: column; gap: var(--k-space-3xs); min-width: 0; }
+.adoc-fields input, .adoc-text { border: 1px solid var(--k-color-border-strong); border-radius: var(--k-radius-md); padding: var(--k-space-xs) var(--k-space-sm); background: var(--k-color-surface); font: inherit; }
+.adoc-fields input:focus, .adoc-text:focus { outline: 2px solid var(--k-color-accent); outline-offset: 1px; }
 .adoc-text { font-family: var(--k-font-mono); font-size: var(--k-text-sm); min-height: 28rem; resize: vertical; width: 100%; }
 .adoc-preview { border: 1px solid var(--k-color-border); border-radius: var(--k-radius-md); padding: var(--k-space-sm) var(--k-space-md); min-height: 28rem; overflow: auto; background: var(--k-color-surface); }
 @media (max-width: 900px) { .adoc-split { grid-template-columns: 1fr; } }

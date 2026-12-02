@@ -82,7 +82,7 @@
                 {% for v in versions %}
                     <li class="adoc-row">
                         <a class="adoc-row-title" href="{{ url_for('agent_documents.show_version', document_id=doc.id, version=v.version) }}">Fassung {{ v.version }}{% if v.version == doc.current_version %} (aktuell){% endif %}</a>
-                        <span class="adoc-row-meta k-muted k-small">{{ v.created_at.strftime('%d.%m.%Y %H:%M') }} · {{ author(v) }} · {{ (v.size_bytes / 1024) | round(1) }} KB{% if v.restored_from %} · wiederhergestellt aus Fassung {{ v.restored_from }}{% endif %}{% if v.sources %} · {{ v.sources | length }} Quellen{% endif %}</span>
+                        <span class="adoc-row-meta k-muted k-small">{{ v.created_at.strftime('%d.%m.%Y %H:%M') }} · {{ author(v) }} · {{ (v.size_bytes / 1024) | round(1) }} KB{% if v.restored_from %} · wiederhergestellt aus Fassung {{ v.restored_from }}{% endif %}{% if v.sources %} · {{ v.sources | length }} {{ 'Quelle' if v.sources | length == 1 else 'Quellen' }}{% endif %}</span>
                         {% if v.version != doc.current_version %}
                         <form method="post" action="{{ url_for('agent_documents.restore', document_id=doc.id, version=v.version) }}">
                             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -96,7 +96,7 @@
                 <form class="adoc-delete" method="post" action="{{ url_for('agent_documents.delete', document_id=doc.id) }}"
                       data-confirm="Dieses Dokument mit allen Fassungen löschen? Das lässt sich nicht rückgängig machen.">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                    <button type="submit" class="ask-delete-button">Dokument löschen</button>
+                    <button type="submit" class="adoc-delete-button">Dokument löschen</button>
                 </form>
             {% endcall %}
 
