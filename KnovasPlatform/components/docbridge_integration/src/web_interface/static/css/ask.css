@@ -12,9 +12,13 @@
 /* --- a chat: one quiet column (oldest first) -------------------------------- */
 /* The person's words sit at the right of the column as plain text. The assistant's reply is full-width prose
    under them. The composer stays at the bottom of that column. No bubble, no speaker label. */
+.app-content:has(.ask-main.is-chat),
+.app-content:has(.ask-main.is-chat) .container,
+.ask-main.is-chat {
+    background: var(--k-gray-50);
+}
 .ask-main.is-chat {
     padding-top: 0;
-    background: var(--k-gray-50);
     font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 .ask-main.is-chat .k-page {
@@ -461,8 +465,14 @@
     border-radius: 0;
     background: transparent;
 }
-.ask-main.is-chat .ask-reply-who,
-.ask-main.is-chat .ask-reply-note { color: var(--k-gray-500); }
+.ask-main.is-chat .ask-reply-who { display: none; }
+.ask-main.is-chat .ask-reply-head { margin: 0 0 0.25rem; }
+.ask-main.is-chat .ask-reply-note {
+    border: 0;
+    padding: 0;
+    background: transparent;
+    color: var(--k-gray-500);
+}
 .ask-main.is-chat .ask-num {
     background: var(--k-gray-100);
     color: var(--k-gray-600);
