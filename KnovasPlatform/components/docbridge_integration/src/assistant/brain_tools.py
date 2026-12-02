@@ -57,6 +57,7 @@ from assistant import check
 from assistant import core as _core
 from assistant.errors import CoreBusy
 from assistant.conversation import NEAREST_PASSAGES, Seen, check_replies
+from assistant.service import FREE_REPLY_RULES, TALK_BUDGET_BYTES, finished_without_lookup
 from assistant.service import (BUSY_TEXT, CORE_MAX_MESSAGES, DEFAULT_PROMPT_BUDGET_BYTES, FAILED_TEXT,
                                MAX_QUESTION_BYTES, MAX_QUOTE_WORDS, MAX_STATEMENTS, NO_ANSWER_TEXT,
                                QUESTION_TOO_LONG_TEXT, SELF_DESCRIPTION, Passage, Reply, Sentence, _fit_history,
@@ -89,6 +90,13 @@ CLOSEST_PASSAGES = NEAREST_PASSAGES
 #: How many searches and fetches the instruction allows.
 MAX_SEARCHES = 3
 MAX_FETCHES = 3
+
+#: What a reply may hold (``assistant.conversation`` checks it).
+_REPLY_RULES = (
+    "A reply is one or two short sentences. It holds no digit and no number, never answers a yes/no question about "
+    "the documents, never states anything about them and names no document, person, firm, place or matter of the "
+    "tool results; otherwise it is discarded. "
+)
 
 #: The rules and the form of the answer with the Brain's tools. Like ``service.SYSTEM_INSTRUCTION`` but the
 #: passages are the tool results and ``source`` is a document's title; a reply (PMVP-20 conversation) needs no tool.
@@ -125,9 +133,7 @@ BRAIN_SYSTEM_INSTRUCTION = (
     "\n"
     "Or a reply in your own words, shown without a source:\n"
     '{"reply": "...", "kind": "chat"}\n'
-    "A reply is one or two short sentences. It holds no digit and no number, never answers a yes/no question about "
-    "the documents, never states anything about them and names no document, person, firm, place or matter of the "
-    "tool results; otherwise it is discarded. "
+    + _REPLY_RULES +
     '"kind" is "chat" for a greeting, thanks or what you can do, and "clarify" when you ask the person to be more '
     "specific or say that nothing fits. When the tool results do not answer the question, write no statement but one "
     "reply, kind clarify, that says what you looked for and asks one helpful follow-up question.\n"
@@ -157,6 +163,9 @@ BRAIN_SYSTEM_INSTRUCTION = (
     "Nothing to say:\n"
     '{"no_answer": true}'
 )
+
+#: The same with the free replies' rules (``assistant.free_replies``, the founder, 2026-12-02).
+FREE_BRAIN_SYSTEM_INSTRUCTION = BRAIN_SYSTEM_INSTRUCTION.replace(_REPLY_RULES, FREE_REPLY_RULES)
 
 _QUESTION_LABEL = "Question: "
 _FORM_REMINDER = "Search, then answer only with the JSON lines your instructions describe."
@@ -221,11 +230,14 @@ class BrainToolsService:
 
     def __init__(self, *, ask: AskFn, clock: Callable[[], float] = time.monotonic,
                  deadline_seconds: float = ANSWER_DEADLINE_SECONDS, min_seconds: float = MIN_GENERATE_SECONDS,
-                 max_tokens: int = DEFAULT_MAX_TOKENS, deadline: Any = None, word_for_word: bool = True) -> None:
+                 max_tokens: int = DEFAULT_MAX_TOKENS, deadline: Any = None, word_for_word: bool = True,
+                 free_replies: bool = False) -> None:
         if not callable(ask):
             raise TypeError("ask must be a callable")
         # The strict check unless the Platform asks otherwise (core.make_service, the founder, 2026-11-30).
         self.word_for_word = bool(word_for_word)
+        #: ``assistant.free_replies``: a reply of an answer without a tool call is shown as written.
+        self.free_replies = bool(free_replies)
         self._ask = ask
         self._clock = clock
         self._deadline = deadline
@@ -255,7 +267,7 @@ class BrainToolsService:
         if stats.question_bytes > MAX_QUESTION_BYTES:
             return ToolsReply(status="failed", message=QUESTION_TOO_LONG_TEXT)
 
-        system_instruction, messages = compose(question, history)
+        system_instruction, messages = compose(question, history, free_replies=self.free_replies)
         stats.history_turns = len(list(history or ()))
         stats.history_sent = len(messages) - 1
         left = self._deadline.left() if self._deadline is not None else self.deadline_seconds
@@ -281,11 +293,15 @@ class BrainToolsService:
         text = final_text(responses)
         stats.answer_bytes = _size(text)
         if not found.passages:
+            looked_up = any(found.calls.values()) or bool(found.results)
             # No tool result: no statement can stand, but a reply needs none (a greeting, a clarifying question).
-            said, dropped = check_replies(text, found.seen, statements_shown=0)
+            said, dropped = check_replies(text, found.seen, statements_shown=0,
+                                          free=self.free_replies and not looked_up)
             removed_by = dict.fromkeys(check.REASONS, 0)
             removed_by[check.REPLY_DROPPED] = dropped
             stats.reply = said.kind if said is not None else "-"
+            if not looked_up:
+                return finished_without_lookup(removed_by, said, make=ToolsReply)
             return finished([], removed_by, said, answered_passages=(), nearest_passages=(), make=ToolsReply)
         numbered = {p.number: p.text for p in found.passages}
         resolved = resolve_sources(text, found.passages, word_for_word=self.word_for_word)
@@ -304,15 +320,18 @@ class BrainToolsService:
 # ---------------------------------------------------------------------------
 
 
-def compose(question: str, history: Sequence[Any] = ()) -> Tuple[str, List[Dict[str, str]]]:
+def compose(question: str, history: Sequence[Any] = (), *,
+            free_replies: bool = False) -> Tuple[str, List[Dict[str, str]]]:
     """``(system_instruction, messages)``: the chat so far as the passages mode sends it (whole pairs within the
     prompt budget, the oldest dropped first, the newest always) and the question as the last user message."""
+    instruction = FREE_BRAIN_SYSTEM_INSTRUCTION if free_replies else BRAIN_SYSTEM_INSTRUCTION
     final = _QUESTION_LABEL + question + "\n\n" + _FORM_REMINDER
-    budget = max(0, DEFAULT_PROMPT_BUDGET_BYTES - _size(BRAIN_SYSTEM_INSTRUCTION) - _size(final))
+    budget = TALK_BUDGET_BYTES if free_replies else max(
+        0, DEFAULT_PROMPT_BUDGET_BYTES - _size(instruction) - _size(final))
     kept = _fit_history(_usable_turns(history), budget, CORE_MAX_MESSAGES - 1)
     messages = [{"role": role, "content": text} for role, text in kept]
     messages.append({"role": "user", "content": final})
-    return BRAIN_SYSTEM_INSTRUCTION, messages
+    return instruction, messages
 
 
 # ---------------------------------------------------------------------------

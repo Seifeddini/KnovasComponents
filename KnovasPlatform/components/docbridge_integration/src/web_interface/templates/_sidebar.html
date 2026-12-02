@@ -48,6 +48,10 @@
     <nav class="app-nav" aria-label="Hauptnavigation">
         <a href="{{ url_for('index') }}" class="app-nav-item{% if active_nav is defined and active_nav == 'suche' %} active{% endif %}"
            {% if active_nav is defined and active_nav == 'suche' %}aria-current="page"{% endif %}>Suche</a>
+        {% if agent_documents_nav is defined and agent_documents_nav %}
+        <a href="{{ url_for('agent_documents.index') }}" class="app-nav-item{% if active_nav is defined and active_nav == 'dokumente' %} active{% endif %}"
+           {% if active_nav is defined and active_nav == 'dokumente' %}aria-current="page"{% endif %}>Dokumente</a>
+        {% endif %}
     </nav>
     {% endif %}
     {# Narrow windows: the entries stand in a row that scrolls in itself (shell.css). Move the current entry to

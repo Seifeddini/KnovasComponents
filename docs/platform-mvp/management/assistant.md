@@ -87,6 +87,15 @@ plain words that copies no four words and names no one («Ja, er ist gültig»).
 label marks it; the rules cannot tell it from a harmless sentence. When the search finds nothing (as for «wagwan»
 on the demo tenant) the model is still asked once, with no passage: only a reply can be shown then.
 
+**Free replies** (the founder, 2 December 2026: «I want it to behave like a coworker answering naturally»). With the
+installation setting `assistant.free_replies` «an» (default «aus»; `ASSISTANT_FREE_REPLIES` pins it; only with
+«Brain-Werkzeuge» and «Wissensgraph»), a reply for which the assistant looked nothing up is shown as it wrote it, up
+to 1,500 characters, with the same label «Hinweis – ohne Quelle». After a look-up every rule above holds, and facts
+need a source either way. **Residual risk:** such a reply can state something wrong, for example from general knowledge
+or from earlier in the chat; the instruction forbids facts about the company there, no code does. Whatever the setting:
+the English «I» and «one» as a pronoun are no numbers any more, and when nothing was looked up the page says «Dazu
+habe ich noch nichts nachgeschlagen. Was genau möchten Sie wissen?», never «Dazu finde ich nichts in Ihren Quellen».
+
 **Clean titles.** Wherever a source is listed (under a statement, in «Quellen», in «Die nächsten Stellen», in a
 stored chat) a leading UUID is dropped and a file named `<Mandat>_<Art>` reads «2024-055 · Beilage-Vertrag», with
 «S. n» when the page is known. «Die nächsten Stellen» stands only under a question back or a no-answer, at most five.
@@ -169,6 +178,7 @@ default.
 | PMVP-23 | follow-up questions and past chats (list, open, delete; deleted after 90 days); takes up FU-01, FU-02, FU-03, FU-06, FU-07 | built 22 Nov on `feat/pmvp-23` (33 frozen acceptance tests pass); no verification verdict yet; no migration | Siran (sensitive) |
 | PMVP-24 | waiting line, a time limit under the web server's, failure states; takes up FU-08 | built 22 Nov on `feat/pmvp-24` (from `feat/pmvp-23`); no verification verdict yet | Jannik or Siran (routine) |
 | RB-6 | the assistant as a member of roles, answering with its own claim narrowed to the person | built; no verification verdict yet | management (critical: a migration, with RB-7) |
+| PMVP-25 follow-up | model and effort chosen in the chat (only what the settings offer; kept per chat); a default effort in the settings (`assistant.effort`, Mittel) beside the default model | built 2 Dec on `cl/practical-dirac-4uo5u8`; its own tests pass; the wider suite not run; no verification verdict yet | management (critical: migration 0030) |
 
 ## Decisions taken
 
@@ -187,6 +197,8 @@ default.
 | 22 Nov | coordinator | A follow-up searches the chat's last question and the follow-up together (D1); the sidebar shows the newest 20 chats and «Alle Gespräche» (D4) |
 | 22 Nov | coordinator | After the demo tenant's question 4 lost every statement: the model is told to take numbers, dates and file numbers only from a passage's text, never from its title or file name; «ein/eine/einen…» counts as the number 1 only before a unit or quantity word (Tag, Monat, Jahr, Franken, Prozent, Hälfte, Seite, …), otherwise it is the article and not checked; an em dash before a number is no minus sign |
 | 22 Nov | founder | «Brain-Werkzeuge»: the LLM with access to the Brain's MCP tools, as an answer mode now; only without «Ein» |
+| 2 Dec | founder | A person chooses the model and the effort in the chat; the settings hold the defaults |
+| 2 Dec | founder | The assistant writes ordinary Markdown documents in the chat («Wissensgraph», agent documents on): a preview, the person saves it into «Dokumente», the normal sync brings it into the search. Built on `cl/practical-dirac-4uo5u8` (`assistant/drafting.py`); its tests were written, not run |
 
 ## Known limits and open points
 

@@ -1,0 +1,30 @@
+{# The model and the effort of a question to the Knovas Assistent (PMVP-25 follow-up): two lists inside an ask form,
+   preselected with the defaults of the settings, or with the chat's own choice on a chat's follow-up.
+   picker: assistant.choice.Offer.picker(...) or None (nothing to choose: provider knovas, the assistant off), then
+   nothing is drawn and the server answers with the settings as before. Values and labels pass autoescape; a model
+   that takes no effort carries data-effort="nein", and ask.js disables the effort list while it is chosen (the
+   server ignores the effort for it anyway). The server checks both values; this list is not the check. #}
+{% macro fields(picker) -%}
+{% if picker %}
+<div class="ask-choice">
+    <label class="ask-choice-field">
+        <span class="ask-choice-label">Modell</span>
+        <select name="model" class="ask-choice-select" data-ask-model>
+            {%- for m in picker.models %}
+            <option value="{{ m.id }}" data-effort="{{ 'ja' if m.effort else 'nein' }}"{% if m.id == picker.model %} selected{% endif %}>{{ m.label }}</option>
+            {%- endfor %}
+        </select>
+    </label>
+    {% if picker.efforts %}
+    <label class="ask-choice-field">
+        <span class="ask-choice-label">Effort</span>
+        <select name="effort" class="ask-choice-select" data-ask-effort>
+            {%- for value, label in picker.efforts %}
+            <option value="{{ value }}"{% if value == picker.effort %} selected{% endif %}>{{ label }}</option>
+            {%- endfor %}
+        </select>
+    </label>
+    {% endif %}
+</div>
+{% endif %}
+{%- endmacro %}

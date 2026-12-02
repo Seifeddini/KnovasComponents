@@ -92,6 +92,26 @@ class Chat:
     created_at: datetime
     updated_at: datetime
     messages: List[Message] = field(default_factory=list)
+    #: The model and the effort the chat chose (PMVP-25 follow-up, migration 0030); "" is the settings' default.
+    model: str = ""
+    effort: str = ""
+
+
+#: The longest model id and effort a chat stores (the columns of migration 0030).
+CHOICE_MODEL_MAX = 80
+CHOICE_EFFORT_MAX = 10
+
+
+def _choice(model: Any, effort: Any) -> tuple:
+    """A chat's choice as stored: None for "the default". The route checked the values (assistant.choice.resolve);
+    this only refuses what the columns cannot hold."""
+    out = []
+    for value, limit in ((model, CHOICE_MODEL_MAX), (effort, CHOICE_EFFORT_MAX)):
+        text = value.strip() if isinstance(value, str) else ""
+        if len(text) > limit:
+            raise ValueError("Die Wahl ist zu lang.")
+        out.append(text or None)
+    return tuple(out)
 
 
 def _uuid(value: Any) -> Optional[UUID]:
@@ -157,14 +177,27 @@ class ChatStore:
 
     # -- writing -------------------------------------------------------------------------------------------------
 
-    def create_chat(self, *, owner: Any, title: str) -> UUID:
+    def create_chat(self, *, owner: Any, title: str, model: Any = None, effort: Any = None) -> UUID:
         clean = _title(title)
         owner_id = _owner(owner)
+        chosen_model, chosen_effort = _choice(model, effort)
         chat_id = self._conn.execute(
-            "INSERT INTO assistant_chats (owner_user_id, title) VALUES (%s, %s) RETURNING id",
-            (owner_id, clean)).fetchone()[0]
+            "INSERT INTO assistant_chats (owner_user_id, title, model, effort) VALUES (%s, %s, %s, %s) RETURNING id",
+            (owner_id, clean, chosen_model, chosen_effort)).fetchone()[0]
         logger.debug("Chat %s created for user %s", chat_id, owner_id)
         return chat_id
+
+    def set_choice(self, chat_id: Any, *, owner: Any, model: Any, effort: Any) -> None:
+        """Store the owner's chat's model and effort (PMVP-25 follow-up); another person's chat is ``ChatNotFound``."""
+        owner_id = _owner(owner)
+        cid = _uuid(chat_id)
+        if cid is None:
+            raise ChatNotFound()
+        chosen_model, chosen_effort = _choice(model, effort)
+        if self._conn.execute("UPDATE assistant_chats SET model = %s, effort = %s WHERE id = %s "
+                              "AND owner_user_id = %s RETURNING id",
+                              (chosen_model, chosen_effort, cid, owner_id)).fetchone() is None:
+            raise ChatNotFound()
 
     def add_message(self, chat_id: Any, *, owner: Any, role: str, text: str,
                     references: Iterable[Mapping[str, Any]] = ()) -> UUID:
@@ -244,7 +277,8 @@ class ChatStore:
         if cid is None:
             raise ChatNotFound()
         head = self._conn.execute(
-            "SELECT id, title, created_at, updated_at FROM assistant_chats WHERE id = %s AND owner_user_id = %s",
+            "SELECT id, title, created_at, updated_at, model, effort FROM assistant_chats "
+            "WHERE id = %s AND owner_user_id = %s",
             (cid, owner_id)).fetchone()
         if head is None:
             raise ChatNotFound()
@@ -263,7 +297,7 @@ class ChatStore:
                 {"number": r[1], "pointer": r[2], "page": r[3], "title": r[4], "text": r[5]})
         return Chat(id=head[0], title=head[1], created_at=head[2], updated_at=head[3],
                     messages=[Message(id=r[0], role=r[1], text=r[2], created_at=r[3], references=refs.get(r[0], []))
-                              for r in messages])
+                              for r in messages], model=head[4] or "", effort=head[5] or "")
 
 
 # -- deletion after RETENTION_DAYS -----------------------------------------------------------------------------------

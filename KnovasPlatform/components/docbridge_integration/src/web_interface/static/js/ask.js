@@ -86,11 +86,13 @@
         var searchMode = document.getElementById('askModeSearch');
         var chosen = false;
 
+        var choiceRow = form.querySelector('.ask-choice');
         var mode = function () { return searchMode.checked ? 'suchen' : 'fragen'; };
         var show = function () {
             var asking = mode() === 'fragen';
             askButton.hidden = !asking;
             searchButton.hidden = asking;
+            if (choiceRow) choiceRow.hidden = !asking;  // the model and the effort belong to a question only
         };
         // One to three words and no question mark read as search terms.
         var looksLikeTerms = function (text) {
@@ -138,6 +140,17 @@
         var field = again.querySelector('.ask-again-input');
         // Enter sends. Shift+Enter keeps a new line in the box, as in a normal chat.
         if (field && field.tagName === 'TEXTAREA') {
+            // The box grows and shrinks with its text, up to the CSS max-height; then it scrolls (2026-12-02).
+            var grow = function () {
+                field.style.height = 'auto';
+                field.style.height = field.scrollHeight + 'px';
+                field.style.overflowY = field.scrollHeight > field.clientHeight + 1 ? 'auto' : 'hidden';
+            };
+            field.classList.add('is-growing');
+            field.addEventListener('input', grow);
+            window.addEventListener('resize', grow);
+            window.addEventListener('pageshow', grow);
+            grow();
             field.addEventListener('keydown', function (event) {
                 if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
                 event.preventDefault();
@@ -231,6 +244,21 @@
     document.addEventListener('click', closePreviews);
     document.addEventListener('keydown', function (event) {
         if (event.key === 'Escape') closePreviews();
+    });
+
+    // --- the model and the effort of a question (PMVP-25 follow-up) ---------------------------------------------
+    // A model that takes no effort (data-effort="nein") disables the effort list while it is chosen; a disabled
+    // list is not sent, and the server ignores an effort for that model anyway.
+    Array.prototype.forEach.call(document.querySelectorAll('.ask-choice'), function (row) {
+        var model = row.querySelector('select[data-ask-model]');
+        var effort = row.querySelector('select[data-ask-effort]');
+        if (!model || !effort) return;
+        var sync = function () {
+            var option = model.options[model.selectedIndex];
+            effort.disabled = !!option && option.getAttribute('data-effort') === 'nein';
+        };
+        model.addEventListener('change', sync);
+        sync();
     });
 
     // --- a chat's page: deleting asks first ------------------------------------------------------------------

@@ -1,0 +1,30 @@
+{# A document the assistant wrote (plan 2026-12-02-agent-documents, AD-4): its HTML is agent_documents.render's
+   (escaped, then formatted); stored in «Dokumente» only by «Speichern». #}
+{% macro draft_block(d) %}
+<section class="adoc-draft" aria-label="Entwurf: {{ d.title }}">
+    <p class="adoc-draft-head"><span>Entwurf</span>{% if d.state == 'saved' %} <span class="k-muted">gespeichert</span>{% elif d.state == 'discarded' %} <span class="k-muted">verworfen</span>{% endif %}</p>
+    {% if d.state != 'discarded' %}
+    <article class="adoc-body adoc-draft-body" dir="auto">{{ d.html | safe }}</article>
+    {% if d.numbers %}<p class="adoc-notice k-small">Bitte prüfen: Diese Zahlen stehen nicht in den genannten Quellen: {{ d.numbers | join(', ') }}</p>{% endif %}
+    {% if d.unsourced %}<p class="k-muted k-small">{{ d.unsourced }} {{ 'Absatz' if d.unsourced == 1 else 'Absätze' }} ohne Quelle.</p>{% endif %}
+    {% if not d.sources %}<p class="k-muted k-small">Ohne Quellen geschrieben.</p>{% endif %}
+    {% endif %}
+    {% if agent_documents_nav is defined and agent_documents_nav and chat_id and d.turn %}
+    {% if d.state == 'saved' %}
+    {% if d.document_id %}<p class="adoc-actions"><a class="btn btn-secondary" href="{{ url_for('agent_documents.show', document_id=d.document_id) }}">In «Dokumente» öffnen</a></p>{% else %}<p class="k-muted k-small">Das Dokument wurde gelöscht.</p>{% endif %}
+    {% elif not d.state %}
+    <div class="adoc-actions">
+        <form method="post" action="{{ url_for('agent_documents.save_draft', chat_id=chat_id, turn=d.turn) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button type="submit" class="btn btn-primary">Speichern</button>
+        </form>
+        <form method="post" action="{{ url_for('agent_documents.discard_draft', chat_id=chat_id, turn=d.turn) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button type="submit" class="btn btn-secondary">Verwerfen</button>
+        </form>
+    </div>
+    <p class="k-muted k-small">Nach dem Speichern steht es in «Dokumente» und kurz darauf in der Suche.</p>
+    {% endif %}
+    {% endif %}
+</section>
+{% endmacro %}

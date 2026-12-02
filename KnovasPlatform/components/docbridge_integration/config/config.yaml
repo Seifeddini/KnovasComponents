@@ -250,6 +250,13 @@ identity:
   enabled: "${IDENTITY_ENABLED:-true}"
   broker_key_dir: "${PLATFORM_BROKER_KEY_DIR:-/app/secrets/broker}"
 
+# Dokumente: Markdown documents that AI agents and people write, view, edit and download; the Brain ingests them.
+# Off unless switched on; needs identity.enabled. The files live under path, on the Platform's data volume.
+# Plan: docs/superpowers/plans/2026-12-02-agent-documents.md
+agent_documents:
+  enabled: "${AGENT_DOCUMENTS_ENABLED:-false}"
+  path: "${AGENT_DOCUMENTS_PATH:-/app/data/agent-documents}"
+
 # Experimente: hypotheses, measurements, evaluations and decisions of any
 # domain (engineering, marketing, sales, product, ...), searchable with Knovas.
 # Visible only to people with the role experimenter or experiments_manager.
@@ -405,6 +412,9 @@ assistant:
   enabled: "${ASSISTANT_ENABLED:-aus}"
   provider: "${ASSISTANT_PROVIDER:-knovas}"
   model: "${ASSISTANT_MODEL:-claude-opus-5-5}"
+  # The default effort of Claude's answers (low, medium, high, xhigh, max); a chat may choose another for its own
+  # answers, and so may its model (PMVP-25 follow-up).
+  effort: "${ASSISTANT_EFFORT:-medium}"
   # «Brain-Werkzeuge» (PMVP-20 brain-mcp): passages (the default), brain_mcp, or brain_graph («Wissensgraph»,
   # PMVP-20 brain-graph: Claude reads the knowledge graph with tools the Platform runs), and the Knovas MCP gateway
   # Claude calls for brain_mcp.
@@ -414,6 +424,9 @@ assistant:
   # «Ohne Beleg» (the founder, 2026-11-28): aus (the default) only counts the statements the check removed; an
   # stores them with the answer and shows them apart, marked «nicht belegt».
   show_unchecked: "${ASSISTANT_SHOW_UNCHECKED:-aus}"
+  # Free replies (the founder, 2026-12-02): an shows a reply of an answer that looked nothing up as the model wrote
+  # it, labelled as without a source and unchecked; aus (the default) keeps every rule. brain_mcp, brain_graph only.
+  free_replies: "${ASSISTANT_FREE_REPLIES:-aus}"
   # Node hits beside document hits (SS-963 NS-4), passages mode only: aus (the default) or an.
   node_passages: "${ASSISTANT_NODE_PASSAGES:-aus}"
 

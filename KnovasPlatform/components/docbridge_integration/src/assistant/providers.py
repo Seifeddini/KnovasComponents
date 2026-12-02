@@ -1,7 +1,7 @@
 """The language model the customer chooses for the Knovas Assistent (PMVP-25).
 
 Founder, 2026-11-21: the Platform calls the language model itself, and the customer chooses the provider on the
-Platform's settings page. Four installation-wide settings of the registry (``platform_settings.REGISTRY``) decide,
+Platform's settings page. Five installation-wide settings of the registry (``platform_settings.REGISTRY``) decide,
 read through its ``Resolver`` per request, so a change applies without a restart:
 
 - ``assistant.enabled``: ``an`` or ``aus`` (``aus`` by default; ``ASSISTANT_ENABLED`` pins it). Off,
@@ -9,11 +9,14 @@ read through its ``Resolver`` per request, so a change applies without a restart
 - ``assistant.provider``: ``knovas`` (the Core's ``/secured/llm/generate``, ``core.make_generate``, unchanged) or
   ``anthropic`` (Claude, ``make_anthropic_generate`` here).
 - ``assistant.model``: with ``anthropic``, one of ``ANTHROPIC_MODELS`` (``claude-opus-5-5`` by default).
+- ``assistant.effort``: the default effort, one of ``ANTHROPIC_EFFORTS`` (``medium`` by default). A chat may choose
+  another model of the connection and another effort for its own answers (``assistant.choice``, PMVP-25 follow-up).
 - ``assistant.anthropic_api_key``: the secret, sealed by the registry's ``SecretBox``.
 
 ``make_anthropic_generate`` gives the same ``generate(*, system_instruction, messages, max_tokens) -> str`` the
 service takes from ``core.make_generate``, so the service and the check do not change. One request with the
-official SDK (``client.beta.messages.create``): effort ``medium``, the server-side fallback on a policy decline,
+official SDK (``client.beta.messages.create``): the effort of the settings or the chat (``medium`` by
+default), the server-side fallback on a policy decline,
 no temperature (the current models refuse it) and no thinking setting (adaptive is the default and cannot be
 switched off on Opus 5.5). ``max_tokens`` is at least ``ANTHROPIC_MIN_MAX_TOKENS``: thinking counts against it, and
 a cut answer loses statements. The client waits ``ANTHROPIC_TIMEOUT_SECONDS`` and never retries (the coordinator,
@@ -79,6 +82,9 @@ logger = logging.getLogger(__name__)
 SETTING_ENABLED = "assistant.enabled"
 SETTING_PROVIDER = "assistant.provider"
 SETTING_MODEL = "assistant.model"
+#: The default effort of an answer (PMVP-25 follow-up): one of ``ANTHROPIC_EFFORTS``, ``medium`` by default. A chat
+#: may choose another (``assistant.choice``); a model of ``PREVIOUS_GENERATION_MODELS`` is asked without one.
+SETTING_EFFORT = "assistant.effort"
 SETTING_API_KEY = "assistant.anthropic_api_key"
 #: OpenAI's key (DEC-0086). A secret of the same registry, never a second store. Further connections:
 #: ``assistant.backends``.
@@ -90,6 +96,9 @@ SETTING_BRAIN_MCP_KEY = "assistant.brain_mcp_key"
 #: <<Ohne Beleg>> (the founder, 2026-11-28): whether the statements the check removed are stored and shown apart
 #: (``an``; the environment also takes ``true`` and the other values of ``ON_VALUES``) or only counted (``aus``).
 SETTING_SHOW_UNCHECKED = "assistant.show_unchecked"
+#: Free replies (the founder, 2026-12-02): whether a reply of an answer that called no tool is shown as the model
+#: wrote it (``assistant.conversation``). Off by default; the modes brain_mcp and brain_graph only.
+SETTING_FREE_REPLIES = "assistant.free_replies"
 #: Node hits as passages (SS-963 NS-4). Off until someone turns it on. ``an`` uses the same values as the switch.
 SETTING_NODE_PASSAGES = "assistant.node_passages"
 
@@ -132,6 +141,9 @@ ANTHROPIC_MAX_RETRIES = 0
 #: Core's model); here it is raised to this.
 ANTHROPIC_MIN_MAX_TOKENS = 8_000
 ANTHROPIC_EFFORT = "medium"
+#: The effort levels ``output_config.effort`` takes on the current models of ``ANTHROPIC_MODELS`` (Opus 5.5, Sonnet 5.5,
+#: Haiku 5.5: all five), lowest first. Haiku 4.5 takes none (``PREVIOUS_GENERATION_MODELS``).
+ANTHROPIC_EFFORTS = ("low", "medium", "high", "xhigh", "max")
 ANTHROPIC_BETAS = ("server-side-fallback-2026-07-01",)
 ANTHROPIC_FALLBACKS = "default"
 #: The models whose <<Wissensgraph>> requests run in fast mode (``speed: "fast"``, the founder, 2026-11-30: an
@@ -151,15 +163,27 @@ def fast_mode_for(name: str) -> bool:
     return os.environ.get(FAST_MODE_ENV, "").strip().lower() not in _FAST_MODE_OFF
 
 
-def model_fields(name: str, extra_betas: tuple = ()) -> Dict[str, Any]:
-    """The request fields that depend on the model, in the order every request sends them: ``output_config`` (effort
-    medium), ``betas`` (the server-side fallback's, then ``extra_betas``) and ``fallbacks``. A model of
-    ``PREVIOUS_GENERATION_MODELS`` takes none of the three: it gets only ``betas`` with ``extra_betas`` (the MCP
-    connector's), and nothing when there are none. The current models' requests are exactly as before."""
-    if name in PREVIOUS_GENERATION_MODELS:
+def chosen_effort(value: Any) -> Optional[str]:
+    """The effort a value names (one of ``ANTHROPIC_EFFORTS``), or None for one that is not offered."""
+    text = str(value).strip().lower() if isinstance(value, str) else ""
+    return text if text in ANTHROPIC_EFFORTS else None
+
+
+def takes_effort(name: str) -> bool:
+    """Whether a model is asked with an effort: every offered model but those of ``PREVIOUS_GENERATION_MODELS``."""
+    return name not in PREVIOUS_GENERATION_MODELS
+
+
+def model_fields(name: str, extra_betas: tuple = (), effort: Any = None) -> Dict[str, Any]:
+    """The request fields that depend on the model, in the order every request sends them: ``output_config``
+    (``effort``, when it is one of ``ANTHROPIC_EFFORTS``; otherwise ``ANTHROPIC_EFFORT``, medium), ``betas`` (the
+    server-side fallback's, then ``extra_betas``) and ``fallbacks``. A model of ``PREVIOUS_GENERATION_MODELS`` takes
+    none of the three, whatever ``effort`` says: it gets only ``betas`` with ``extra_betas`` (the MCP connector's),
+    and nothing when there are none. Without an effort the current models' requests are exactly as before."""
+    if not takes_effort(name):
         return {"betas": list(extra_betas)} if extra_betas else {}
-    return {"output_config": {"effort": ANTHROPIC_EFFORT}, "betas": list(ANTHROPIC_BETAS) + list(extra_betas),
-            "fallbacks": ANTHROPIC_FALLBACKS}
+    return {"output_config": {"effort": chosen_effort(effort) or ANTHROPIC_EFFORT},
+            "betas": list(ANTHROPIC_BETAS) + list(extra_betas), "fallbacks": ANTHROPIC_FALLBACKS}
 #: HTTP answers that mean "busy, ask again later": rate limited, overloaded.
 BUSY_STATUSES = frozenset({429, 529})
 
@@ -188,7 +212,7 @@ def chosen_mode(value: Any) -> Optional[str]:
 def make_anthropic_generate(*, api_key: Value, model: Value = DEFAULT_ANTHROPIC_MODEL,
                             client_factory: Optional[ClientFactory] = None,
                             time_left: Optional[Callable[[], float]] = None,
-                            allowed: Value = None) -> GenerateFn:
+                            allowed: Value = None, effort: Value = None) -> GenerateFn:
     """``generate(*, system_instruction, messages, max_tokens) -> str`` through Claude.
 
     ``api_key`` and ``model`` are values or callables giving them; callables are asked on every call (the
@@ -198,7 +222,8 @@ def make_anthropic_generate(*, api_key: Value, model: Value = DEFAULT_ANTHROPIC_
     ``ANTHROPIC_TIMEOUT_SECONDS`` and that by the wall clock, however slowly Anthropic answers (the client's own
     timeout bounds each read only): it runs in a worker thread (``assistant.core.call_within``), and past its time
     the client is closed and the answer fails as a timeout, which the answer's deadline reads as busy. Without
-    ``time_left``, the client waits ``ANTHROPIC_TIMEOUT_SECONDS`` per read, as before.
+    ``time_left``, the client waits ``ANTHROPIC_TIMEOUT_SECONDS`` per read, as before. ``effort`` (a value or a
+    callable, asked on every call): the request's ``output_config.effort`` (``model_fields``); medium without one.
     """
 
     def generate(*, system_instruction: str, messages: List[Dict[str, str]], max_tokens: int) -> str:
@@ -218,7 +243,7 @@ def make_anthropic_generate(*, api_key: Value, model: Value = DEFAULT_ANTHROPIC_
             "max_tokens": max(int(max_tokens), ANTHROPIC_MIN_MAX_TOKENS),
             "system": system_instruction,
             "messages": [{"role": m["role"], "content": m["content"]} for m in messages],
-            **model_fields(name),
+            **model_fields(name, effort=_read(effort)),
         }
         import anthropic  # the SDK; imported here so that the settings page does not load it
 
@@ -366,7 +391,7 @@ AskFn = Callable[..., BrainCall]
 
 def make_brain_mcp_ask(*, api_key: Value, model: Value = DEFAULT_ANTHROPIC_MODEL, gateway_url: Value = None,
                        gateway_key: Value, client_factory: Optional[ClientFactory] = None,
-                       clock: Callable[[], float] = time.monotonic) -> AskFn:
+                       clock: Callable[[], float] = time.monotonic, effort: Value = None) -> AskFn:
     """``ask(*, system_instruction, messages, max_tokens, deadline_at, min_seconds) -> BrainCall`` through Claude
     with the MCP connector, against the Knovas MCP gateway (\u00abBrain-Werkzeuge\u00bb).
 
@@ -413,7 +438,7 @@ def make_brain_mcp_ask(*, api_key: Value, model: Value = DEFAULT_ANTHROPIC_MODEL
             "max_tokens": max(int(max_tokens), ANTHROPIC_MIN_MAX_TOKENS),
             "system": system_instruction,
             "messages": [{"role": m["role"], "content": m["content"]} for m in messages],
-            **model_fields(name, (BRAIN_MCP_BETA,)),
+            **model_fields(name, (BRAIN_MCP_BETA,), effort=_read(effort)),
             "mcp_servers": [{"type": "url", "url": url, "name": BRAIN_MCP_SERVER_NAME,
                              "authorization_token": token}],
             "tools": [{"type": "mcp_toolset", "mcp_server_name": BRAIN_MCP_SERVER_NAME,
@@ -593,7 +618,7 @@ TurnFn = Callable[..., Any]
 
 def make_brain_graph_turn(*, api_key: Value, model: Value = DEFAULT_ANTHROPIC_MODEL,
                           client_factory: Optional[ClientFactory] = None,
-                          clock: Callable[[], float] = time.monotonic) -> TurnFn:
+                          clock: Callable[[], float] = time.monotonic, effort: Value = None) -> TurnFn:
     """``turn(*, system_instruction, messages, tools, tool_choice, max_tokens, deadline_at, min_seconds) -> response``:
     one request of \u00abWissensgraph\u00bb's tool loop (``assistant.brain_graph``), with client tools the Platform runs.
 
@@ -629,7 +654,7 @@ def make_brain_graph_turn(*, api_key: Value, model: Value = DEFAULT_ANTHROPIC_MO
             "messages": [{"role": m["role"], "content": m["content"]} for m in messages],
             "tools": list(tools),
             "tool_choice": dict(tool_choice),
-            **model_fields(name),
+            **model_fields(name, effort=_read(effort)),
         }
         import anthropic  # the SDK; imported here so that the settings page does not load it
 

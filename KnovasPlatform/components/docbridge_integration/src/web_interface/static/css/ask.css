@@ -438,6 +438,8 @@
     color: var(--k-color-text);
     resize: vertical;
 }
+/* ask.js fits the height to the text; without it the person drags the box. */
+.ask-again-input.is-growing { resize: none; max-height: calc(var(--k-space-5xl) * 2); }
 .ask-again-input:focus { outline: none; }
 
 /* --- the waiting line under a box (PMVP-24) ---------------------------------- */
@@ -730,3 +732,29 @@
     color: var(--k-color-text-strong);
     overflow-wrap: anywhere;
 }
+
+/* --- the model and the effort of a question (PMVP-25 follow-up, _assistant_choice.html) ---------------------- */
+/* A row of its own under the box: inside the composer on a chat, under the search box on the search page. */
+.ask-again { flex-wrap: wrap; }
+.ask-choice {
+    display: flex;
+    flex-wrap: wrap;
+    flex-basis: 100%;
+    order: 3;
+    gap: var(--k-space-sm);
+    align-items: center;
+    margin-top: var(--k-space-2xs);
+    font-size: var(--k-text-sm);
+    color: var(--k-gray-600);
+}
+.ask-choice[hidden] { display: none; }
+.ask-choice-field { display: inline-flex; align-items: center; gap: var(--k-space-2xs); }
+.ask-choice-select {
+    padding: var(--k-space-3xs) var(--k-space-xs);
+    border: 1px solid var(--k-color-border);
+    border-radius: var(--k-radius-md);
+    background: var(--k-white);
+    color: inherit;
+    font: inherit;
+}
+.ask-choice-select:disabled { opacity: 0.5; }

@@ -43,10 +43,13 @@
     <link rel="icon" href="{{ url_for('static', filename='img/favicon.svg') }}" type="image/svg+xml">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v={{ asset_version }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/ask.css') }}?v={{ asset_version }}">
+    {% if agent_documents_nav is defined and agent_documents_nav %}<link rel="stylesheet" href="{{ url_for('static', filename='css/agent_documents.css') }}?v={{ asset_version }}">{% endif %}
     <link rel="stylesheet" href="{{ url_for('static', filename='css/ask_graph.css') }}?v={{ asset_version }}">
 </head>
 <body>
 {% import "_parts.html" as parts %}
+{% from "_agent_draft.html" import draft_block with context %}
+{% import "_assistant_choice.html" as choice %}
 {% macro sources(items) %}
 <ol class="ask-sources">
     {% for p in items %}
@@ -170,6 +173,7 @@
 {% endif %}
 {% elif t.status == 'no_answer' %}
 {% if t.reply %}{{ said(t.reply) }}{% else %}<p class="ask-message">{{ t.message }}</p>{% endif %}
+{%- if t.draft %}{{ draft_block(t.draft) }}{% endif %}
 {% if t.removed %}<p class="ask-removed k-muted k-small">{{ t.removed }}</p>{% endif %}
 {%- if t.inline %}<div class="ask-answer is-unchecked-only">{% for group in t.inline %}{{ inline_items(group) }}{% endfor %}</div>{% endif %}
 {%- if t.unchecked %}{{ unchecked_block(t.unchecked) }}{% endif %}
@@ -240,6 +244,9 @@
                 <form class="ask-again" method="post" action="{{ url_for('assistant.ask') }}">
                 {% endif %}
                     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                    {# The model and the effort (PMVP-25 follow-up): first in the form, drawn as the row under the box
+                       (ask.css, order). On a chat preselected with the chat's own choice. #}
+                    {{ choice.fields(chat_picker) }}
                     <label class="ask-sr" for="askAgain">{% if chat_id %}Nachfrage{% else %}Neue Frage{% endif %}</label>
                     <textarea class="ask-again-input" id="askAgain" name="question" rows="1" autocomplete="off"
                               placeholder="Nachricht schreiben…" required>{{ box_value }}</textarea>
@@ -252,6 +259,13 @@
                     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                     <button type="submit" class="ask-delete-button">Gespräch löschen</button>
                 </form>
+                {% if agent_documents_nav is defined and agent_documents_nav %}
+                {# Dokumente: the assistant writes this chat as a document for the signed-in person. #}
+                <form class="ask-save-document" method="post" action="{{ url_for('agent_documents.from_chat', chat_id=chat_id) }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                    <button type="submit" class="ask-delete-button">Als Dokument speichern</button>
+                </form>
+                {% endif %}
                 {% endif %}
                 </div>
             {% endif %}

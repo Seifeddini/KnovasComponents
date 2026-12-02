@@ -686,6 +686,12 @@ def create_app(config_path: Optional[str] = None):
             # (by the registry, once per change) and keeps the feature off.
             custom_views_registry.refusal()
 
+    # Dokumente: agent documents (docs/superpowers/plans/2026-12-02-agent-documents.md). Off unless
+    # AGENT_DOCUMENTS_ENABLED, and never without per-user accounts; the routes are not registered otherwise.
+    from agent_documents.settings import load_settings as load_agent_documents_settings
+
+    agent_documents_settings = load_agent_documents_settings(config, identity_enabled=identity_gate is not None)
+
     weak_secret_values = {
         '',
         'change-me',
@@ -979,6 +985,14 @@ def create_app(config_path: Optional[str] = None):
         # A chat's two forms (PMVP-23): the follow-up and the delete, each checked in its handler the same way.
         'assistant.follow_up',
         'assistant.delete_chat',
+        # Dokumente's form posts (agent_documents_routes.FORM_ENDPOINTS): each checks its hidden csrf_token first.
+        'agent_documents.create',
+        'agent_documents.save',
+        'agent_documents.restore',
+        'agent_documents.delete',
+        'agent_documents.from_chat',
+        'agent_documents.save_draft',
+        'agent_documents.discard_draft',
     })
 
     @app.before_request
@@ -1475,6 +1489,7 @@ def create_app(config_path: Optional[str] = None):
             'experiments_nav': _experiments_nav(),
             'custom_views_nav': _custom_views_nav(),
             'builder_nav': _builder_nav(),
+            'agent_documents_nav': agent_documents_settings.enabled,
         }
 
     def _greeting() -> str:
@@ -1615,6 +1630,27 @@ def create_app(config_path: Optional[str] = None):
                           pdf_preview=lambda: pdf_inline_in_browser, page_context=lambda: {
                               **_sidebar_context(), 'app_title': web_app_title, 'brand': web_brand,
                               'csrf_token': _ensure_csrf_token(), 'asset_version': _static_asset_version()})
+
+        if agent_documents_settings.enabled:
+            from agent_documents.brain import BrainSyncJob
+            from web_interface.agent_documents_routes import create_agent_documents_blueprint
+
+            app.register_blueprint(create_agent_documents_blueprint(
+                gate=identity_gate, root=agent_documents_settings.path, csrf_valid=_csrf_token_is_valid,
+                page_context=lambda: {**_sidebar_context(), 'app_title': web_app_title, 'brand': web_brand,
+                                      'csrf_token': _ensure_csrf_token(), 'asset_version': _static_asset_version()}))
+            from agent_documents.store import DocumentStore as AgentDocumentStore
+
+            app.extensions['agent_documents'] = {
+                'settings': agent_documents_settings, 'brain': None,
+                # Whether an agent wrote the document first (a source's label in the Knovas Assistent).
+                'by_agent': lambda document_id: bool(AgentDocumentStore(
+                    identity_gate.connection(), agent_documents_settings.path).get(document_id).created_by_agent),
+            }
+            if not app.testing:
+                app.extensions['agent_documents']['brain'] = BrainSyncJob(
+                    connect=identity_gate.open_connection, client=api_client, root=agent_documents_settings.path,
+                    keep_running=lambda: not app.testing).start()
 
         from builder.publisher import BrainRunnerEngine
         from builder.store import WorkspaceStore

@@ -195,10 +195,20 @@ REGISTRY: Dict[str, Setting] = {s.key: s for s in (
             "2026): claude-opus-5-5 4 / 20, der Standard und am genauesten; claude-sonnet-5-5 2 / 10; "
             "claude-haiku-5-5 0,10 / 0,50, am g\u00fcnstigsten; claude-haiku-4-5 1 / 5, \u00e4ltere Generation, zum "
             "Vergleich mit einem kleineren Modell. Ein Modell von OpenAI, und jedes weitere Modell eines Anschlusses, "
-            "wird unter Sprachmodelle gewählt, nicht in dieser Liste.",
+            "wird unter Sprachmodelle gewählt, nicht in dieser Liste. Das gewählte Modell ist der Standard: Im "
+            "Gespräch kann jede Person für ihre Fragen ein anderes Modell des Anschlusses wählen.",
             "choice", "installation", env=("ASSISTANT_MODEL",),
             choices=("claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-haiku-4-5"),
             fallback="claude-opus-5-5"),
+    # The default effort (PMVP-25 follow-up): output_config.effort of every Claude request, unless the chat chose
+    # another (src/assistant/choice.py). The choices are providers.ANTHROPIC_EFFORTS.
+    Setting("assistant.effort", "Effort des Knovas Assistenten",
+            "Nur mit anthropic. Wie gründlich Claude überlegt, bevor es antwortet: low, medium (Standard), high, "
+            "xhigh oder max. Höher ist gründlicher, aber langsamer und teurer. Das ist der Standard: Im Gespräch kann "
+            "jede Person für ihre Fragen einen anderen wählen. claude-haiku-4-5 kennt keinen Effort und antwortet "
+            "ohne. Mit openai oder knovas gilt er nicht.",
+            "choice", "installation", env=("ASSISTANT_EFFORT",),
+            choices=("low", "medium", "high", "xhigh", "max"), fallback="medium"),
     Setting("assistant.anthropic_api_key", "Schlüssel für die Claude API (Knovas Assistent)",
             "Nur mit anthropic. Ein eigener Schlüssel, nicht der des Ansichten-Assistenten: Dieser hier bekommt "
             "Textstellen aus den Dokumenten des Mandanten. Wird nur geschrieben, nie angezeigt. „Verbindung testen“ "
@@ -241,6 +251,14 @@ REGISTRY: Dict[str, Setting] = {s.key: s for s in (
             "Antwort und \u00f6ffnen kein Dokument. Aus: Sie werden wie bisher nur gez\u00e4hlt, nicht gespeichert und "
             "nicht angezeigt.",
             "choice", "installation", env=("ASSISTANT_SHOW_UNCHECKED",), choices=("aus", "an"), fallback="aus"),
+    # Free replies (the founder, 2026-12-02): read per answer by assistant/core.py; brain_mcp and brain_graph only.
+    Setting("assistant.free_replies", "Freie Antworten ohne Quelle",
+            "an oder aus (Standard: aus). An: Schl\u00e4gt der Assistent f\u00fcr eine Nachricht nichts nach (Gespr\u00e4ch, "
+            "R\u00fcckfrage, Hilfe beim Formulieren), erscheint seine Antwort so, wie er sie schreibt, mit dem Hinweis "
+            "\u00abohne Quelle\u00bb. Sie ist nicht gepr\u00fcft und kann falsch sein. Aussagen aus Ihren Daten brauchen "
+            "weiterhin eine Quelle. Nur mit brain_mcp und brain_graph. Aus: Antworten ohne Quelle bleiben kurz, ohne "
+            "Zahlen und Namen.",
+            "choice", "installation", env=("ASSISTANT_FREE_REPLIES",), choices=("aus", "an"), fallback="aus"),
     # Node hits beside document hits (SS-963 NS-4). Off until NS-6 turns it on for a tenant. Passages mode only.
     Setting("assistant.node_passages", "Knoten als Textstellen",
             "an oder aus (Standard: aus). An: Die Passagen-Antwort nimmt Knoten-Treffer aus der Suche als "

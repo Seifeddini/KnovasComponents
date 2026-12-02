@@ -24,6 +24,7 @@ from flask import Blueprint, Flask
 
 from assistant import brain_graph, check, graph_reads as gr, providers
 from assistant.brain_graph import BrainGraphService, GraphReply
+from assistant.conversation import NOT_LOOKED_UP_TEXT
 from assistant.errors import CoreBusy, CoreFailed
 from assistant.service import BUSY_TEXT, FAILED_TEXT, NO_ANSWER_TEXT
 from test_assistant_providers import REAL_SDK_CLIENT
@@ -299,8 +300,9 @@ def test_a_greeting_needs_no_tool_and_no_passage():
 
 
 def test_no_answer_without_tools():
+    """Nothing was looked up: the page asks back and never says that the sources hold nothing (2026-12-02)."""
     reply = service(FakeAnthropic(message(text(lines({"no_answer": True}))))).answer(QUESTION)
-    assert reply.status == "no_answer" and reply.message == NO_ANSWER_TEXT and reply.passages == []
+    assert reply.status == "no_answer" and reply.message == NOT_LOOKED_UP_TEXT and reply.passages == []
 
 
 # --- the passages and the tools ----------------------------------------------------------------------------------

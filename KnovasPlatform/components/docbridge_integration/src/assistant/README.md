@@ -429,6 +429,7 @@ display; with the default nothing changes.
 | Entry | Values | Default | Pinned by |
 |---|---|---|---|
 | `assistant.show_unchecked` («Nicht belegte Aussagen anzeigen», installation) | `aus`, `an` (the environment also takes `true`, `on`, `yes`, `ja`, `1`) | `aus` | `ASSISTANT_SHOW_UNCHECKED` |
+| `assistant.free_replies` («Freie Antworten ohne Quelle», installation; brain_mcp and brain_graph only: a reply of an answer without a tool call is shown as written, `conversation.check_replies(..., free=True)`) | `aus`, `an` (the environment also takes `true`, `on`, `yes`, `ja`, `1`) | `aus` | `ASSISTANT_FREE_REPLIES` |
 
 - **The check is unchanged.** `check.check_answer` decides what is shown and counted, as before. Only when it
   removed a statement, `check.removed_statements` reads the answer a second time (`check_answer_keeping`, the same
