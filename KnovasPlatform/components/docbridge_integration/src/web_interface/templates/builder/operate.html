@@ -38,6 +38,7 @@
     <a href="#b-op-lint">Ordnung <span class="b-tab-count">{{ lint.values() | sum(attribute='count') }}</span></a>
     <a href="#b-op-coverage">Abdeckung</a>
     {% if builder_access and builder_access.via == 'role' %}<a href="{{ url_for('builder.connection_page') }}">Verbindung</a>
+    {% if builder_access.may('manage') %}<a href="{{ url_for('builder.sync_overview') }}">Synchronisation</a>{% endif %}
     <a href="{{ url_for('builder.approvals_page') }}">Freigaben</a>{% endif %}
 </nav>
 

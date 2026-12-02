@@ -320,6 +320,67 @@ CODES: Mapping[str, Mapping[str, str]] = {
         "explanation": "Die Komponente meldet, dass sie eine ihrer Quellen nicht lesen kann.",
         "fix": "Die Seite der Komponente nennt je Quelle, was zu tun ist; danach «Verbindung prüfen».",
     },
+    # The sync overview (SS-1220): one sentence of what to do, for each state the page can show.
+    "component_online": {
+        "title": "Online",
+        "explanation": "Die Komponente hat sich frisch gemeldet und keine offenen Fehler genannt.",
+        "fix": "",
+    },
+    "component_offline": {
+        "title": "Offline",
+        "explanation": "Die Komponente hat sich länger nicht gemeldet, als ihre Frist erlaubt.",
+        "fix": "Am Standort «docker compose ps» und «docker compose logs» prüfen, und ob der Rechner die Plattform "
+               "erreicht. Sonst die Komponente neu anmelden.",
+    },
+    "component_unreachable": {
+        "title": "Am Standort nicht erreichbar",
+        "explanation": "Knovas Link läuft, erreicht die Komponente daneben aber nicht.",
+        "fix": "Am Standort «docker compose ps» der Komponente prüfen und sie neu starten.",
+    },
+    "component_degraded": {
+        "title": "Eingeschränkt",
+        "explanation": "Die Komponente meldet offene Fehler oder eine Quelle, die sie nicht lesen kann.",
+        "fix": "Die Codes auf der Seite der Komponente ansehen und den dort genannten Schritt ausführen, danach "
+               "«Verbindung prüfen».",
+    },
+    "component_degraded_unnamed": {
+        "title": "Eingeschränkt",
+        "explanation": "Die Komponente meldet sich als eingeschränkt und nennt keinen Fehlercode.",
+        "fix": "«docker compose logs» der Komponente am Standort ansehen und sie neu starten, wenn sie nicht "
+               "weiterkommt.",
+    },
+    "link_probe_stale": {
+        "title": "Probe zu alt",
+        "explanation": "Knovas Link meldet sich, eine gelungene Probe über den Arbeitskanal fehlt aber oder ist älter "
+                       "als die Frist.",
+        "fix": "Auf der Seite des Standorts «Jetzt prüfen». Bleibt es gelb, die ausgehende Verbindung des Standorts "
+               "zu Knovas prüfen.",
+    },
+    "component_paused": {
+        "title": "Pausiert",
+        "explanation": "Die Komponente ist pausiert und führt nichts aus.",
+        "fix": "«Fortsetzen» auf der Seite der Komponente, wenn sie wieder laufen soll.",
+    },
+    "component_pending": {
+        "title": "Wartet auf die Anmeldung",
+        "explanation": "Ein Einmal-Token ist ausgegeben, die Komponente hat sich damit noch nicht angemeldet.",
+        "fix": "Die Komponente mit dem Einmal-Token anmelden. Ist es weg oder abgelaufen, «Neues Einmal-Token» erzeugen.",
+    },
+    "component_revoked": {
+        "title": "Widerrufen",
+        "explanation": "Zertifikat und Steuer-Token gelten nicht mehr.",
+        "fix": "Die Zeile löschen oder die Komponente neu anmelden. Das alte Zertifikat gilt nicht mehr.",
+    },
+    "component_unenrolled": {
+        "title": "Nicht angemeldet",
+        "explanation": "Der Dienst läuft auf dieser Plattform, ohne dass jemand ihn angemeldet hat.",
+        "fix": "«Anmelden» vergibt das Einmal-Token von heute. Die Komponente meldet sich damit selbst an.",
+    },
+    "held_removal": {
+        "title": "Entfernungen warten",
+        "explanation": "Der Löschschutz hält Entfernungen an, bis eine Person sie freigibt oder ablehnt.",
+        "fix": "Freigeben oder ablehnen. Freigeben braucht einen Grund und die Berechtigung «Veröffentlichen».",
+    },
     "mapping_stale": {
         "title": "Zuordnung veraltet",
         "explanation": "Die Quelle wurde länger nicht gelesen, als die Frische der Zuordnung erlaubt.",

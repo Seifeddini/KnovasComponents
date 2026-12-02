@@ -1,0 +1,68 @@
+{# «Betrieb» › «Synchronisation» (SS-1220, DEC-0094): one list of the tenant's sync components.
+   Expects overview (builder.overview.build), enrol_url, may_publish. People who may manage sites only. #}
+{% extends 'builder/_base.html' %}
+{% from 'builder/_alerts.html' import alerts_box %}
+{% block title %}Synchronisation{% endblock %}
+{% block main %}
+<header class="b-page-head">
+    <p class="b-step-count b-small"><a href="{{ url_for('builder.stage', slug='betrieb') }}">Betrieb</a> · Synchronisation · <a href="{{ url_for('builder.connection_page') }}">Verbindung</a> · <a href="{{ url_for('builder.approvals_page') }}">Freigaben</a></p>
+    <h1 class="b-h1">Synchronisation</h1>
+    <p class="b-muted">Jede Komponente, die Daten zwischen den Quellen der Firma und dem Brain bewegt: ob sie läuft, ob sie gesund ist, und was zu tun ist, wenn nicht. Der Stand wird beim Öffnen aus dem berechnet, was die Komponenten selbst gemeldet haben.</p>
+</header>
+<div data-sync-overview data-enrol-url="{{ enrol_url }}">
+{{ alerts_box(overview.alerts) }}
+{% if overview.rows %}
+<div class="b-table-wrap">
+    <table class="b-table b-table--compact">
+        <thead>
+            <tr>
+                <th scope="col">Komponente</th>
+                <th scope="col">Art</th>
+                <th scope="col">Standort</th>
+                <th scope="col">Version</th>
+                <th scope="col">Zustand</th>
+                <th scope="col">Grund und nächster Schritt</th>
+                <th scope="col">Letzter Herzschlag</th>
+                <th scope="col">Letzter Lauf</th>
+                <th scope="col">Zuletzt gelesen</th>
+                <th scope="col" class="is-num">Zurückgehalten</th>
+            </tr>
+        </thead>
+        <tbody>
+        {% for r in overview.rows %}
+            <tr data-sync-row="{{ r.name }}" data-sync-state="{{ r.state }}" data-sync-kind="{{ r.kind }}" {% if r.local %}data-sync-local{% endif %}>
+                <th scope="row">{% if r.id %}<a class="b-link-strong" href="{{ url_for('builder.component_page', component_id=r.id) }}">{{ r.name }}</a>{% else %}{{ r.name }}{% endif %}</th>
+                <td>{{ r.kind_label }}</td>
+                <td>{{ r.site or '–' }}</td>
+                <td class="b-mono">{{ r.version or '–' }}{% if r.digest %}<br><span class="b-small" title="{{ r.digest }}">{{ r.digest[:12] }}</span>{% endif %}</td>
+                <td><span class="b-tag b-reg-state is-{{ r.state }}"><span class="b-tag-dot"></span>{{ r.state_label }}</span></td>
+                <td data-sync-reason="{{ r.reason.code }}">
+                    <span>{{ r.reason.text }}</span>
+                    {% if r.reason.fix %}<br><span class="b-small" data-sync-next>{{ r.reason.fix }}</span>{% endif %}
+                    {% if r.enrol %}
+                    <form class="b-cp-decide" data-sync-enrol data-enrol-kind="{{ r.enrol.kind }}">
+                        <label class="b-visually-hidden" for="b-sync-name-{{ r.kind }}">Name</label>
+                        <input class="b-input" id="b-sync-name-{{ r.kind }}" name="name" value="{{ r.name }}" required>
+                        <button type="submit" class="b-button b-button--primary b-button--small">Anmelden</button>
+                    </form>
+                    <p class="b-small b-callout b-callout--good" data-sync-token hidden></p>
+                    {% endif %}
+                </td>
+                <td>{{ r.last_heartbeat_at | b_datetime }}</td>
+                <td>{% if r.last_run %}{{ r.last_run.started_at | b_datetime }} · {{ {'ok': 'ok', 'held': 'zurückgehalten', 'failed': 'fehlgeschlagen', 'running': 'läuft'}.get(r.last_run.status, r.last_run.status) }}{% else %}–{% endif %}</td>
+                <td>{% if r.reads %}{% for s in r.reads %}<span data-sync-read="{{ s.key }}" {% if s.stale %}data-sync-stale{% endif %}>{{ s.name }}: {{ s.text }}</span>{% if not loop.last %}<br>{% endif %}{% endfor %}{% else %}–{% endif %}</td>
+                <td class="is-num">{% if r.held %}<span class="b-tag b-tag--warning">{{ r.held }}</span>{% else %}0{% endif %}</td>
+            </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+</div>
+<p class="b-small b-muted">Gelb und rot nennen den nächsten Schritt. «Nicht angemeldet» gibt es nur für den Knovas Connector und den Sync von GitHub dieser Plattform, und nur solange niemand sie angemeldet hat.</p>
+{% else %}
+<p class="b-muted">Keine Komponente. Unter «Verbinden» eine anmelden, oder einen Standort anlegen.</p>
+{% endif %}
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/builder/sync_overview.js') }}?v={{ asset_version }}"></script>
+{% endblock %}
