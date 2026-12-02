@@ -169,6 +169,7 @@ default.
 | PMVP-23 | follow-up questions and past chats (list, open, delete; deleted after 90 days); takes up FU-01, FU-02, FU-03, FU-06, FU-07 | built 22 Nov on `feat/pmvp-23` (33 frozen acceptance tests pass); no verification verdict yet; no migration | Siran (sensitive) |
 | PMVP-24 | waiting line, a time limit under the web server's, failure states; takes up FU-08 | built 22 Nov on `feat/pmvp-24` (from `feat/pmvp-23`); no verification verdict yet | Jannik or Siran (routine) |
 | RB-6 | the assistant as a member of roles, answering with its own claim narrowed to the person | built; no verification verdict yet | management (critical: a migration, with RB-7) |
+| PMVP-25 follow-up | model and effort chosen in the chat (only what the settings offer; kept per chat); a default effort in the settings (`assistant.effort`, Mittel) beside the default model | built 2 Dec on `cl/practical-dirac-4uo5u8`; its own tests pass; the wider suite not run; no verification verdict yet | management (critical: migration 0030) |
 
 ## Decisions taken
 
@@ -187,6 +188,7 @@ default.
 | 22 Nov | coordinator | A follow-up searches the chat's last question and the follow-up together (D1); the sidebar shows the newest 20 chats and «Alle Gespräche» (D4) |
 | 22 Nov | coordinator | After the demo tenant's question 4 lost every statement: the model is told to take numbers, dates and file numbers only from a passage's text, never from its title or file name; «ein/eine/einen…» counts as the number 1 only before a unit or quantity word (Tag, Monat, Jahr, Franken, Prozent, Hälfte, Seite, …), otherwise it is the article and not checked; an em dash before a number is no minus sign |
 | 22 Nov | founder | «Brain-Werkzeuge»: the LLM with access to the Brain's MCP tools, as an answer mode now; only without «Ein» |
+| 2 Dec | founder | A person chooses the model and the effort in the chat; the settings hold the defaults |
 
 ## Known limits and open points
 
