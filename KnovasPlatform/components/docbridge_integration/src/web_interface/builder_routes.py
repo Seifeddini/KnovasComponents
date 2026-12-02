@@ -78,7 +78,7 @@ ENDPOINT_PERMISSIONS = {
     # read with a Platform role; accepting or rejecting a write proposal needs publish (decision CL-4).
     "site_page": "manage", "create_site": "manage", "site_package": "manage", "site_rotate": "manage",
     "site_probe": "manage", "site_certificate": "manage",
-    "connection_page": "view", "approvals_page": "view", "approvals_count": "view",
+    "connection_page": "view", "sync_overview": "manage", "approvals_page": "view", "approvals_count": "view",
     "approval_accept": "publish", "approval_reject": "publish",
     # Write back v2 (FEAT-2026-11-10-write-back C-2): approving or rejecting a change set needs publish, as above.
     "change_set_approve": "publish", "change_set_reject": "publish",
@@ -228,6 +228,7 @@ def create_builder_blueprint(
     assistant_client: Optional[Callable[[], Optional[tuple]]] = None,
     tenant_graph: Optional[Callable[[], tuple]] = None,
     tenant_client: Optional[Callable[[], Any]] = None,
+    local_services: Optional[Callable[[], Mapping[str, Any]]] = None,
 ):
     """Build the /builder blueprint.
 
@@ -272,6 +273,11 @@ def create_builder_blueprint(
     over what a component that does not speak protocol v1 reports today
     (builder.adapters), or None; ``component_limits()`` the alert limits
     (builder.components.LIMITS) as the settings registry sets them (step B13).
+
+    ``local_services()`` returns ``{"knovas_connector": bool, "brain_sync": bool}``:
+    whether this process already holds the local connector client and the
+    GitHub sync (SS-1220, DEC-0094). Booleans only; the overview does not call
+    either of them. Without it, neither local row is shown.
 
     ``access_backend()`` returns the Brain's access groups and folder rules
     (builder.access_backend.BrainAccess on the Platform's client); the access
@@ -1276,21 +1282,26 @@ def create_builder_blueprint(
 
         store = _store()
         component = _component_or_404(component_id)
+        from builder import overview as overview_rules
+
         observed, runs, held = _observed(component)
         now = datetime.now(timezone.utc)
         limits = _limits()
         row = component_rules.row(observed, runs, held, now, limits)
+        events = store.events(component_id, 50) if hasattr(store, "events") else []
         stage = STAGES_BY_SLUG["verbinden"]
         return _render("builder/component.html", stage=stage, stage_number=STAGES.index(stage) + 1,
                        component=observed, row=row, runs=runs[:30], held=held, served=store.served_by(component_id),
                        checks=component_rules.check_rows(observed, store.served_by(component_id)["sources"]),
-                       events=store.events(component_id, 50) if component_rules.on_site(component) else [],
+                       events=events if component_rules.on_site(component) else [],
                        commands=store.commands(component_id) if component_rules.on_site(component) else [],
                        alerts=component_rules.alerts([observed], {component_id: runs}, {component_id: held}, now, limits),
                        chart=_run_chart(runs[:30]), kinds=component_rules.KINDS, limits=limits,
                        protocol_path=PROTOCOL_PATH,
                        days=component_rules.DAYS, sync=_component_sync(store, observed),
-                       may_manage=g.builder_access.may("manage"))
+                       may_manage=g.builder_access.may("manage"),
+                       reason=overview_rules.reason(observed, now, limits, events=events),
+                       declaration=overview_rules.declaration_panel(observed))
 
     def _component_sync(store, component) -> list:
         """The sync status of each source the component serves (KG-2): reported by Knovas Link for a component
@@ -2072,6 +2083,88 @@ def create_builder_blueprint(
         stage = STAGES_BY_SLUG["betrieb"]
         return _render("builder/connection.html", stage=stage, stage_number=STAGES.index(stage) + 1, cards=cards,
                        note=note, refresh_seconds=connection_rules.REFRESH_SECONDS)
+
+    # -------------------------------------------------------- «Synchronisation»: one list (SS-1220, DEC-0094)
+
+    def _local_flags() -> dict:
+        """Booleans the process already knows. A failure here shows no local row; it never calls a component."""
+        if local_services is None:
+            return {"knovas_connector": False, "brain_sync": False}
+        try:
+            found = local_services() or {}
+        except Exception as exc:  # noqa: BLE001 - the page still lists what is stored
+            logger.warning("Builder Synchronisation: local services not read (%s)", type(exc).__name__)
+            return {"knovas_connector": False, "brain_sync": False}
+        return {"knovas_connector": bool(found.get("knovas_connector")), "brain_sync": bool(found.get("brain_sync"))}
+
+    def _component_sources(store, component: Mapping[str, Any], everyone: list) -> list:
+        """Sources this component serves, with the last successful read Link or the component reported and the
+        shortest freshness window of the mappings that read it."""
+        if not hasattr(store, "served_by"):
+            return []
+        served = store.served_by(component["id"])
+        reported = {}
+        for other in everyone:
+            for item in (other.get("telemetry") or {}).get("sources") or []:
+                if isinstance(item, Mapping):
+                    reported[(str(item.get("workspace")), str(item.get("key")))] = item
+        models: dict = {}
+        out = []
+        for source in served["sources"]:
+            workspace, key = source.get("workspace"), source.get("key")
+            model = models.get(workspace)
+            if model is None and hasattr(store, "published_model"):
+                model = store.published_model(workspace) or {}
+                models[workspace] = model
+            ids = {m["id"] for m in served["mappings"] if m.get("workspace") == workspace and m.get("source") == key}
+            windows = []
+            for mapping in (model or {}).get("mappings") or []:
+                if (mapping.get("definition") or {}).get("id") in ids:
+                    window = ((mapping.get("definition") or {}).get("freshness") or {}).get("window")
+                    if component_rules._window(window) is not None:
+                        windows.append(window)
+            seen = reported.get((str(workspace), str(key))) or {}
+            out.append({"name": source.get("name") or key, "key": key, "workspace": workspace,
+                        "last_read_ok_at": seen.get("last_read_ok_at"), "mappings": len(ids),
+                        "freshness": min(windows, key=component_rules._window) if windows else None})
+        return out
+
+    def _sync_overview():
+        from datetime import timezone
+
+        from builder import overview as overview_rules
+
+        now, limits = datetime.now(timezone.utc), _limits()
+        store, tenant = _store(), _platform_tenant()
+        if store is None or not tenant or not hasattr(store, "components"):
+            return overview_rules.build([], runs={}, held={}, events={}, sources={}, local=_local_flags(),
+                                        now=now, limits=limits)
+        observed, runs, held, events = [], {}, {}, {}
+        for component in store.components(tenant, every=True):
+            seen, c_runs, c_held = _observed(component)
+            observed.append(seen)
+            runs[component["id"]], held[component["id"]] = c_runs, c_held
+            events[component["id"]] = store.events(component["id"], 20) if hasattr(store, "events") else []
+        sources = {c["id"]: _component_sources(store, c, observed) for c in observed}
+        built = overview_rules.build(observed, runs=runs, held=held, events=events, sources=sources,
+                                     local=_local_flags(), now=now, limits=limits)
+        logger.info("Builder Synchronisation: %d components, %d alerts", len(built["rows"]), len(built["alerts"]))
+        return built
+
+    @bp.route("/betrieb/synchronisation")
+    def sync_overview():
+        """One list of the tenant's sync components: state, why, the next step, and what is held.
+
+        People who may manage sites (permission «manage», and a Platform role rather than a grant on one
+        workspace). States are computed here from what is stored. The local «nicht angemeldet» rows come from
+        ``local_services`` and carry the enrolment the wizard already uses."""
+        refusal = _tenant_wide_or_refuse()
+        if refusal:
+            return refusal
+        stage = STAGES_BY_SLUG["betrieb"]
+        return _render("builder/sync_overview.html", stage=stage, stage_number=STAGES.index(stage) + 1,
+                       overview=_sync_overview(), enrol_url=url_for("builder.enrol_component"),
+                       may_publish=g.builder_access.may("publish"))
 
     # -------------------------------------------------------- the access window (B14)
 

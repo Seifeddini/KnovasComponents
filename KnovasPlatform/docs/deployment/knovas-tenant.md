@@ -1008,6 +1008,14 @@ already sets `LINK_PROTOCOL_V2=true` and `LINK_COMPONENTS=jira-connector` on kno
 logs `Knovas Link refused this component's token`: Link was not recreated with `LINK_COMPONENTS` (`docker compose up -d
 --force-recreate knovas-link jira-connector`).
 
+**How to check.** Builder → Betrieb → **Synchronisation** (needs «Zugänge verwalten»). Knovas Link, the sync component
+and the Jira connector are each on the list, with a state, a reason and, when the state is not healthy, one sentence
+of what to do next. Open the Jira connector and the sync component: «Anmeldung mit Protokoll 2» names the source kind,
+the actions, which conformance properties passed, `package_sha256` and `report_sha256`, and whether reading, fetching
+or writing back is offered. A Knovas Connector or the Platform's own GitHub sync that this process already holds, and
+that nobody has enrolled, shows as «nicht angemeldet» with **Anmelden** (today's one-time token). Anything else that
+never enrolled stays off the list.
+
 **3. The brain repository's source on protocol 2 (C-5).** The source's write token needs **Contents: write** and the
 target branch's protection must let it push (5.4). Builder → Betrieb → Freigaben: settle every open proposal of that
 source first. Then Quellen & Zuordnung → the source → «Änderungen dürfen zurückgeschrieben werden» on, «Aktionen der

@@ -232,7 +232,9 @@ heartbeat. A leak exposes the whole tenant, and the site cannot be revoked on it
   names. A token Link cannot read (any spelling but the one canonical encoding, a time past the year 9999, deep
   nesting) is `permit_bad_signature`, never an error (the verifier's findings on Phase A, M1, M2, L1, L2, L5). With
   the switch off a v2 job is answered `unsupported protocol_unsupported` and a declaration is ignored; 1.x jobs go
-  their 1.x way either way.
+  their 1.x way either way. The Platform keeps the declaration Link already forwards (source kind, actions, which
+  conformance properties passed, `report_sha256`, `package_sha256`) and shows it on «Betrieb › Synchronisation» and
+  on the component page. No new heartbeat field: an older Platform drops the declaration, an older connector sends none.
 
 **Logs** carry codes, counts and durations only: never a path, a document's name, a token, a permit or a certificate.
 There is no access log, because a relayed path or query may name a document.

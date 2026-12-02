@@ -48,6 +48,11 @@ contract as the Platform implements it, until KC-7a writes it down in full:
   component's heartbeat may carry ``sources: [{workspace, key, synced_commit, synced_at, checked_at, next_check_at,
   planned_commit, held_back, last_apply}]`` (check_sync), and Link's ``site.sources`` the same fields: commits,
   times, codes and counts only. A schedule may be ``{mode: commits, poll_seconds}`` (components.check_schedule).
+  A connector's declaration (protocol 2.0, inside ``site.components``) is checked and kept with its source kind,
+  streams, actions, ``conformance.passed``, ``conformance.suite``, ``conformance.report_sha256`` and
+  ``package_sha256``. The connector's name is not kept. A hash that is not 64 hex digits is refused with that
+  declaration and not stored; the rest of the heartbeat is kept. An older component sends no declaration; an older
+  Platform drops the field. «Betrieb › Synchronisation» and the component page show what was kept.
   GET  /api/connectors/v1/package
     -> {workspaces: [{workspace, files: {path: base64}}]}    the published configuration of the workspaces it serves
   POST /api/connectors/v1/runs

@@ -1,0 +1,42 @@
+{# «Betrieb» › «Synchronisation» (SS-1220): the state first, then the component's own name.
+   Expects overview, enrol_url. #}
+{% extends 'builder/_base.html' %}
+{% from 'builder/_alerts.html' import alerts_box %}
+{% block title %}Synchronisation{% endblock %}
+{% block main %}
+<header class="b-page-head">
+    <p class="b-step-count b-small"><a href="{{ url_for('builder.stage', slug='betrieb') }}">Betrieb</a> · Synchronisation · <a href="{{ url_for('builder.connection_page') }}">Verbindung</a> · <a href="{{ url_for('builder.approvals_page') }}">Freigaben</a></p>
+    <h1 class="b-h1">Synchronisation</h1>
+    <p class="b-muted">Jede Komponente, die Daten zwischen den Quellen der Firma und dem Brain bewegt: ob sie läuft, ob sie gesund ist, und was zu tun ist, wenn nicht.</p>
+</header>
+<div data-sync-overview data-enrol-url="{{ enrol_url }}">
+{% set actions = overview.alerts | selectattr('plan_id') | list %}
+{{ alerts_box(actions) }}
+{% if overview.rows %}
+<div class="b-dash">
+    {% for r in overview.rows %}
+    <article class="b-card b-dash-card" data-sync-row="{{ r.name }}" data-sync-state="{{ r.state }}" data-sync-kind="{{ r.kind }}" data-sync-reason="{{ r.reason.code }}" {% if r.local %}data-sync-local{% endif %}>
+        <div class="b-dash-status">
+            <span class="b-dash-mark is-{{ r.state }}" aria-hidden="true"></span>
+            <span class="b-dash-label">{{ r.state_label }}</span>
+        </div>
+        <h2 class="b-h3">{% if r.id %}<a class="b-link-strong" href="{{ url_for('builder.component_page', component_id=r.id) }}">{{ r.name }}</a>{% else %}{{ r.name }}{% endif %}</h2>
+        {% if r.reason.fix %}<p class="b-small" data-sync-next>{{ r.reason.fix }}</p>{% endif %}
+        {% if r.enrol %}
+        <form data-sync-enrol data-enrol-kind="{{ r.enrol.kind }}">
+            <input type="hidden" name="name" value="{{ r.name }}">
+            <button type="submit" class="b-button b-button--primary b-button--small">Anmelden</button>
+        </form>
+        <p class="b-small b-callout b-callout--good" data-sync-token hidden></p>
+        {% endif %}
+    </article>
+    {% endfor %}
+</div>
+{% else %}
+<p class="b-muted">Keine Komponente. Unter «Verbinden» eine anmelden, oder einen Standort anlegen.</p>
+{% endif %}
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/builder/sync_overview.js') }}?v={{ asset_version }}"></script>
+{% endblock %}

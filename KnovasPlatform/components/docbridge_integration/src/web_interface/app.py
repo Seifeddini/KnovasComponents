@@ -2112,6 +2112,9 @@ def create_app(config_path: Optional[str] = None):
             component_secrets=_builder_component_secrets,
             component_adapter=_builder_component_adapter,
             component_limits=_builder_component_limits,
+            # SS-1220, DEC-0094: the overview's local rows. Booleans only; neither client is called.
+            local_services=lambda: {'knovas_connector': rc_client is not None,
+                                    'brain_sync': app.extensions.get('brain_sync') is not None},
             issue_certificates=_builder_issue_certificates,
             # The access window (B14): the Brain's groups and folder rules on this Platform's certificate.
             access_backend=_builder_access_backend,
