@@ -477,10 +477,26 @@
     background: var(--k-gray-100);
     color: var(--k-gray-600);
 }
-.ask-main.is-chat .ask-quote .k-card {
-    border-left-color: var(--k-gray-200);
+/* A message is text on the page: no card, no border, no filled well. The composer stays outside this. */
+.ask-main.is-chat .ask-turn,
+.ask-main.is-chat .ask-msg,
+.ask-main.is-chat .ask-answer,
+.ask-main.is-chat .ask-quote,
+.ask-main.is-chat .ask-quote .k-card,
+.ask-main.is-chat .k-card,
+.ask-main.is-chat .k-section,
+.ask-main.is-chat .ask-reply,
+.ask-main.is-chat .ask-unchecked,
+.ask-main.is-chat .ask-unchecked-inline,
+.ask-main.is-chat .ask-graph {
+    border: 0;
+    border-radius: 0;
     background: transparent;
     box-shadow: none;
+}
+.ask-main.is-chat .ask-quote .k-card,
+.ask-main.is-chat .k-card {
+    padding: 0;
 }
 .ask-main.is-chat .ask-statement,
 .ask-main.is-chat .ask-reply-text,
