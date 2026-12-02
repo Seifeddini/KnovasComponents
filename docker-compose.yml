@@ -146,6 +146,9 @@ services:
       # code; do not switch it on at a client installation until an administrator approves them.
       CUSTOM_VIEWS_ENABLED: ${CUSTOM_VIEWS_ENABLED:-false}
       CUSTOM_VIEWS_DIR: /mnt/custom-views
+      # Dokumente (agent documents): off unless set to true (KnovasPlatform/docs/features/agent-documents.md).
+      # The files are kept on the docbridge_integration_data volume (/app/data/agent-documents): back it up.
+      AGENT_DOCUMENTS_ENABLED: ${AGENT_DOCUMENTS_ENABLED:-false}
     secrets:
       - platform_db_password
     depends_on:

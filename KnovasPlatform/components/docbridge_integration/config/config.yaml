@@ -250,6 +250,13 @@ identity:
   enabled: "${IDENTITY_ENABLED:-true}"
   broker_key_dir: "${PLATFORM_BROKER_KEY_DIR:-/app/secrets/broker}"
 
+# Dokumente: Markdown documents that AI agents and people write, view, edit and download; the Brain ingests them.
+# Off unless switched on; needs identity.enabled. The files live under path, on the Platform's data volume.
+# Plan: docs/superpowers/plans/2026-12-02-agent-documents.md
+agent_documents:
+  enabled: "${AGENT_DOCUMENTS_ENABLED:-false}"
+  path: "${AGENT_DOCUMENTS_PATH:-/app/data/agent-documents}"
+
 # Experimente: hypotheses, measurements, evaluations and decisions of any
 # domain (engineering, marketing, sales, product, ...), searchable with Knovas.
 # Visible only to people with the role experimenter or experiments_manager.

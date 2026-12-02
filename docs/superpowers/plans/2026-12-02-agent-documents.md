@@ -2,8 +2,9 @@
 
 | | |
 |---|---|
-| Item | proposed `FEAT-2026-12-02-agent-documents`. **No bet named yet: nothing is built until a founder names one** (proposal: `BET-2026-11-brain-builder`). |
-| Decisions | D1 to D10 below, recorded as one `DEC-…` in AD-0 |
+| Item | `FEAT-2026-12-02-agent-documents`, bet `BET-2026-11-brain-builder` (named by the founders, 2026-12-02) |
+| Decisions | D1 to D13 below, recorded as one `DEC-…` in AD-0 |
+| Jira | Knovas side (AD-0 contract, AD-1, AD-6): epic SS-1224 |
 | Class | critical (access rights, a signing key, the certificates bundle, a migration). Management approves before AD-1; both founders before production. |
 | Repos | KnowledgeBase (Knovas Core, the gateway), KnovasComponents (the Platform) |
 
@@ -19,6 +20,11 @@
 - **D8** Agents may change documents that people have edited.
 - **D9** Limits per agent apply (the values are in I-11).
 - **D10** A document is readable only by people who may read both its folder and every one of its sources.
+- **D11** The Platform side is built first, **with the check off**: until the Knovas side (SS-1224) exists,
+  `require_pass` grants every signed-in, active person every action (an agent: `create` and `edit`), and every pass
+  says it was not checked. The switch is a constant in code (`passes.CHECKED_BY_KNOVAS`), not a setting.
+- **D12** The limits of I-11 are confirmed: 500 KB per document, 60 saves per agent per hour.
+- **D13** Tests for the Platform side are written with the code (no frozen tests before it), for this build.
 
 ## Invariants
 
@@ -118,7 +124,21 @@ Each package gets:
   - passes for search hits or for originals on the share;
   - agents deleting documents.
 
+## Where it stands (2026-12-02)
+
+Built on branch `cl/practical-dirac-4uo5u8`, not yet verified by a fresh session:
+
+- AD-2 (without the key and the bundle check: no Knovas key exists yet), AD-3, AD-5, and AD-4 as "Als Dokument
+  speichern" on a chat of the Knovas Assistent (the assistant writes the chat for the signed-in person).
+- Code: `KnovasPlatform/components/docbridge_integration/src/agent_documents/`, the routes
+  `web_interface/agent_documents_routes.py`, migration `0029_agent_documents.sql`; tests
+  `tests/test_agent_documents.py`; guide `KnovasPlatform/docs/features/agent-documents.md`.
+- Off unless `AGENT_DOCUMENTS_ENABLED=true`.
+
+Not built: AD-0 (contract, card, `DEC-…`), AD-1 and AD-6 (SS-1224). With the check off (D11), I-2, I-3 and I-5 do not
+hold yet; I-4 holds because the Platform sends no groups, so documents are unrestricted in the Brain unless a folder
+rule on `agent-documents/` restricts them.
+
 ## Open
 
-- The bet. This blocks everything.
-- The values in I-11 are proposals. Confirm them in AD-0.
+- AD-0: the contract, the card `L2-PLATFORM-AGENT-DOCS` and the `DEC-…` record.

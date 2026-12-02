@@ -252,6 +252,13 @@
                     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                     <button type="submit" class="ask-delete-button">Gespräch löschen</button>
                 </form>
+                {% if agent_documents_nav is defined and agent_documents_nav %}
+                {# Dokumente: the assistant writes this chat as a document for the signed-in person. #}
+                <form class="ask-save-document" method="post" action="{{ url_for('agent_documents.from_chat', chat_id=chat_id) }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                    <button type="submit" class="ask-delete-button">Als Dokument speichern</button>
+                </form>
+                {% endif %}
                 {% endif %}
                 </div>
             {% endif %}

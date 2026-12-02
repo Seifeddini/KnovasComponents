@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="de">
+{# «Dokumente» (plan docs/superpowers/plans/2026-12-02-agent-documents.md). One template, five views:
+   'list', 'show' (a document or one of its versions), 'versions', 'edit', 'new'.
+   A document's text reaches this page only as `html`, made by agent_documents.render (escaped, then formatted);
+   everything else passes Jinja's autoescape. Every address is built with url_for. Forms carry a hidden csrf_token. #}
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="csrf-token" content="{{ csrf_token }}">
+    <title>{% if doc is defined and doc %}{{ doc.title }}{% else %}Dokumente{% endif %} · {{ app_title }}</title>
+    <link rel="icon" href="{{ url_for('static', filename='img/favicon.svg') }}" type="image/svg+xml">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v={{ asset_version }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/agent_documents.css') }}?v={{ asset_version }}">
+</head>
+<body>
+{% import "_parts.html" as parts %}
+{% macro author(v) -%}
+{%- if v.author_agent and v.author_name %}{{ v.author_agent }} für {{ v.author_name }}
+{%- elif v.author_agent %}{{ v.author_agent }}
+{%- else %}{{ v.author_name or 'Unbekannt' }}{% endif -%}
+{%- endmacro %}
+<div class="app-shell">
+    {% include '_sidebar.html' %}
+    <div class="app-content">
+        <div class="container">
+            <main class="adoc-main" data-view="{{ view }}">
+            {% if view == 'list' %}
+            {% call parts.page(wide=True) %}
+                <div class="k-head">
+                    {{ parts.page_head('Dokumente', lede='Von KI-Agenten und Personen geschrieben, als Markdown gespeichert.') }}
+                    <a class="btn btn-primary" href="{{ url_for('agent_documents.new', ordner=folder or None) }}">Neues Dokument</a>
+                </div>
+                {% if not pass_checked %}
+                <p class="adoc-notice k-small" role="note">Zugriffsrechte sind für Dokumente noch nicht eingeschaltet:
+                    Alle angemeldeten Personen sehen und ändern alle Dokumente. Im Wissen sind sie ohne Zugriffsgruppe,
+                    ausser eine Ordnerregel auf <code>agent-documents/</code> schränkt sie ein.</p>
+                {% endif %}
+                {% if folders %}
+                <nav class="adoc-folders" aria-label="Ordner">
+                    <a href="{{ url_for('agent_documents.index') }}"{% if not folder %} aria-current="page"{% endif %}>Alle</a>
+                    {% for f in folders %}<a href="{{ url_for('agent_documents.index', ordner=f) }}"{% if f == folder %} aria-current="page"{% endif %}>{{ f }}</a>{% endfor %}
+                </nav>
+                {% endif %}
+                {% if documents %}
+                <ul class="adoc-list">
+                {% for d in documents %}
+                    <li class="adoc-row">
+                        <a class="adoc-row-title" href="{{ url_for('agent_documents.show', document_id=d.id) }}" dir="auto">{{ d.title }}</a>
+                        <span class="adoc-row-meta k-muted k-small">{{ d.folder }} · Fassung {{ d.current_version }} · {{ d.updated_at.strftime('%d.%m.%Y %H:%M') }}{% if d.created_by_agent %} · {{ d.created_by_agent }}{% endif %}</span>
+                    </li>
+                {% endfor %}
+                </ul>
+                {% else %}
+                <p class="k-muted">Noch keine Dokumente.</p>
+                {% endif %}
+            {% endcall %}
+
+            {% elif view == 'show' %}
+            {% call parts.page(wide=True) %}
+                <div class="adoc-bar">
+                    <a class="k-link k-small" href="{{ url_for('agent_documents.index', ordner=doc.folder) }}"><span aria-hidden="true">←</span> {{ doc.folder }}</a>
+                    <span class="adoc-actions">
+                        {% if version %}
+                        <a class="btn btn-outline" href="{{ url_for('agent_documents.show', document_id=doc.id) }}">Aktuelle Fassung</a>
+                        {% else %}
+                        <a class="btn btn-outline" href="{{ url_for('agent_documents.versions', document_id=doc.id) }}">Fassungen</a>
+                        <a class="btn btn-outline" href="{{ url_for('agent_documents.download', document_id=doc.id) }}">Herunterladen (.md)</a>
+                        <a class="btn btn-primary" href="{{ url_for('agent_documents.edit', document_id=doc.id) }}">Bearbeiten</a>
+                        {% endif %}
+                    </span>
+                </div>
+                {% if version %}<p class="adoc-notice k-small" role="note">Fassung {{ version }} von {{ doc.current_version }}.</p>{% endif %}
+                <article class="adoc-body" dir="auto">{{ html | safe }}</article>
+            {% endcall %}
+
+            {% elif view == 'versions' %}
+            {% call parts.page(wide=True) %}
+                {{ parts.page_head(doc.title, eyebrow='Fassungen') }}
+                {% if error is defined and error %}<p class="adoc-error" role="alert">{{ error }}</p>{% endif %}
+                <ol class="adoc-list">
+                {% for v in versions %}
+                    <li class="adoc-row">
+                        <a class="adoc-row-title" href="{{ url_for('agent_documents.show_version', document_id=doc.id, version=v.version) }}">Fassung {{ v.version }}{% if v.version == doc.current_version %} (aktuell){% endif %}</a>
+                        <span class="adoc-row-meta k-muted k-small">{{ v.created_at.strftime('%d.%m.%Y %H:%M') }} · {{ author(v) }} · {{ (v.size_bytes / 1024) | round(1) }} KB{% if v.restored_from %} · wiederhergestellt aus Fassung {{ v.restored_from }}{% endif %}{% if v.sources %} · {{ v.sources | length }} Quellen{% endif %}</span>
+                        {% if v.version != doc.current_version %}
+                        <form method="post" action="{{ url_for('agent_documents.restore', document_id=doc.id, version=v.version) }}">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                            <input type="hidden" name="base_version" value="{{ doc.current_version }}">
+                            <button type="submit" class="btn btn-outline">Wiederherstellen</button>
+                        </form>
+                        {% endif %}
+                    </li>
+                {% endfor %}
+                </ol>
+                <form class="adoc-delete" method="post" action="{{ url_for('agent_documents.delete', document_id=doc.id) }}"
+                      data-confirm="Dieses Dokument mit allen Fassungen löschen? Das lässt sich nicht rückgängig machen.">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                    <button type="submit" class="ask-delete-button">Dokument löschen</button>
+                </form>
+            {% endcall %}
+
+            {% else %}{# edit, new #}
+            {% call parts.page(wide=True) %}
+                {{ parts.page_head(doc.title if view == 'edit' else 'Neues Dokument', eyebrow='Bearbeiten' if view == 'edit' else None) }}
+                {% if error %}<p class="adoc-error" role="alert">{{ error }}</p>{% endif %}
+                <form class="adoc-editor" method="post"
+                      action="{% if view == 'edit' %}{{ url_for('agent_documents.save', document_id=doc.id) }}{% else %}{{ url_for('agent_documents.create') }}{% endif %}"
+                      data-preview="{{ url_for('agent_documents.preview') }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                    {% if view == 'edit' %}<input type="hidden" name="base_version" value="{{ doc.current_version }}">{% endif %}
+                    <div class="adoc-fields">
+                        <label>Titel <input type="text" name="title" maxlength="200" required
+                               value="{% if view == 'edit' %}{{ doc.title }}{% else %}{{ title }}{% endif %}"></label>
+                        {% if view == 'new' %}
+                        <label>Ordner <input type="text" name="folder" maxlength="60" pattern="[a-z0-9][a-z0-9\-]*"
+                               value="{{ folder }}" title="Kleinbuchstaben, Ziffern und Bindestriche"></label>
+                        {% endif %}
+                    </div>
+                    <div class="adoc-split">
+                        <label class="adoc-pane"><span class="k-small k-muted">Markdown (höchstens {{ max_kb }} KB)</span>
+                            <textarea name="text" class="adoc-text" spellcheck="true" rows="24">{{ text }}</textarea>
+                        </label>
+                        <section class="adoc-pane" aria-label="Vorschau">
+                            <span class="k-small k-muted">Vorschau</span>
+                            <article class="adoc-body adoc-preview" aria-live="polite"></article>
+                        </section>
+                    </div>
+                    <div class="adoc-actions">
+                        <button type="submit" class="btn btn-primary">Speichern</button>
+                        <a class="btn btn-outline" href="{% if view == 'edit' %}{{ url_for('agent_documents.show', document_id=doc.id) }}{% else %}{{ url_for('agent_documents.index') }}{% endif %}">Abbrechen</a>
+                    </div>
+                </form>
+            {% endcall %}
+            {% endif %}
+            </main>
+        </div>
+    </div>
+</div>
+<script src="{{ url_for('static', filename='js/agent_documents.js') }}?v={{ asset_version }}"></script>
+</body>
+</html>
