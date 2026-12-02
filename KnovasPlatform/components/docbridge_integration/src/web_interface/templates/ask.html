@@ -3,8 +3,8 @@
 {# The pages of the Knovas Assistent (PMVP-22a, PMVP-23; web_interface/assistant_routes.py).
 
    view 'turns': a chat (GET /fragen/<id>) or one reply that is not stored (busy, failed, an expired form, a write
-   that failed). Every turn in order: the first question as the page head, later ones as a heading of the next
-   level, each answer as it was drawn when new:
+   that failed). A thread, oldest first: each question is a message from the person (the first is the page's h1,
+   a later one an h2), and each answer is the assistant's reply under it, drawn as it was when new:
    answered:  the assistant's lead-in when it gave one; each statement with its numbered reference; the reference
               opens the statement's quote right under it (a card: the document's title and page, the quote, a link
               that opens the document); then, under an answer of «Wissensgraph» that has one (PMVP-20 brain-graph),
@@ -101,6 +101,9 @@
     {% for s in t.statements %}
     {% if t.inline %}{{ inline_items(t.inline[loop.index0]) }}{% endif %}<p class="ask-statement">{{ s.head }}<span class="ask-tail">{{ parts.ref_chip(s.number, active=True, controls=s.quote_id) }}{{ s.stop }}</span>{% if s.draft %} <span class="ask-draft">Entwurf</span>{% endif %}</p>
     <div class="ask-quote" id="{{ s.quote_id }}">
+    {% if t.inline %}{{ inline_items(t.inline[loop.index0]) }}{% endif %}<p class="ask-statement">{{ s.head }}<span class="ask-tail">{{ parts.ref_chip(s.number, active=True, controls=s.quote_id) }}{{ s.stop }}</span></p>
+    {# A quoted passage is the source that matters for this section (no separate impact score). #}
+    <div class="ask-quote{% if s.passage and s.quote %} ask-source-box{% endif %}" id="{{ s.quote_id }}">
         {% call parts.card() %}
         {% if s.passage %}
         <div class="ask-quote-head">
@@ -112,6 +115,18 @@
         <p class="ask-quote-text">«<span dir="auto">{{ s.quote }}</span>»</p>
         {% if s.passage and s.passage.href %}
         <a class="k-link k-small" href="{{ s.passage.href }}" target="_blank" rel="noopener">{% if s.passage.node %}Im Knoten zeigen{% else %}Im Dokument zeigen{% endif %} <span aria-hidden="true">→</span></a>
+        {% endif %}
+        {% if s.passage and s.quote %}
+        <div class="ask-preview" hidden role="dialog" aria-label="Stelle im Dokument">
+            <button type="button" class="ask-preview-backdrop" aria-label="Schliessen"></button>
+            <div class="ask-preview-window">
+                <button type="button" class="ask-preview-close" aria-label="Schliessen">×</button>
+                <p class="ask-preview-doc" dir="auto">{{ s.passage.title }}{% if s.passage.page %} <span class="k-muted">· Seite {{ s.passage.page }}</span>{% endif %}</p>
+                <div class="ask-preview-sheet">
+                    <p class="ask-preview-text">{% if s.context_before or s.context_after %}{{ s.context_before }}<mark class="ask-preview-mark">{{ s.quote }}</mark>{{ s.context_after }}{% else %}{{ s.passage.context or s.quote }}{% endif %}</p>
+                </div>
+            </div>
+        </div>
         {% endif %}
         {% endcall %}
     </div>
@@ -143,7 +158,7 @@
 
     <div class="app-content">
         <div class="container">
-            <main class="ask-main" data-status="{{ status }}">
+            <main class="ask-main{% if view != 'verlauf' %} is-chat{% endif %}" data-status="{{ status }}">
             {% call parts.page() %}
             {% if view == 'verlauf' %}
                 {{ parts.page_head('Alle Gespräche') }}
@@ -168,17 +183,27 @@
                 </p>
                 {% endif %}
             {% else %}
+                <ol class="ask-thread">
                 {% for t in turns %}
-                <section class="ask-turn"{% if t.anchor %} id="{{ t.anchor }}"{% endif %}>
-                {% if loop.first %}
-                {% if t.question %}{{ parts.page_head(t.question) }}{% endif %}
-                {% elif t.question %}
-                <h2 class="ask-turn-question" dir="auto">{{ t.question }}</h2>
+                <li class="ask-turn"{% if t.anchor %} id="{{ t.anchor }}"{% endif %}>
+                {% if t.question %}
+                <article class="ask-msg ask-msg--user">
+                    {% if loop.first %}
+                    {{ parts.page_head(t.question) }}
+                    {% else %}
+                    <h2 class="ask-turn-question" dir="auto">{{ t.question }}</h2>
+                    {% endif %}
+                </article>
                 {% endif %}
-                {{ answer(t) }}
-                </section>
+                {% if t.status or t.notice %}
+                <article class="ask-msg ask-msg--assistant">
+                    {{ answer(t) }}
+                </article>
+                {% endif %}
+                </li>
                 {% endfor %}
-
+                </ol>
+                <div class="ask-dock">
                 {% if chat_id %}
                 <form class="ask-again" method="post" action="{{ url_for('assistant.follow_up', chat_id=chat_id) }}">
                 {% else %}
@@ -186,9 +211,8 @@
                 {% endif %}
                     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                     <label class="ask-sr" for="askAgain">{% if chat_id %}Nachfrage{% else %}Neue Frage{% endif %}</label>
-                    <input class="ask-again-input" id="askAgain" name="question" type="text" autocomplete="off"
-                           value="{{ box_value }}"
-                           placeholder="{% if chat_id %}Nachfragen oder etwas Neues fragen …{% else %}Etwas Neues fragen …{% endif %}" required>
+                    <textarea class="ask-again-input" id="askAgain" name="question" rows="1" autocomplete="off"
+                              placeholder="Nachricht schreiben…" required>{{ box_value }}</textarea>
                     <button type="submit" class="btn btn-primary">Fragen</button>
                 </form>
                 <p class="ask-wait" role="status" aria-live="polite" data-wait-slow-ms="20000" data-wait-giveup-ms="170000"></p>
@@ -199,6 +223,7 @@
                     <button type="submit" class="ask-delete-button">Gespräch löschen</button>
                 </form>
                 {% endif %}
+                </div>
             {% endif %}
             {% endcall %}
             </main>

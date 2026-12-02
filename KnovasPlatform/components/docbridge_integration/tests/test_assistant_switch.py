@@ -199,7 +199,7 @@ def test_the_builders_key_is_not_the_assistants(settings, key_dir, monkeypatch, 
 
 
 def test_a_provider_not_offered_fails_every_answer(settings, key_dir, monkeypatch, split):
-    resolver = settings({"ASSISTANT_ENABLED": "true", "ASSISTANT_PROVIDER": "openai"})
+    resolver = settings({"ASSISTANT_ENABLED": "true", "ASSISTANT_PROVIDER": "gemini"})
     core, claude = _Core(), FakeAnthropic()
     reply = make_service(resolver, _core_client(key_dir, monkeypatch, core), split=split,
                          anthropic_client=claude).answer(QUESTION)

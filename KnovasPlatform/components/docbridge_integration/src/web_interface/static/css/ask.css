@@ -9,21 +9,71 @@
 /* --- the answer ------------------------------------------------------------ */
 .ask-main { padding-top: var(--k-space-lg); }
 
-/* --- a chat: one section per turn (PMVP-23) --------------------------------- */
-/* The first question is the page head; a later one is a heading of the next level over its answer. The 303 after a
-   question lands on the newest turn's section (its id), so it keeps a little room above it. */
-.ask-turn { min-width: 0; scroll-margin-top: var(--k-space-md); }
-.ask-turn + .ask-turn {
-    margin-top: var(--k-space-xl);
-    padding-top: var(--k-space-lg);
-    border-top: 1px solid var(--k-color-border);
+/* --- a chat: one quiet column (oldest first) -------------------------------- */
+/* The person's words sit at the right of the column as plain text. The assistant's reply is full-width prose
+   under them. The composer stays at the bottom of that column. No bubble, no speaker label. */
+.app-content:has(.ask-main.is-chat),
+.app-content:has(.ask-main.is-chat) .container,
+.ask-main.is-chat {
+    background: var(--k-gray-50);
 }
-.ask-turn-question {
-    margin: 0 0 var(--k-space-md);
-    font-size: var(--k-text-xl);
-    font-weight: var(--k-weight-semibold);
-    line-height: var(--k-leading-snug);
-    color: var(--k-color-text-strong);
+.ask-main.is-chat {
+    padding-top: 0;
+    font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+.ask-main.is-chat .k-page {
+    min-height: 100vh;
+    gap: 0;
+    background: transparent;
+}
+.ask-thread {
+    display: flex;
+    flex-direction: column;
+    gap: var(--k-space-xl);
+    margin: 0;
+    padding: var(--k-space-2xl) 0 var(--k-space-lg);
+    list-style: none;
+}
+.ask-turn {
+    display: flex;
+    flex-direction: column;
+    gap: var(--k-space-lg);
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    scroll-margin-top: var(--k-space-md);
+}
+.ask-msg {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+}
+.ask-msg--user {
+    align-self: flex-end;
+    max-width: 75%;
+    text-align: right;
+}
+.ask-msg--assistant {
+    align-self: stretch;
+    width: 100%;
+    text-align: left;
+}
+.ask-thread .k-page-head { margin: 0; }
+.ask-main.is-chat .k-title,
+.ask-main.is-chat .ask-turn-question {
+    margin: 0;
+    font-family: inherit;
+    font-size: var(--k-text-base);
+    font-weight: 400;
+    line-height: 1.5;
+    letter-spacing: 0;
+    text-align: right;
+    color: var(--k-color-text);
     overflow-wrap: anywhere;
 }
 /* A stored answer that is not in the stored shape: its text as one paragraph. */
@@ -413,27 +463,185 @@
     color: var(--k-color-accent);
 }
 
-/* --- the box under the answer ---------------------------------------------- */
+/* Quiet sources and notes inside the column: no accent fill, no card chrome. */
+.ask-main.is-chat .ask-reply {
+    margin: 0;
+    padding: 0;
+    border-radius: 0;
+    background: transparent;
+}
+.ask-main.is-chat .ask-reply-who { display: none; }
+.ask-main.is-chat .ask-reply-head { margin: 0 0 var(--k-space-2xs); }
+.ask-main.is-chat .ask-reply-note {
+    border: 0;
+    padding: 0;
+    background: transparent;
+    color: var(--k-gray-500);
+}
+.ask-main.is-chat .ask-num {
+    background: var(--k-gray-100);
+    color: var(--k-gray-600);
+}
+/* A message is text on the page: no card, no border, no filled well. The composer stays outside this. */
+.ask-main.is-chat .ask-turn,
+.ask-main.is-chat .ask-msg,
+.ask-main.is-chat .ask-answer,
+.ask-main.is-chat .ask-quote,
+.ask-main.is-chat .ask-quote .k-card,
+.ask-main.is-chat .k-card,
+.ask-main.is-chat .k-section,
+.ask-main.is-chat .ask-reply,
+.ask-main.is-chat .ask-unchecked,
+.ask-main.is-chat .ask-unchecked-inline,
+.ask-main.is-chat .ask-graph {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+}
+.ask-main.is-chat .ask-quote .k-card,
+.ask-main.is-chat .k-card {
+    padding: 0;
+}
+/* The passage a section quotes, beside that section: name and text, not only the number. */
+.ask-main.is-chat .ask-source-box {
+    margin: var(--k-space-xs) 0 var(--k-space-3xs);
+}
+.ask-main.is-chat .ask-source-box .k-card {
+    padding: var(--k-space-sm) var(--k-space-md);
+    border: 1px solid var(--k-gray-200);
+    border-radius: var(--k-radius-lg);
+    background: var(--k-white);
+}
+.ask-main.is-chat .ask-source-box .ask-quote-doc {
+    font-family: inherit;
+    font-size: var(--k-text-sm);
+    font-weight: 600;
+    color: var(--k-gray-700);
+}
+.ask-main.is-chat .ask-source-box .ask-quote-text {
+    margin: var(--k-space-2xs) 0 0;
+    font-size: var(--k-text-sm);
+    line-height: 1.5;
+    color: var(--k-gray-600);
+}
+.ask-main.is-chat .ask-source-box { position: relative; cursor: pointer; }
+/* A window onto the spot in the file: the quoted line in place, the sentences already held above and below. */
+.ask-preview {
+    position: fixed;
+    z-index: 40;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: var(--k-space-lg);
+}
+.ask-preview[hidden] { display: none; }
+.ask-preview-backdrop {
+    position: absolute;
+    inset: 0;
+    border: 0;
+    background: var(--k-gray-900);
+    opacity: 0.28;
+    cursor: pointer;
+}
+.ask-preview-window {
+    position: relative;
+    z-index: 1;
+    width: min(100%, calc(var(--k-space-5xl) * 5));
+    padding: var(--k-space-lg);
+    border: 1px solid var(--k-gray-300);
+    border-radius: var(--k-radius-lg);
+    background: var(--k-gray-50);
+    box-shadow: var(--k-shadow-md);
+}
+.ask-preview-close {
+    position: absolute;
+    top: var(--k-space-sm);
+    right: var(--k-space-sm);
+    padding: 0;
+    border: 0;
+    background: transparent;
+    font: inherit;
+    font-size: var(--k-text-base);
+    line-height: 1;
+    color: var(--k-gray-500);
+    cursor: pointer;
+}
+.ask-preview-doc {
+    margin: 0 var(--k-space-lg) var(--k-space-sm) 0;
+    font-size: var(--k-text-xs);
+    font-weight: 600;
+    color: var(--k-gray-500);
+}
+.ask-preview-sheet {
+    padding: var(--k-space-lg);
+    border: 1px solid var(--k-gray-200);
+    border-radius: var(--k-radius-sm);
+    background: var(--k-white);
+}
+.ask-preview-text {
+    margin: 0;
+    font-size: var(--k-text-base);
+    line-height: 1.75;
+    color: var(--k-gray-700);
+}
+.ask-preview-mark {
+    background: var(--k-gray-200);
+    color: var(--k-gray-900);
+    padding: 0 var(--k-space-3xs);
+}
+.ask-main.is-chat .ask-statement,
+.ask-main.is-chat .ask-reply-text,
+.ask-main.is-chat .ask-message {
+    font-size: var(--k-text-base);
+    line-height: 1.7;
+}
+.ask-main.is-chat .k-section { margin-top: var(--k-space-md); }
+.ask-main.is-chat .k-section-title { color: var(--k-gray-500); }
+
+/* --- the composer, fixed to the bottom of the column ----------------------- */
+.ask-dock {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    margin-top: auto;
+    padding: var(--k-space-lg) 0 var(--k-space-2xs);
+    background: linear-gradient(to top, var(--k-gray-50) 72%, transparent);
+}
 .ask-again {
     display: flex;
     gap: var(--k-space-xs);
-    align-items: center;
-    margin-top: var(--k-space-md);
-    padding: var(--k-space-xs) var(--k-space-xs) var(--k-space-xs) var(--k-space-md);
-    border: 1px solid var(--k-color-border-strong);
-    border-radius: var(--k-radius-lg);
-    background: var(--k-color-surface);
+    align-items: flex-end;
+    margin: 0;
+    padding: var(--k-space-sm) var(--k-space-sm) var(--k-space-sm) var(--k-space-md);
+    border: 1px solid var(--k-gray-300);
+    border-radius: var(--k-radius-2xl);
+    background: var(--k-white);
     box-shadow: var(--k-shadow-sm);
 }
-.ask-again:focus-within { border-color: var(--k-color-accent); }
+.ask-again:focus-within { border-color: var(--k-gray-400); }
+.ask-again .btn-primary {
+    border: 0;
+    border-radius: var(--k-radius-full);
+    background: var(--k-gray-900);
+    color: var(--k-white);
+    box-shadow: none;
+    font-weight: 500;
+}
+.ask-again .btn-primary:hover { background: var(--k-gray-800); }
 .ask-again-input {
     flex: 1 1 auto;
     min-width: 0;
+    max-height: var(--k-space-5xl);
     padding: var(--k-space-xs) 0;
     border: 0;
     background: transparent;
+    font: inherit;
     font-size: var(--k-text-base);
+    line-height: var(--k-leading-normal);
     color: var(--k-color-text);
+    resize: vertical;
 }
 .ask-again-input:focus { outline: none; }
 

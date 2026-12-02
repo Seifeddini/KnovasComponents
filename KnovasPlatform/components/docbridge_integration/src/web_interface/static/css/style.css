@@ -1742,6 +1742,11 @@ mark.context-snippet-match,
 /* The warning under the assistant's answer mode (PMVP-20 brain-mcp): one line, always shown. */
 .platform-settings-warning { font-size: 12px; font-weight: 600; color: var(--warning-color, #92400e); margin: 2px 0; }
 .platform-settings-actions { display: flex; gap: 12px; align-items: center; }
+.assistant-backends { display: grid; gap: 16px; margin-top: 12px; }
+.assistant-backend { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--border-color, #ddd); border-radius: 8px; }
+.assistant-models { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.assistant-model, .assistant-backend-add { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.assistant-model input, .assistant-backend-add input, .assistant-backend-add select { font: inherit; }
 
 /* Sync von GitHub (KC-0.2): counts per mapping and the history. */
 .sync-table { width: 100%; border-collapse: collapse; font-size: 13px; margin: 8px 0; }

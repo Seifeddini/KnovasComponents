@@ -48,8 +48,10 @@ instead of answering from general knowledge. Customers see "Knovas Assistent", n
   «Diese Woche» and «Früher», the open one marked; «Alle Gespräche» lists every chat, 50 a page. She opens one and
   reads it as it was answered, asks on in it, or deletes it («Gespräch löschen», asked first). A document of an old
   chat opens after the Core confirms she may still read it. On a phone the list folds behind «Gespräche».
-- **An administrator** switches the assistant on, chooses provider and model, enters the key and presses
-  "Verbindung testen" (PMVP-25).
+- **An administrator** switches the assistant on, chooses the provider (the Knovas Core, Anthropic or OpenAI),
+  enters that provider's key and presses "Verbindung testen" (PMVP-25). Under Sprachmodelle she adds further
+  connections to those providers and adds, lists, updates and removes the models of each connection. The Platform
+  calls the model she chose (DEC-0086). It does not train or host one. Keys stay on the server.
 - **An administrator chooses «Brain-Werkzeuge»** (PMVP-20 brain-mcp, built 22 Nov, not yet verified): the answer
   mode `brain_mcp` and the company's gateway key. Claude then searches and reads the Knovas Brain itself, through the
   Knovas MCP gateway, instead of the person's own search; every statement is still checked word for word against
@@ -124,7 +126,8 @@ encrypted, never shown or logged; an address outside `knovas.ch` is refused. An 
   assistant cannot be read, the answer fails; it never falls back to the person's own claim. This narrows only once the
   Core enforces claims (CR-R1, "Ein"); until then it is signed and logged and changes nothing.
 - **What leaves the installation:** the instruction, the passages search returned (each the text around its hit, up
-  to 1,200 characters), the question and the chat so far, to the provider the administrator chose (DEC-0086;
+  to 1,200 characters), the question and the chat so far, to the provider the administrator chose — the Knovas
+  Core, Anthropic or OpenAI, or another connection of those two (DEC-0086;
   [data-protection.md](data-protection.md)).
 - **Logs** hold counts, reasons, durations and error types; no question, statement, quote or passage (tested).
 - **Plain text only** on the page: no formatting, code or links from the model.

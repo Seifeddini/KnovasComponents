@@ -103,9 +103,9 @@ logger = logging.getLogger(__name__)
 ANSWER_DEADLINE_SECONDS = 150.0
 #: The generation is not started with less than this many seconds left: it would only run out of time.
 MIN_GENERATE_SECONDS = 30.0
-#: The reasons of a ``CoreFailed`` that are a timeout: the Core's generation (``knovas_client.llm_generate``) and
-#: Claude's (``providers``). They are read as busy (D1).
-TIMEOUT_REASONS = frozenset({"timeout", "anthropic_timeout"})
+#: The reasons of a ``CoreFailed`` that are a timeout: the Core's generation (``knovas_client.llm_generate``),
+#: Claude's (``providers``) and OpenAI's (``backends``). They are read as busy (D1).
+TIMEOUT_REASONS = frozenset({"timeout", "anthropic_timeout", "openai_timeout"})
 
 
 T = TypeVar("T")
@@ -369,9 +369,48 @@ def in_time(generate: Callable[..., str], deadline: Optional[Deadline]) -> Calla
 OFF = "off"
 
 
+def _connection(settings: Any, kind: str) -> Any:
+    from assistant import backends
+
+    return backends.calling(settings, kind)
+
+
+def _connection_key(settings: Any, kind: str) -> str:
+    from assistant import backends
+
+    found = _connection(settings, kind)
+    if found is None:
+        return ""
+    return backends.key_for(settings, found.backend_id) or ""
+
+
+def _connection_model(settings: Any, kind: str) -> str:
+    found = _connection(settings, kind)
+    return found.model if found is not None else ""
+
+
+def _connection_models(settings: Any, kind: str) -> Tuple[str, ...]:
+    found = _connection(settings, kind)
+    return found.models if found is not None else ()
+
+
+def _openai_generate(settings: Any, deadline: Optional[Deadline],
+                     transport: Optional[Callable[..., Any]]) -> Callable[..., str]:
+    from assistant import backends
+
+    return backends.make_openai_generate(
+        api_key=lambda: _connection_key(settings, backends.PROVIDER_OPENAI),
+        model=lambda: _connection_model(settings, backends.PROVIDER_OPENAI),
+        allowed=lambda: _connection_models(settings, backends.PROVIDER_OPENAI),
+        transport=transport,
+        time_left=deadline.left if deadline is not None else None,
+    )
+
+
 def make_service(settings: Any, client: Any, *, split: SplitFn, user_key: UserKey = None,
                  anthropic_client: Optional[Callable[..., Any]] = None,
-                 deadline: Optional[Deadline] = None) -> Any:
+                 deadline: Optional[Deadline] = None,
+                 openai_transport: Optional[Callable[..., Any]] = None) -> Any:
     """The assistant as the settings say now (PMVP-25): ``OFF``, or an ``AssistantService``.
 
     ``settings`` is the installation's ``platform_settings.Resolver`` (``app.extensions["platform_settings"]``);
@@ -380,7 +419,9 @@ def make_service(settings: Any, client: Any, *, split: SplitFn, user_key: UserKe
     the provider (POST-02), with ``make_read_text``'s reader for the context around each hit (PMVP-20 context),
     and ``assistant.provider`` chooses the generate: ``knovas`` is ``make_generate``, the
     Core's call exactly as before; ``anthropic`` is ``providers.make_anthropic_generate`` on the key and the model
-    of the settings, read on every call. A provider that is not offered fails every answer (``failed``).
+    of the settings, read on every call; ``openai`` is ``assistant.backends.make_openai_generate`` on the OpenAI
+    connection the customer chose (DEC-0086). A saved catalog of connections can name another model of that
+    provider. A provider that is not offered fails every answer (``failed``).
     ``anthropic_client`` replaces the SDK's client factory (tests). ``deadline`` (PMVP-24) is the answer's, started
     by the route; without one the search and the generation wait as long as before, and a timeout is busy all the
     same.
@@ -400,13 +441,27 @@ def make_service(settings: Any, client: Any, *, split: SplitFn, user_key: UserKe
         return _brain_tools_service(settings, provider, mode, anthropic_client, deadline)
     if provider == providers.PROVIDER_KNOVAS:
         generate = make_generate(client, deadline=deadline)
+    elif provider == providers.PROVIDER_OPENAI:
+        generate = in_time(_openai_generate(settings, deadline, openai_transport), deadline)
     elif provider == providers.PROVIDER_ANTHROPIC:
-        generate = in_time(providers.make_anthropic_generate(
-            api_key=lambda: settings.secret(providers.SETTING_API_KEY),
-            model=lambda: settings.value(providers.SETTING_MODEL),
-            client_factory=anthropic_client,
-            time_left=deadline.left if deadline is not None else None,
-        ), deadline)
+        from assistant import backends as assistant_backends
+
+        # No saved catalog, or still the built-in Claude list: the path the assistant had before connections.
+        if assistant_backends.calling(settings, providers.PROVIDER_ANTHROPIC) is None:
+            generate = in_time(providers.make_anthropic_generate(
+                api_key=lambda: settings.secret(providers.SETTING_API_KEY),
+                model=lambda: settings.value(providers.SETTING_MODEL),
+                client_factory=anthropic_client,
+                time_left=deadline.left if deadline is not None else None,
+            ), deadline)
+        else:
+            generate = in_time(providers.make_anthropic_generate(
+                api_key=lambda: _connection_key(settings, providers.PROVIDER_ANTHROPIC),
+                model=lambda: _connection_model(settings, providers.PROVIDER_ANTHROPIC),
+                allowed=lambda: _connection_models(settings, providers.PROVIDER_ANTHROPIC),
+                client_factory=anthropic_client,
+                time_left=deadline.left if deadline is not None else None,
+            ), deadline)
     else:
         generate = providers.unavailable_generate("provider_unknown")
     node_passages = providers.is_enabled(settings.value(providers.SETTING_NODE_PASSAGES))

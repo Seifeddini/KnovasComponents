@@ -5,8 +5,8 @@
    until the person chooses; then the person's choice holds. "Fragen" posts the form to /fragen; "Suchen" leaves
    the box to app.js exactly as before (the form is not sent, app.js searches).
 
-   The ask page (ask.html): without this script every quote stands open under its statement. Here each closes,
-   and its reference (a button with aria-controls) opens and closes its own quote, in place.
+   The ask page (ask.html): without this script every quote stands open under its statement. A quote that is the
+   passage for its statement (ask-source-box) stays open. Any other quote closes, and its reference opens it.
 
    A chat's page (PMVP-23): "Gespraech loeschen" asks first, with the form's own data-confirm text; without this
    script the form deletes at once.
@@ -135,6 +135,20 @@
     // --- the boxes of the ask page: a new question or a follow-up ------------------------------------------
     Array.prototype.forEach.call(document.querySelectorAll('form.ask-again'), function (again) {
         var againWait = waiting(again, again.querySelector('button[type="submit"]'));
+        var field = again.querySelector('.ask-again-input');
+        // Enter sends. Shift+Enter keeps a new line in the box, as in a normal chat.
+        if (field && field.tagName === 'TEXTAREA') {
+            field.addEventListener('keydown', function (event) {
+                if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
+                event.preventDefault();
+                if (againWait.sending()) return;
+                if (typeof again.requestSubmit === 'function') again.requestSubmit();
+                else {
+                    var button = again.querySelector('button[type="submit"]');
+                    if (button) button.click();
+                }
+            });
+        }
         again.addEventListener('submit', function (event) {
             if (againWait.sending()) {
                 event.preventDefault();
@@ -154,10 +168,40 @@
             chip.setAttribute('aria-expanded', open ? 'true' : 'false');
             chip.classList.toggle('k-ref--on', open);
         };
-        set(false);
+        set(quote.classList.contains('ask-source-box'));
         chip.addEventListener('click', function () {
             set(quote.hidden);
         });
+    });
+
+    // A quoted source opens the passage text the answer already has, in a small overlay. Not a document viewer.
+    var previews = document.querySelectorAll('.ask-preview');
+    var closePreviews = function () {
+        Array.prototype.forEach.call(previews, function (preview) { preview.hidden = true; });
+    };
+    Array.prototype.forEach.call(document.querySelectorAll('.ask-source-box'), function (box) {
+        var preview = box.querySelector('.ask-preview');
+        if (!preview) return;
+        box.addEventListener('click', function (event) {
+            if (event.target.closest('a')) return;
+            if (event.target.closest('.ask-preview-close') || event.target.closest('.ask-preview-backdrop')) {
+                preview.hidden = true;
+                event.stopPropagation();
+                return;
+            }
+            if (event.target.closest('.ask-preview')) {
+                event.stopPropagation();
+                return;
+            }
+            var open = preview.hidden;
+            closePreviews();
+            preview.hidden = !open;
+            event.stopPropagation();
+        });
+    });
+    document.addEventListener('click', closePreviews);
+    document.addEventListener('keydown', function (event) {
+        if (event.key === 'Escape') closePreviews();
     });
 
     // --- a chat's page: deleting asks first ------------------------------------------------------------------

@@ -26,6 +26,7 @@ BUILTIN_ROLES = ("admin", "approver", "ingestion_manager", "member")
 BUNDLE_KEY = "views.config_source"
 TOKEN_KEY = "views.change_requests.github_token"
 ASSISTANT_KEY = "assistant.anthropic_api_key"        # the Knovas Assistent's key: "Verbindung testen"
+ASSISTANT_OPENAI_KEY = "assistant.openai_api_key"
 ASSISTANT_MODEL = "assistant.model"
 
 
@@ -35,7 +36,8 @@ def create_settings_blueprint(resolver: ps.Resolver, *, gate: Any,
                               bundle_github: Callable[[str], Any],
                               repository: Callable[[], str],
                               make_repo: Callable[[str, str], Any],
-                              anthropic_client: Optional[Callable[..., Any]] = None) -> Blueprint:
+                              anthropic_client: Optional[Callable[..., Any]] = None,
+                              openai_transport: Optional[Callable[..., Any]] = None) -> Blueprint:
     """Build the blueprint.
 
     Args:
@@ -131,6 +133,115 @@ def create_settings_blueprint(resolver: ps.Resolver, *, gate: Any,
             api_key = str(value).strip() if value not in (None, "") else resolver.secret(ASSISTANT_KEY)
             return jsonify(assistant_providers.connection_test(
                 api_key, resolver.value(ASSISTANT_MODEL), client_factory=anthropic_client))
+        if key == ASSISTANT_OPENAI_KEY:
+            from assistant import backends as assistant_backends
+
+            api_key = str(value).strip() if value not in (None, "") else resolver.secret(ASSISTANT_OPENAI_KEY)
+            found = assistant_backends.calling(resolver, assistant_providers.PROVIDER_OPENAI)
+            model = found.model if found is not None else assistant_backends.DEFAULT_OPENAI_MODELS[0]
+            allowed = found.models if found is not None else assistant_backends.DEFAULT_OPENAI_MODELS
+            return jsonify(assistant_backends.openai_connection_test(
+                api_key, model, transport=openai_transport, allowed=allowed))
         return jsonify({"ok": False, "error": f"Für {key} gibt es keinen Test."}), 404
+
+    def catalog():
+        from assistant import backends as assistant_backends
+        return assistant_backends
+
+    def accounts_required():
+        if gate is None:
+            return jsonify({"success": False,
+                            "error": "Einstellungen speichern braucht Benutzerkonten (identity.enabled)."}), 409
+        return None
+
+    def catalog_call(fn):
+        refused = accounts_required()
+        if refused is not None:
+            return refused
+        try:
+            found = fn()
+        except catalog().BackendError as exc:
+            return jsonify({"success": False, "error": str(exc)}), exc.status
+        except ps.SettingError as exc:
+            return jsonify({"success": False, "error": str(exc)}), exc.status
+        return jsonify({"success": True, "backends": found})
+
+    @bp.route("/api/settings/assistant/backends", methods=["GET"])
+    @admin_only
+    def assistant_backends():
+        return jsonify({"success": True, "backends": catalog().list_backends(resolver)})
+
+    @bp.route("/api/settings/assistant/backends", methods=["POST"])
+    @admin_only
+    def assistant_backend_add():
+        data = body()
+        return catalog_call(lambda: catalog().add_backend(
+            resolver, user(), kind=data.get("kind"), label=data.get("label"), backend_id=data.get("id"),
+            api_key=data.get("api_key"), roles=tuple(roles())))
+
+    @bp.route("/api/settings/assistant/backends/<backend_id>", methods=["PATCH"])
+    @admin_only
+    def assistant_backend_update(backend_id: str):
+        data = body()
+        kwargs: Dict[str, Any] = {}
+        if "label" in data:
+            kwargs["label"] = data.get("label")
+        if "api_key" in data:
+            kwargs["api_key"] = data.get("api_key")
+        return catalog_call(lambda: catalog().update_backend(
+            resolver, user(), backend_id, roles=tuple(roles()), **kwargs))
+
+    @bp.route("/api/settings/assistant/backends/<backend_id>", methods=["DELETE"])
+    @admin_only
+    def assistant_backend_remove(backend_id: str):
+        return catalog_call(lambda: catalog().remove_backend(resolver, user(), backend_id))
+
+    @bp.route("/api/settings/assistant/backends/<backend_id>/models", methods=["POST"])
+    @admin_only
+    def assistant_model_add(backend_id: str):
+        data = body()
+        return catalog_call(lambda: catalog().add_model(
+            resolver, user(), backend_id, model_id=data.get("id"), label=data.get("label")))
+
+    @bp.route("/api/settings/assistant/backends/<backend_id>/models/<path:model_id>", methods=["PATCH"])
+    @admin_only
+    def assistant_model_update(backend_id: str, model_id: str):
+        data = body()
+        kwargs = {}
+        if "label" in data:
+            kwargs["label"] = data.get("label")
+        if "id" in data:
+            kwargs["new_id"] = data.get("id")
+        return catalog_call(lambda: catalog().update_model(
+            resolver, user(), backend_id, model_id, roles=tuple(roles()), **kwargs))
+
+    @bp.route("/api/settings/assistant/backends/<backend_id>/models/<path:model_id>", methods=["DELETE"])
+    @admin_only
+    def assistant_model_remove(backend_id: str, model_id: str):
+        return catalog_call(lambda: catalog().remove_model(resolver, user(), backend_id, model_id))
+
+    @bp.route("/api/settings/assistant/backends/<backend_id>/models/<path:model_id>/select", methods=["POST"])
+    @admin_only
+    def assistant_model_select(backend_id: str, model_id: str):
+        return catalog_call(lambda: catalog().select_model(
+            resolver, user(), backend_id, model_id, roles=tuple(roles())))
+
+    @bp.route("/api/settings/assistant/backends/<backend_id>/test", methods=["POST"])
+    @admin_only
+    def assistant_backend_test(backend_id: str):
+        data = body()
+        typed = data.get("api_key")
+        api_key = str(typed).strip() if typed not in (None, "") else None
+        try:
+            result = catalog().test_backend(
+                resolver, backend_id, api_key, model=data.get("model"), transport=openai_transport,
+                client_factory=anthropic_client)
+        except catalog().BackendError as exc:
+            return jsonify({"ok": False, "error": str(exc)}), exc.status
+        text = jsonify(result).get_data(as_text=True)
+        if api_key and api_key in text:
+            logger.warning("Knovas Assistent: a connection test echoed a key")
+            return jsonify({"ok": False, "error": "Fehler der Verbindung."}), 500
+        return jsonify(result)
 
     return bp

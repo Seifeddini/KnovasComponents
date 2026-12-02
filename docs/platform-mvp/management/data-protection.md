@@ -10,7 +10,8 @@ for the pilot. It is not one component; each rule lives in the part named beside
 
 ## What a person can do with it
 
-- **An administrator** decides whether the assistant is on and which provider answers (the Knovas Core or Anthropic),
+- **An administrator** decides whether the assistant is on and which provider answers (the Knovas Core, Anthropic
+  or OpenAI), and which models each connection offers,
   enters the provider's key, and sets access groups and folder rules; she sees the enforcement position and, alone,
   switches it after a confirmation (PMVP-42, built; it acts once the Knovas Core offers it).
 - **An employee** sees, continues and deletes only her own chats; a document opens only if her own search or view
@@ -25,7 +26,7 @@ for the pilot. It is not one component; each rule lives in the part named beside
 
 | To | What | When |
 |---|---|---|
-| The chosen provider: the Knovas Core or Anthropic | the assistant's instruction, the passages this person's search returned (each up to 1,200 characters of the text around the hit, PMVP-20 context), the question and the chat so far (its questions and the statements of its answers; never an earlier passage or quote) (DEC-0086) | every question, only while the assistant is on |
+| The chosen provider: the Knovas Core, Anthropic or OpenAI | the assistant's instruction, the passages this person's search returned (each up to 1,200 characters of the text around the hit, PMVP-20 context), the question and the chat so far (its questions and the statements of its answers; never an earlier passage or quote) (DEC-0086) | every question, only while the assistant is on |
 | Anthropic | one invented passage and question, no customer text | an administrator presses "Verbindung testen" |
 | Anthropic, with «Brain-Werkzeuge» (`brain_mcp`) | the assistant's instruction, the question and the chat so far (as above), **and the company's gateway key and the gateway's address**: Anthropic uses the key to call the Knovas MCP gateway itself. What the gateway returns (search passages and up to 20,000 characters of each document Claude fetches) is read by Claude at Anthropic, and the passages Claude cites come back to the Platform | every question, only while the assistant is on and the mode is «Brain-Werkzeuge» (off by default; PMVP-20 brain-mcp) |
 | The Knovas MCP gateway (from Anthropic, not from the Platform) | Claude's searches (`search`, a short query) and reads (`fetch`, a grant the search handed out), with the company's gateway key | the same; the gateway reads in the key's tenant **with no access groups and no person**: what a caller without groups may read, whatever the asking person's roles |

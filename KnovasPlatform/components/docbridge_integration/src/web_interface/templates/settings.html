@@ -80,6 +80,14 @@
                             <span id="platformSettingsMessage" role="status"></span>
                         </div>
                     </section>
+                    <section class="settings-card settings-card-wide" id="assistantBackends"
+                             data-csrf="{{ csrf_token }}" aria-labelledby="assistantBackendsTitle">
+                        <h2 id="assistantBackendsTitle">Sprachmodelle</h2>
+                        <p class="settings-note">Anschlüsse an Anbieter, die ein Sprachmodell bereits bereitstellen
+                            (Anthropic, OpenAI). Der Schlüssel bleibt auf dem Server. Die Plattform ruft das Modell
+                            auf, das Sie wählen. Hier wird kein Modell betrieben.</p>
+                        <div id="assistantBackendsList" class="assistant-backends" aria-live="polite">wird geladen …</div>
+                    </section>
                     {% endif %}
                 </main>
             </div>
@@ -114,6 +122,7 @@
     </script>
     {% if settings_admin %}
     <script src="{{ url_for('static', filename='js/platform_settings.js') }}?v={{ asset_version }}"></script>
+    <script src="{{ url_for('static', filename='js/assistant_backends.js') }}?v={{ asset_version }}"></script>
     {% endif %}
 </body>
 </html>
