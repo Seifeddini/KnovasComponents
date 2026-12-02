@@ -519,6 +519,46 @@
     line-height: 1.5;
     color: var(--k-gray-600);
 }
+.ask-main.is-chat .ask-source-box { position: relative; cursor: pointer; }
+.ask-preview {
+    position: absolute;
+    z-index: 4;
+    left: 0;
+    right: 0;
+    top: 100%;
+    margin-top: var(--k-space-2xs);
+    padding: var(--k-space-sm) var(--k-space-md);
+    border: 1px solid var(--k-gray-300);
+    border-radius: var(--k-radius-md);
+    background: var(--k-white);
+    box-shadow: var(--k-shadow-sm);
+}
+.ask-preview[hidden] { display: none; }
+.ask-preview-close {
+    position: absolute;
+    top: var(--k-space-2xs);
+    right: var(--k-space-xs);
+    padding: 0;
+    border: 0;
+    background: transparent;
+    font: inherit;
+    font-size: var(--k-text-sm);
+    line-height: 1;
+    color: var(--k-gray-500);
+    cursor: pointer;
+}
+.ask-preview-doc {
+    margin: 0 var(--k-space-lg) var(--k-space-2xs) 0;
+    font-size: var(--k-text-sm);
+    font-weight: 600;
+    color: var(--k-gray-700);
+}
+.ask-preview-text {
+    margin: 0;
+    font-size: var(--k-text-sm);
+    line-height: 1.5;
+    color: var(--k-gray-600);
+}
 .ask-main.is-chat .ask-statement,
 .ask-main.is-chat .ask-reply-text,
 .ask-main.is-chat .ask-message {

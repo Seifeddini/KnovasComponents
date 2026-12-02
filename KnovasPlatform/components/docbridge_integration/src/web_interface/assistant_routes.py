@@ -208,6 +208,8 @@ class ShownPassage:
     title: str
     page: Optional[int]
     href: str
+    #: The passage text the answer already holds (the hit, or the context read around it). Not a new fetch.
+    context: str = ""
 
 
 @dataclass(frozen=True)
@@ -365,7 +367,8 @@ def shown_reply(reply: Reply, pdf_preview: bool, *, turn: Optional[int] = None,
     listed = list(reply.passages)
     if reply.status != "answered":  # "Die naechsten Stellen": at most five (PMVP-20 conversation), stored ones too
         listed = listed[:NEAREST_PASSAGES]
-    passages = [ShownPassage(number=p.number, title=clean_title(p.title), page=p.page, href=open_href(p))
+    passages = [ShownPassage(number=p.number, title=clean_title(p.title), page=p.page, href=open_href(p),
+                             context=p.text or "")
                 for p in listed]
     by_number = {p.number: p for p in passages}
     statements: List[ShownStatement] = []

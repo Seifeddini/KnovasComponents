@@ -112,6 +112,13 @@
         {% if s.passage and s.passage.href %}
         <a class="k-link k-small" href="{{ s.passage.href }}" target="_blank" rel="noopener">Im Dokument zeigen <span aria-hidden="true">→</span></a>
         {% endif %}
+        {% if s.passage and s.quote %}
+        <div class="ask-preview" hidden>
+            <button type="button" class="ask-preview-close" aria-label="Schliessen">×</button>
+            <p class="ask-preview-doc" dir="auto">{{ s.passage.title }}{% if s.passage.page %} <span class="k-muted">Seite {{ s.passage.page }}</span>{% endif %}</p>
+            <p class="ask-preview-text">{{ s.passage.context or s.quote }}</p>
+        </div>
+        {% endif %}
         {% endcall %}
     </div>
     {% endfor %}

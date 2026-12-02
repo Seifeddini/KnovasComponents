@@ -174,6 +174,36 @@
         });
     });
 
+    // A quoted source opens the passage text the answer already has, in a small overlay. Not a document viewer.
+    var previews = document.querySelectorAll('.ask-preview');
+    var closePreviews = function () {
+        Array.prototype.forEach.call(previews, function (preview) { preview.hidden = true; });
+    };
+    Array.prototype.forEach.call(document.querySelectorAll('.ask-source-box'), function (box) {
+        var preview = box.querySelector('.ask-preview');
+        if (!preview) return;
+        box.addEventListener('click', function (event) {
+            if (event.target.closest('a')) return;
+            if (event.target.closest('.ask-preview-close')) {
+                preview.hidden = true;
+                event.stopPropagation();
+                return;
+            }
+            if (event.target.closest('.ask-preview')) {
+                event.stopPropagation();
+                return;
+            }
+            var open = preview.hidden;
+            closePreviews();
+            preview.hidden = !open;
+            event.stopPropagation();
+        });
+    });
+    document.addEventListener('click', closePreviews);
+    document.addEventListener('keydown', function (event) {
+        if (event.key === 'Escape') closePreviews();
+    });
+
     // --- a chat's page: deleting asks first ------------------------------------------------------------------
     var deleteForm = document.querySelector('form.ask-delete[data-confirm]');
     if (deleteForm) {
