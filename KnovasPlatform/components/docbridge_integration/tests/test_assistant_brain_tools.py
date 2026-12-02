@@ -373,9 +373,9 @@ def test_the_check_is_the_unchanged_one(monkeypatch):
     calls = []
     real = check.check_answer
 
-    def spy(answer, passages):
+    def spy(answer, passages, **options):
         calls.append(dict(passages))
-        return real(answer, passages)
+        return real(answer, passages, **options)
 
     monkeypatch.setattr(check, "check_answer", spy)
     _service().answer(QUESTION)

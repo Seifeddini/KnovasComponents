@@ -1,37 +1,31 @@
-/* Knovas Assistent, <<Wissensgraph>> (PMVP-20 brain-graph): the block "Im Wissensgraphen" under an answer.
+/* Knovas Assistent, <<Wissensgraph>> (PMVP-20 brain-graph): the block "Im Wissensgraphen" under an answer, drawn as
+   a story the viewer can follow (2026-11-30, the investor-pitch look).
 
    ask.html puts the answer's graph (assistant_routes.shown_graph: nodes with label, type, cited, passage, kind, href;
-   edges with from, to, relation) into the data-graph attribute of .ask-graph-canvas, and a plain list of the nodes
-   under it. Here the graph is drawn as a small inline SVG and the list is hidden; without this script (or when the
-   data does not parse) the list stays.
+   edges with from, to, relation; story: assistant.graph_steps.steps_for) into the data-graph attribute of
+   .ask-graph-canvas, and a plain list of the nodes under it. Here the graph is drawn as an inline SVG and the list is
+   hidden; without this script (or when the data does not parse) the list stays.
 
-   The layout is deterministic: the cited node with the most edges in the middle, the others on rings by their
-   distance from it (a ring's nodes ordered by the angle of the node they hang on), then a few hundred steps of a
-   force layout in plain JavaScript, with no random start. The same graph in the same width is the same picture.
-   Colours by type (the palette and the hash of the views page, static/js/views_core.js, so a type has the colour it
-   has there); a cited node is filled and carries the number of its passage; a count is one box ("97 x Akte"); a
-   connecting node is a ring. The rest is CSS (ask.css, the brand tokens: right in the light and the dark theme).
+   The layout is deterministic (plan): the question's subject on the left, the path to the answer running left to
+   right on one row (the spine: the subject, the hub, then the nodes lit first and joined to the hub, at most
+   ROW1_MAX), thick Knovas-blue lines; every other node on a second row below the hub (a third only when the second
+   would hold more than ROW_MAX), joined to the hub by an orthogonal bus (trunk, bar, drops), drawn lighter. Each
+   edge carries a pill with its relation, led by the number of the step it belongs to. An edge whose relation means
+   an exclusion (EXCLUSION) is orange and dashed. Colours by type (the palette and the hash of the views page,
+   static/js/views_core.js, so a type keeps its colour). Without a story (an older answer): the subject is the first
+   cited node, the hub the node with the most edges, everything one step.
 
-   Each node is focusable with an accessible name. A node with an address (its dossier, built by the route with
-   url_for while the Brain views are on) is a link that opens it in a new tab; any other address is refused. Hover
-   or focus on a node brings out its edges and their labels.
+   The steps play once when the drawing first comes into view (each STEP_MS after the previous one: lines draw along
+   their length, nodes and pills fade in), ending with everything shown; under prefers-reduced-motion everything shows
+   at once. Under the drawing a quiet line: a dot per step (pressed: that step highlighted), the caption (aria-live)
+   and "Nochmals abspielen". Hovering or focusing a finding of the same answer ([data-step="n"] inside the .ask-turn)
+   highlights its step; a click on [data-graph-step="n"] (or a dot) keeps it highlighted until clicked again; the
+   findings of the step shown carry is-step-current. window.KnovasAskGraph.show(element, n) does the same from
+   outside (n 0 or null: everything).
 
-   Labels (the founder, 2026-11-28: "the texts and edges overlap"): the drawing is taller for more nodes (boxHeight),
-   the layout pushes harder and keeps edges as long as the labels need; then placeLabels puts every label where it
-   covers nothing: a node's below, above, right or left of it, an edge's at a spot along its curve, a little off it,
-   never outside the drawing. Two or more edges between the same nodes are slight arcs, each label on its arc. An
-   edge label has a halo in the card's colour, so a crossing line never cuts through it. In the selection every
-   label shows; in the whole graph a label with no free spot waits for hover or focus. After a drag, a key move, a
-   reset and a toggle the labels are placed again; during a drag they move with their node and edge.
-
-   Moving the nodes (the founder, 2026-11-28): a node is dragged with a mouse, a pen or a finger (Pointer Events, the
-   pointer captured by the node; touch-action none on the SVG, so the page does not scroll while dragging); its
-   edges and their labels follow, and it stays inside the box. A press that moves less than DRAG_PX pixels is a
-   click and opens the dossier as before; a drag does not. With the keyboard, the arrow keys move a focused node
-   (KEY_STEP, with Shift BIG_STEP); Enter still opens it. "Anordnung zuruecksetzen" puts every node back where the
-   layout placed it. Positions are kept for this page only, never stored.
-
-   No markup is written from text: every element is created, every text is a text node. */
+   A node with an address (its dossier, built by the route with url_for while the Brain views are on) is a link that
+   opens it in a new tab; any other address is refused. No markup is written from text: every element is created,
+   every text is a text node. */
 (function () {
     'use strict';
 
@@ -40,16 +34,26 @@
         '#1A45C7', '#1a6b4a', '#9a3412', '#6d28d9', '#0f766e', '#b45309',
         '#be123c', '#4d7c0f', '#0369a1', '#7c2d12', '#a21caf', '#334155'
     ];
-    var LABEL_CHARS = 26;
-    // The longest edge label of the assistant's selection (answer_graph.MAX_LABEL_CHARS).
-    var LABEL_EDGE_CHARS = 30;
-    var STEPS = 300;
-    // A press that moves less than this (CSS pixels) is a click, not a drag.
-    var DRAG_PX = 4;
-    // The arrow keys move a focused node this far (SVG units); with Shift, BIG_STEP.
-    var KEY_STEP = 8;
-    var BIG_STEP = 32;
-    var drawn = 0;
+    // An edge whose relation names an exclusion (an information barrier) is drawn orange and dashed.
+    var EXCLUSION = /ausgeschlossen|schranke/i;
+    var ROW1_MAX = 3;
+    var ROW_MAX = 5;
+    var MAX_DRAWN = ROW1_MAX + 2 * ROW_MAX;
+    var STEP_MS = 700;
+    // Sizes 2026-11-30 (the founder: "the items are so large and the box is so small"): about a sixth smaller.
+    var PAD = 18;
+    var R_NODE = 11;
+    var R_HUB = 14;
+    // Estimated widths of a letter (CSS pixels): a name (13px, 600), a sublabel (11.5px), a pill's text (12px, 600).
+    var NAME_W = 7.1;
+    var SUB_W = 5.9;
+    var PILL_W = 6.6;
+    var PILL_H = 21;
+    // The line heights of a node's name and of its sublabel.
+    var NAME_H = 16;
+    var SUB_H = 14;
+    var RELATION_CHARS = 24;
+    var registry = [];
 
     var hash = function (text) {
         var h = 2166136261;
@@ -62,35 +66,267 @@
     var colour = function (type) { return PALETTE[hash(String(type || '')) % PALETTE.length]; };
     var cut = function (text, most) {
         var value = String(text || '');
-        return value.length <= most ? value : value.slice(0, most - 1) + '\u2026';
+        return value.length <= most ? value : value.slice(0, Math.max(most - 1, 1)).replace(/\s+$/, '') + '\u2026';
     };
     // Only an address of the app itself: one path, never another site or a script.
     var ownAddress = function (href) {
         return typeof href === 'string' && href.charAt(0) === '/' && href.charAt(1) !== '/' &&
             href.indexOf('\\') === -1;
     };
+    var isExclusion = function (relation) { return EXCLUSION.test(String(relation || '')); };
+    var edgeKey = function (from, to, relation) { return from + '\u0001' + to + '\u0001' + (relation || ''); };
 
-    // Whether a press moved far enough to be a drag (dx, dy in CSS pixels).
-    var isDrag = function (dx, dy) { return Math.sqrt(dx * dx + dy * dy) >= DRAG_PX; };
-    // The step an arrow key moves a node by, or null for any other key.
-    var keyStep = function (key, shift) {
-        var size = shift ? BIG_STEP : KEY_STEP;
-        if (key === 'ArrowLeft') return [-size, 0];
-        if (key === 'ArrowRight') return [size, 0];
-        if (key === 'ArrowUp') return [0, -size];
-        if (key === 'ArrowDown') return [0, size];
-        return null;
+    // A text in at most ``lines`` lines of at most ``most`` letters, broken between words; the last one cut.
+    var wrapWords = function (text, most, lines) {
+        var words = String(text || '').split(/\s+/).filter(Boolean);
+        var out = [];
+        var line = '';
+        for (var i = 0; i < words.length; i += 1) {
+            var next = line ? line + ' ' + words[i] : words[i];
+            if (next.length <= most || !line) { line = next; continue; }
+            out.push(line);
+            line = words[i];
+            if (out.length === lines - 1) { line = words.slice(i).join(' '); break; }
+        }
+        if (line) out.push(line);
+        return out.map(function (one) { return cut(one, most); });
     };
-    // A point kept inside the box: margin left and right of it, top above it, bottom below it.
-    var keepInside = function (x, y, box) {
-        var left = box.side, right = Math.max(box.width - box.side, left);
-        var top = box.top, bottom = Math.max(box.height - box.bottom, top);
-        return { x: Math.round(Math.min(right, Math.max(left, x))), y: Math.round(Math.min(bottom, Math.max(top, y))) };
+
+    /* The story: the steps (each {n, title, flag, nodes, edges}), the subject and the hub, from graph.story, or the
+       fallback of an older answer (one step of everything). */
+    var storyOf = function (graph) {
+        var byId = {};
+        graph.nodes.forEach(function (node) { byId[node.id] = node; });
+        var edges = (graph.edges || []).filter(function (e) { return byId[e.from] && byId[e.to] && e.from !== e.to; });
+        var degree = {};
+        edges.forEach(function (e) {
+            degree[e.from] = (degree[e.from] || 0) + 1;
+            degree[e.to] = (degree[e.to] || 0) + 1;
+        });
+        var story = graph.story;
+        var steps = [];
+        if (story && Array.isArray(story.steps)) {
+            story.steps.forEach(function (step) {
+                if (!step || !Array.isArray(step.nodes)) return;
+                var nodes = step.nodes.filter(function (id) { return byId[id]; });
+                if (!nodes.length) return;
+                steps.push({ n: steps.length + 1, title: String(step.title || ''), flag: step.flag === true,
+                    nodes: nodes, edges: (Array.isArray(step.edges) ? step.edges : []).filter(function (e) {
+                        return Array.isArray(e) && byId[e[0]] && byId[e[1]];
+                    }) });
+            });
+        }
+        var hub = story && byId[story.hub] ? story.hub : null;
+        if (!hub) {
+            var best = -1;
+            graph.nodes.forEach(function (node) {
+                var score = (degree[node.id] || 0) * 2 + (node.cited ? 1 : 0);
+                if (score > best) { best = score; hub = node.id; }
+            });
+        }
+        var subject = story && byId[story.subject] ? story.subject : null;
+        if (!subject) {
+            var cited = graph.nodes.filter(function (node) { return node.cited; });
+            subject = steps.length ? steps[0].nodes[0] : (cited.length ? cited[0].id : graph.nodes[0].id);
+        }
+        if (!steps.length) {
+            steps.push({ n: 1, title: '', flag: false, nodes: graph.nodes.map(function (node) { return node.id; }),
+                edges: edges.map(function (e) { return [e.from, e.to, e.relation]; }) });
+        }
+        return { steps: steps, subject: subject, hub: hub, edges: edges, byId: byId };
     };
+
+    /* Where everything goes, for a drawing ``width`` wide (CSS pixels = SVG units). Returns {width, height, rows,
+       nodes: [{id, node, x, y, r, row, step, always}], edges: [{from, to, relation, kind (spine, drop, line, arc),
+       step, exclusion, d, pill: {x, y}}], trunk: {d, step} or null, steps, subject, hub}. Pure. */
+    var plan = function (graph, width) {
+        var s = storyOf(graph);
+        var byId = s.byId;
+        var nodeStep = {};
+        var edgeStep = {};
+        s.steps.forEach(function (step) {
+            step.nodes.forEach(function (id) { if (!nodeStep[id]) nodeStep[id] = step.n; });
+            step.edges.forEach(function (e) {
+                var key = edgeKey(e[0], e[1], e[2]);
+                if (!edgeStep[key]) edgeStep[key] = step.n;
+            });
+        });
+        var joinedToHub = {};
+        s.edges.forEach(function (e) {
+            if (e.from === s.hub) joinedToHub[e.to] = true;
+            if (e.to === s.hub) joinedToHub[e.from] = true;
+        });
+        var graphOrder = {};
+        graph.nodes.forEach(function (node, i) { graphOrder[node.id] = i; });
+        var lit = function (id) { return nodeStep[id] || 1e6; };
+        var byLit = function (a, b) { return lit(a) - lit(b) || graphOrder[a] - graphOrder[b]; };
+
+        // The nodes drawn: the subject, the hub, the lit ones; then the assistant's selection or the rest, the hub's
+        // neighbours first; at most MAX_DRAWN.
+        var drawn = [];
+        var add = function (id) { if (byId[id] && drawn.indexOf(id) === -1 && drawn.length < MAX_DRAWN) drawn.push(id); };
+        add(s.subject);
+        add(s.hub);
+        Object.keys(nodeStep).sort(byLit).forEach(add);
+        var context = graph.view && Array.isArray(graph.view.nodes) && graph.view.nodes.length >= 2 ?
+            graph.view.nodes : graph.nodes.map(function (node) { return node.id; });
+        // Context beyond the findings only when the findings stand on fewer than three nodes: a graph is helpful
+        // when everything in it backs a finding (the founder's live test, 2026-11-30).
+        if (Object.keys(nodeStep).length < 3) {
+            context.filter(function (id) { return joinedToHub[id]; }).forEach(add);
+            context.forEach(add);
+        }
+
+        // The rows: the spine, then the rest by the step that lights them first.
+        var row1 = [s.subject];
+        if (s.hub !== s.subject) {
+            row1.push(s.hub);
+            drawn.filter(function (id) { return row1.indexOf(id) === -1 && joinedToHub[id] && nodeStep[id]; })
+                .sort(byLit).forEach(function (id) { if (row1.length < ROW1_MAX) row1.push(id); });
+        }
+        var others = drawn.filter(function (id) { return row1.indexOf(id) === -1; }).sort(byLit);
+        var rows = [row1];
+        if (others.length) rows.push(others.slice(0, ROW_MAX));
+        if (others.length > ROW_MAX) rows.push(others.slice(ROW_MAX));
+
+        var inner = Math.max(width - 2 * PAD, 120);
+        var top = 12 + 2 * NAME_H + SUB_H + 10;          // two lines of name, a sublabel, the gap to the node
+        var y1 = top + R_HUB;
+        var busY = y1 + R_HUB + 22;
+        var y2 = busY + 66;
+        var y3 = y2 + 112;
+        var rowY = [y1, y2, y3];
+        var placed = {};
+        var out = [];
+        rows.forEach(function (row, k) {
+            var slot = inner / row.length;
+            row.forEach(function (id, i) {
+                var x = row.length === 1 && k === 0 ? width / 2 : PAD + slot * (i + 0.5);
+                var r = id === s.hub ? R_HUB : R_NODE;
+                placed[id] = { id: id, node: byId[id], x: Math.round(x), y: rowY[k], r: r, row: k + 1,
+                    step: nodeStep[id] || 0, always: id === s.hub || id === s.subject,
+                    chars: Math.max(Math.floor((slot - 10) / NAME_W), 8),
+                    subChars: Math.max(Math.floor((slot - 10) / SUB_W), 8) };
+                out.push(placed[id]);
+            });
+        });
+        var hub = placed[s.hub];
+        var last = rows.length - 1;
+        var height = rowY[last] + (last === 0 ? R_HUB + 14 : R_NODE + 12 + 2 * NAME_H + SUB_H + 8);
+
+        // The edges: the spine between neighbours on the first row, the bus drops to the second, the rest straight
+        // (or an arc under the first row between two of its nodes that are not neighbours).
+        var edges = [];
+        var pairs = {};
+        var drops = rows.length > 1 && hub ? rows[1].filter(function (id) { return joinedToHub[id]; }) : [];
+        var dropFrom = {};
+        drops.forEach(function (id) {
+            var x = placed[id].x;
+            var nearer = drops.filter(function (o) {
+                var ox = placed[o].x;
+                return o !== id && (x < hub.x ? ox > x && ox <= hub.x : ox < x && ox >= hub.x);
+            }).map(function (o) { return placed[o].x; });
+            dropFrom[id] = nearer.length ? (x < hub.x ? Math.max.apply(null, nearer) : Math.min.apply(null, nearer))
+                : hub.x;
+        });
+        // One edge per pair of nodes, one that belongs to a step first (a derived relation often stands twice,
+        // once each way: "moeglicherweise identisch").
+        var stepped = function (e) { return edgeStep[edgeKey(e.from, e.to, e.relation)] ? 0 : 1; };
+        s.edges.slice().sort(function (x, y) { return stepped(x) - stepped(y); }).forEach(function (e) {
+            var a = placed[e.from], b = placed[e.to];
+            if (!a || !b) return;
+            var pairKey = [e.from, e.to].sort().join('\u0001');
+            if (pairs[pairKey]) return;
+            var k = pairs[pairKey] = 1;
+            var item = { from: e.from, to: e.to, relation: e.relation || '', exclusion: isExclusion(e.relation),
+                step: edgeStep[edgeKey(e.from, e.to, e.relation)] || 0, kind: 'line', d: '', pill: null };
+            var shift = (k - 1) * (PILL_H + 4);
+            var other = a === hub ? b : (b === hub ? a : null);
+            var ia = row1.indexOf(e.from), ib = row1.indexOf(e.to);
+            if (ia >= 0 && ib >= 0 && Math.abs(ia - ib) === 1) {
+                var left = a.x < b.x ? a : b, right = a.x < b.x ? b : a;
+                item.kind = 'spine';
+                item.d = 'M' + (left.x + left.r) + ',' + y1 + ' H' + (right.x - right.r);
+                item.pill = { x: Math.round((left.x + right.x) / 2), y: y1 + shift };
+            } else if (other && other.row === 2) {
+                item.kind = 'drop';
+                item.d = 'M' + dropFrom[other.id] + ',' + busY + ' H' + other.x + ' V' + (other.y - other.r);
+                // Neighbouring drops closer than a label is wide: their labels alternate between two heights, so
+                // no two cover each other (the founder's preview, 2026-11-30).
+                var crowded = inner / rows[1].length < 160;
+                var place = rows[1].indexOf(other.id);
+                item.pill = { x: other.x, y: (crowded ? busY + (place % 2 ? 42 : 17) : busY + 29) + shift };
+            } else if (ia >= 0 && ib >= 0) {
+                // Two nodes of the spine with the hub between them: the spine already joins them; an arc under it
+                // would only cross the labels of the second row (the founder's live test, 2026-11-30).
+                var ih = row1.indexOf(s.hub);
+                if (ih > Math.min(ia, ib) && ih < Math.max(ia, ib)) return;
+                var lo = a.x < b.x ? a : b, hi = a.x < b.x ? b : a;
+                item.kind = 'arc';
+                item.d = 'M' + lo.x + ',' + (y1 + lo.r) + ' Q' + Math.round((lo.x + hi.x) / 2) + ',' + (y1 + 96) +
+                    ' ' + hi.x + ',' + (y1 + hi.r);
+                item.pill = { x: Math.round((lo.x + hi.x) / 2), y: y1 + 48 + shift };
+            } else {
+                var dx = b.x - a.x, dy = b.y - a.y, len = Math.sqrt(dx * dx + dy * dy) || 1;
+                item.d = 'M' + Math.round(a.x + dx / len * a.r) + ',' + Math.round(a.y + dy / len * a.r) + ' L' +
+                    Math.round(b.x - dx / len * b.r) + ',' + Math.round(b.y - dy / len * b.r);
+                // A plain line carries no label unless it is an exclusion: labels belong to the path and the drops.
+                item.pill = item.exclusion ? { x: Math.round((a.x + b.x) / 2), y: Math.round((a.y + b.y) / 2) + shift }
+                    : null;
+            }
+            edges.push(item);
+        });
+        // Three or more drops with the same relation and step: one label says it for all of them (the founder,
+        // 2026-11-30: the graph looked overfilled); the one nearest the trunk keeps it.
+        var sameDrops = {};
+        edges.forEach(function (e) {
+            if (e.kind !== 'drop' || !e.pill || e.exclusion) return;
+            var key = e.relation + '' + e.step;
+            (sameDrops[key] = sameDrops[key] || []).push(e);
+        });
+        Object.keys(sameDrops).forEach(function (key) {
+            var group = sameDrops[key];
+            if (group.length < 3 || !hub) return;
+            var near = function (e) { var n = placed[e.from === s.hub ? e.to : e.from]; return Math.abs(n.x - hub.x); };
+            group.sort(function (x, y) { return near(x) - near(y); });
+            group.forEach(function (e, i) {
+                if (i > 0) { e.pill = null; return; }
+                e.pill.y = busY + 29;                     // alone now: no need to step aside
+            });
+        });
+        var trunk = null;
+        if (hub && edges.some(function (e) { return e.kind === 'drop'; })) {
+            var dropSteps = edges.filter(function (e) { return e.kind === 'drop' && e.step; })
+                .map(function (e) { return e.step; });
+            trunk = { d: 'M' + hub.x + ',' + (hub.y + hub.r) + ' V' + busY,
+                step: dropSteps.length ? Math.min.apply(null, dropSteps) : 0 };
+        }
+        return { width: width, height: height, rows: rows.length, nodes: out, edges: edges, trunk: trunk,
+            steps: s.steps, subject: s.subject, hub: s.hub };
+    };
+
+    /* What an element of a step shows in a mode: 'on', 'off' (not yet played), 'dim', 'past' (an earlier step while a
+       later one is highlighted) or 'context' (in no step, at rest). ``always``: the hub and the subject. */
+    var visibility = function (step, always, mode) {
+        if (always) return 'on';
+        if (mode.kind === 'play') return step && step <= mode.upto ? 'on' : 'off';
+        if (mode.kind === 'focus') {
+            if (step === mode.n) return 'on';
+            return step && step < mode.n ? 'past' : 'dim';
+        }
+        return step ? 'on' : 'context';
+    };
+    var STATES = ['is-off', 'is-dim', 'is-past', 'is-context'];
 
     var make = function (tag, attrs, parent) {
         var element = document.createElementNS(SVG_NS, tag);
         Object.keys(attrs || {}).forEach(function (key) { element.setAttribute(key, String(attrs[key])); });
+        if (parent) parent.appendChild(element);
+        return element;
+    };
+    var html = function (tag, className, parent) {
+        var element = document.createElement(tag);
+        if (className) element.className = className;
         if (parent) parent.appendChild(element);
         return element;
     };
@@ -99,761 +335,299 @@
         return parent;
     };
 
-    var radius = function (node) {
-        if (node.kind === 'count') return 15;
-        return node.cited ? 13 : 7;
-    };
-
-    /* Placing the labels (2026-11-28: "the texts and edges overlap"). Plain geometry, no library: boxes in SVG units,
-       a label's width measured on the page or estimated from its letters (CHAR_W a letter, TEXT_H a line). */
-    var CHAR_W = 6.2;
-    var TEXT_H = 15;
-    var LABEL_GAP = 3;
-    var LABEL_ROOM = 5;
-    // How strongly the nodes push one another apart (the force layout's repulsion; 1 is Fruchterman-Reingold's).
-    var REPULSION = 1.35;
-    // The longest relation name shown on an edge of the whole graph (the full words in its tooltip).
-    var RELATION_CHARS = 22;
-    // How far apart two edges of the same pair arc, and how far an edge label may stand off its line.
-    var ARC_STEP = 22;
-    var EDGE_OFFSET = 10;
-    // The spots tried for an edge label, in order: (place along the curve, side of it: 0 on the line).
-    var EDGE_SPOTS = [[0.5, 0], [0.5, 1], [0.5, -1], [0.4, 0], [0.6, 0], [0.4, 1], [0.6, -1], [0.4, -1], [0.6, 1],
-        [0.3, 0], [0.7, 0], [0.3, 1], [0.7, -1], [0.3, -1], [0.7, 1]];
-    // The sides tried for a node's label, in order.
-    var NODE_SIDES = ['below', 'above', 'right', 'left'];
-
-    var textWidth = function (words) { return String(words || '').length * CHAR_W + 6; };
-    // The drawing's height: taller for more nodes.
-    var boxHeight = function (count) { return Math.min(760, Math.max(320, 180 + count * 30)); };
-    var round1 = function (value) { return Math.round(value * 10) / 10; };
-    // Half the width of a count's box (its text decides it).
-    var boxHalf = function (node) { return Math.round(cut(node.label, 24).length * 7 + 26) / 2; };
-    // The point ``distance`` from ``p`` towards ``q``.
-    var towards = function (p, q, distance) {
-        var lx = q.x - p.x, ly = q.y - p.y;
-        var length = Math.sqrt(lx * lx + ly * ly) || 1;
-        return { x: p.x + (lx / length) * distance, y: p.y + (ly / length) * distance };
-    };
-    // The control point of an edge's curve between ``p`` and ``q`` (the pair's own order): its middle ``bend`` units
-    // off the straight line (0: straight).
-    var curveControl = function (p, q, bend) {
-        var lx = q.x - p.x, ly = q.y - p.y;
-        var length = Math.sqrt(lx * lx + ly * ly) || 1;
-        return { x: (p.x + q.x) / 2 - (ly / length) * bend * 2, y: (p.y + q.y) / 2 + (lx / length) * bend * 2 };
-    };
-    var quadPoint = function (p, c, q, t) {
-        var u = 1 - t;
-        return { x: u * u * p.x + 2 * u * t * c.x + t * t * q.x, y: u * u * p.y + 2 * u * t * c.y + t * t * q.y };
-    };
-    // The bend of the k-th of ``total`` edges between the same two nodes: 0 for one, else spread around the line.
-    var arcBend = function (k, total) { return total <= 1 ? 0 : (k - (total - 1) / 2) * ARC_STEP; };
-    var overlapArea = function (a, b) {
-        var w = Math.min(a.x2, b.x2) - Math.max(a.x1, b.x1), h = Math.min(a.y2, b.y2) - Math.max(a.y1, b.y1);
-        return w > 0 && h > 0 ? w * h : 0;
-    };
-    // Whether the segment (x1, y1)-(x2, y2) crosses or touches the box (Liang-Barsky clipping).
-    var segmentHitsBox = function (x1, y1, x2, y2, box) {
-        var t0 = 0, t1 = 1, dx = x2 - x1, dy = y2 - y1;
-        var p = [-dx, dx, -dy, dy], q = [x1 - box.x1, box.x2 - x1, y1 - box.y1, box.y2 - y1];
-        for (var k = 0; k < 4; k += 1) {
-            if (p[k] === 0) {
-                if (q[k] < 0) return false;
-            } else {
-                var r = q[k] / p[k];
-                if (p[k] < 0) {
-                    if (r > t1) return false;
-                    if (r > t0) t0 = r;
-                } else {
-                    if (r < t0) return false;
-                    if (r < t1) t1 = r;
-                }
-            }
-        }
-        return true;
-    };
-    var insideBox = function (box, width, height) {
-        return box.x1 >= 1 && box.y1 >= 1 && box.x2 <= width - 1 && box.y2 <= height - 1;
-    };
-    // The box moved (horizontally, then vertically) as little as needed to stand inside the drawing.
-    var shiftInside = function (box, width, height) {
-        var dx = box.x1 < 1 ? 1 - box.x1 : (box.x2 > width - 1 ? width - 1 - box.x2 : 0);
-        var dy = box.y1 < 1 ? 1 - box.y1 : (box.y2 > height - 1 ? height - 1 - box.y2 : 0);
-        return { x1: box.x1 + dx, x2: box.x2 + dx, y1: box.y1 + dy, y2: box.y2 + dy };
-    };
-    // An edge label at a spot of the curve p-c-q: ``t`` along it, ``off`` (-1, 0, 1) to a side of it; its box and
-    // its text's position (``x`` the middle, ``baseline``), kept inside the drawing.
-    var edgeSpot = function (p, c, q, t, off, w, width, height) {
-        var at = quadPoint(p, c, q, t);
-        var tx = 2 * (1 - t) * (c.x - p.x) + 2 * t * (q.x - c.x), ty = 2 * (1 - t) * (c.y - p.y) + 2 * t * (q.y - c.y);
-        var length = Math.sqrt(tx * tx + ty * ty) || 1;
-        var mx = at.x - (ty / length) * off * EDGE_OFFSET, my = at.y + (tx / length) * off * EDGE_OFFSET;
-        var box = shiftInside({ x1: mx - w / 2, x2: mx + w / 2, y1: my - TEXT_H / 2, y2: my + TEXT_H / 2 },
-            width, height || Infinity);
-        return { box: box, x: (box.x1 + box.x2) / 2, baseline: box.y2 - 4 };
-    };
-    // A node label on one side of its node: its box (in the drawing) and its text's place in the node's frame.
-    var nodeLabelSpot = function (node, side, width, height) {
-        var w = node.w, r = node.r, box, anchor = 'middle';
-        if (side === 'below') {
-            box = { x1: node.x - w / 2, x2: node.x + w / 2, y1: node.y + r + LABEL_GAP, y2: node.y + r + LABEL_GAP + TEXT_H };
-        } else if (side === 'above') {
-            box = { x1: node.x - w / 2, x2: node.x + w / 2, y1: node.y - r - LABEL_GAP - TEXT_H, y2: node.y - r - LABEL_GAP };
-        } else if (side === 'right') {
-            box = { x1: node.x + r + LABEL_GAP, x2: node.x + r + LABEL_GAP + w, y1: node.y - TEXT_H / 2,
-                y2: node.y + TEXT_H / 2 };
-            anchor = 'start';
-        } else {
-            box = { x1: node.x - r - LABEL_GAP - w, x2: node.x - r - LABEL_GAP, y1: node.y - TEXT_H / 2,
-                y2: node.y + TEXT_H / 2 };
-            anchor = 'end';
-        }
-        if (anchor === 'middle') box = shiftInside(box, width, height);   // never outside the drawing
-        var x = anchor === 'middle' ? (box.x1 + box.x2) / 2 - node.x : (anchor === 'start' ? box.x1 : box.x2) - node.x;
-        return { box: box, x: x, y: box.y2 - 4 - node.y, anchor: anchor, side: side };
-    };
-
-    /* Every label where it covers nothing, deterministically. ``geo``: width, height, order (the nodes' order),
-       nodes [{x, y, r, half, w (0: no label), hidden}], edges [{p, c, q, w, keep, hidden}]. A node label tries
-       NODE_SIDES, an edge label EDGE_SPOTS; the first spot that covers no label, no node, no edge line and stays
-       inside wins, else the one that covers least (crossing an edge line counts far less than covering a label or a
-       node: the halo keeps the line out of the text). An edge label that covers a label or a node wherever it goes
-       is ``crowded`` unless ``keep`` (it then shows where it covers least). Returns {nodes: [{x, y, anchor, side, box}], edges: [{t, off,
-       crowded, box}]} (null where there is no label). */
-    var placeLabels = function (geo) {
-        var width = geo.width, height = geo.height;
-        var discs = geo.nodes.map(function (n) {
-            return n.hidden ? null : { x1: n.x - n.half - 2, x2: n.x + n.half + 2, y1: n.y - n.r - 2, y2: n.y + n.r + 2 };
-        });
-        var segments = [];
-        geo.edges.forEach(function (e, k) {
-            if (e.hidden) return;
-            var previous = e.p;
-            for (var s = 1; s <= 4; s += 1) {
-                var point = quadPoint(e.p, e.c, e.q, s / 4);
-                segments.push([previous.x, previous.y, point.x, point.y, k]);
-                previous = point;
-            }
-        });
-        // Labels keep a little room between them (LABEL_ROOM across, 1 up and down).
-        var taken = [];
-        var keep = function (box) {
-            taken.push({ x1: box.x1 - LABEL_ROOM, x2: box.x2 + LABEL_ROOM, y1: box.y1 - 1, y2: box.y2 + 1 });
-        };
-        // What a box covers: ``hard`` (outside the drawing, another label, a node), ``soft`` (edge lines it crosses:
-        // allowed, the label's halo keeps the line out of the text, but a free spot is better).
-        var cost = function (box, ownNode, ownEdge) {
-            var hard = insideBox(box, width, height) ? 0 : 1e6, soft = 0;
-            taken.forEach(function (other) { hard += overlapArea(box, other); });
-            discs.forEach(function (disc, i) { if (disc && i !== ownNode) hard += overlapArea(box, disc); });
-            segments.forEach(function (segment) {
-                if (segment[4] !== ownEdge && segmentHitsBox(segment[0], segment[1], segment[2], segment[3], box)) {
-                    soft += 1;
-                }
-            });
-            return { hard: hard, soft: soft, total: hard * 1000 + soft };
-        };
-        var nodesOut = geo.nodes.map(function () { return null; });
-        (geo.order || geo.nodes.map(function (n, i) { return i; })).forEach(function (i) {
-            var node = geo.nodes[i];
-            if (!node || node.hidden || !node.w) return;
-            var best = null;
-            NODE_SIDES.forEach(function (side) {
-                var spot = nodeLabelSpot(node, side, width, height);
-                spot.cost = cost(spot.box, i, -1).total;
-                if (best === null || spot.cost < best.cost) best = spot;
-            });
-            keep(best.box);
-            nodesOut[i] = best;
-        });
-        var edgesOut = geo.edges.map(function (e, k) {
-            if (e.hidden || !e.w) return null;
-            var best = null;
-            EDGE_SPOTS.forEach(function (pair) {
-                var spot = edgeSpot(e.p, e.c, e.q, pair[0], pair[1], e.w, width, height);
-                var spotCost = cost(spot.box, -1, k);
-                if (best === null || spotCost.total < best.cost) {
-                    best = { t: pair[0], off: pair[1], box: spot.box, cost: spotCost.total, hard: spotCost.hard };
-                }
-            });
-            best.crowded = best.hard > 0 && !e.keep;
-            if (!best.crowded) keep(best.box);
-            return best;
-        });
-        return { nodes: nodesOut, edges: edgesOut };
-    };
-
-    /* Positions for the nodes in a box of width x height: rings around the centre, then the force steps. */
-    var layout = function (nodes, edges, width, height, centreId) {
-        var count = nodes.length;
-        var index = {};
-        nodes.forEach(function (node, i) { index[node.id] = i; });
-        var near = nodes.map(function () { return []; });
-        var links = [];
-        edges.forEach(function (edge) {
-            var a = index[edge.from], b = index[edge.to];
-            if (a === undefined || b === undefined || a === b) return;
-            near[a].push(b);
-            near[b].push(a);
-            links.push([a, b]);
-        });
-        var centre = 0, best = -1;
-        nodes.forEach(function (node, i) {
-            if (node.cited && near[i].length > best) { best = near[i].length; centre = i; }
-        });
-        if (centreId !== undefined && centreId !== null && index[centreId] !== undefined) centre = index[centreId];
-        var depth = nodes.map(function () { return -1; });
-        var parent = nodes.map(function () { return -1; });
-        depth[centre] = 0;
-        var queue = [centre];
-        while (queue.length) {
-            var at = queue.shift();
-            near[at].forEach(function (next) {
-                if (depth[next] === -1) { depth[next] = depth[at] + 1; parent[next] = at; queue.push(next); }
-            });
-        }
-        var deepest = Math.max.apply(null, depth.concat([1]));
-        depth = depth.map(function (d) { return d === -1 ? deepest + 1 : d; });
-        deepest = Math.max.apply(null, depth);
-        var padX = 70, padY = 34;
-        var cx = width / 2, cy = height / 2;
-        var rx = Math.max(cx - padX, 40), ry = Math.max(cy - padY, 40);
-        var x = nodes.map(function () { return cx; });
-        var y = nodes.map(function () { return cy; });
-        var angle = nodes.map(function () { return 0; });
-        for (var ring = 1; ring <= deepest; ring += 1) {
-            var members = [];
-            for (var m = 0; m < count; m += 1) if (depth[m] === ring) members.push(m);
-            members.sort(function (a, b) {
-                var pa = parent[a] >= 0 ? angle[parent[a]] : 0, pb = parent[b] >= 0 ? angle[parent[b]] : 0;
-                return pa - pb || a - b;
-            });
-            var share = ring / deepest;
-            members.forEach(function (member, k) {
-                var turn = -Math.PI / 2 + (ring - 1) * 0.35 + (2 * Math.PI * k) / members.length;
-                angle[member] = turn;
-                x[member] = cx + rx * share * Math.cos(turn);
-                y[member] = cy + ry * share * Math.sin(turn);
-            });
-        }
-        // The force steps (Fruchterman-Reingold, cooling), the centre held, every node kept inside the box. The ideal
-        // edge length grows with the labels (2026-11-28: texts and edges overlapped), the repulsion is stronger.
-        var widths = nodes.map(function (node) {
-            return node.kind === 'count' ? boxHalf(node) * 2 : textWidth(cut(node.label, LABEL_CHARS));
-        });
-        var meanWidth = widths.reduce(function (sum, w) { return sum + w; }, 0) / Math.max(count, 1);
-        var ideal = Math.max(Math.sqrt((width * height) / Math.max(count, 1)) * 0.75, meanWidth * 0.6 + 36);
-        for (var step = 0; step < STEPS; step += 1) {
-            var heat = (width / 12) * (1 - step / STEPS) + 0.5;
-            var dx = nodes.map(function () { return 0; });
-            var dy = nodes.map(function () { return 0; });
-            for (var i = 0; i < count; i += 1) {
-                for (var j = i + 1; j < count; j += 1) {
-                    var ex = x[i] - x[j], ey = y[i] - y[j];
-                    var d = Math.sqrt(ex * ex + ey * ey) || 0.01;
-                    var push = (REPULSION * ideal * ideal) / d;
-                    dx[i] += (ex / d) * push; dy[i] += (ey / d) * push;
-                    dx[j] -= (ex / d) * push; dy[j] -= (ey / d) * push;
-                }
-            }
-            links.forEach(function (link) {
-                var a = link[0], b = link[1];
-                var lx = x[a] - x[b], ly = y[a] - y[b];
-                var length = Math.sqrt(lx * lx + ly * ly) || 0.01;
-                var pull = (length * length) / ideal;
-                dx[a] -= (lx / length) * pull; dy[a] -= (ly / length) * pull;
-                dx[b] += (lx / length) * pull; dy[b] += (ly / length) * pull;
-            });
-            for (var n = 0; n < count; n += 1) {
-                if (n === centre) continue;
-                dx[n] += (cx - x[n]) * 0.05 * ideal / 40;
-                dy[n] += (cy - y[n]) * 0.08 * ideal / 40;
-                var move = Math.sqrt(dx[n] * dx[n] + dy[n] * dy[n]) || 0.01;
-                x[n] += (dx[n] / move) * Math.min(move, heat);
-                y[n] += (dy[n] / move) * Math.min(move, heat);
-                x[n] = Math.min(width - padX, Math.max(padX, x[n]));
-                y[n] = Math.min(height - padY, Math.max(padY - 14, y[n]));
-            }
-        }
-        // Fit: the drawing's middle in the box's middle, grown (at most 2.5 times) or shrunk to fill it.
-        var left = Math.min.apply(null, x), right = Math.max.apply(null, x);
-        var top = Math.min.apply(null, y), bottom = Math.max.apply(null, y);
-        var top0 = 30, bottom0 = height - 34;
-        var scale = Math.min((width - 2 * padX) / Math.max(right - left, 1),
-            (bottom0 - top0) / Math.max(bottom - top, 1), 2.5);
-        var midX = (left + right) / 2, midY = (top + bottom) / 2;
-        return nodes.map(function (node, i) {
-            return { x: Math.round(cx + (x[i] - midX) * scale),
-                y: Math.round((top0 + bottom0) / 2 + (y[i] - midY) * scale) };
-        });
-    };
-
     var nameOf = function (node) {
-        if (node.kind === 'count') {
-            return 'Abfrage: ' + node.label + (node.query ? ' (' + node.query + ')' : '') +
-                (node.passage ? ', Quelle ' + node.passage : '');
-        }
         var words = (node.type ? node.type + ': ' : '') + node.label;
-        if (node.type && node.label === node.type) words = node.type + ' (verbindet)';
+        if (node.kind === 'count') words = 'Abfrage: ' + node.label + (node.query ? ' (' + node.query + ')' : '');
+        else if (node.type && node.label === node.type) words = node.type + ' (verbindet)';
         if (node.passage) words += ', Quelle ' + node.passage;
         if (ownAddress(node.href)) words += ', Dossier \u00f6ffnen';
         return words;
     };
 
-    // What an edge shows: the assistant's label when it gave one, else the relation's name, cut to ``most``; the
-    // full words stand in its tooltip.
-    var edgeWords = function (edge, most) { return cut(edge.label || edge.relation, most); };
-    // The edge's tooltip and accessible name: the label with the real relation, or the relation.
-    var edgeName = function (edge, from, to) {
-        var words = edge.label ? edge.label + ' (Relation: ' + edge.relation + ')' : edge.relation;
-        return words + ': ' + from.label + ' \u2192 ' + to.label;
-    };
-
-    /* One drawing of a set of nodes and edges (the whole graph, or the assistant's selection): its own layout, its own
-       positions. ``options``: width, centre (a node id for the middle), labelled (every edge label shown: the
-       selection; else a label that finds no free place waits for hover or focus). Returns the SVG, reset(),
-       hide(types, relations) and relabel(). */
-    var scene = function (nodes, edges, options) {
-        drawn += 1;
-        var width = options.width;
-        var height = boxHeight(nodes.length);
-        var home = layout(nodes, edges, width, height, options.centre);
-        var points = home.map(function (p) { return { x: p.x, y: p.y }; });
-        var at = {};
-        nodes.forEach(function (node, i) { at[node.id] = i; });
-        var edgeChars = options.labelled ? LABEL_EDGE_CHARS : RELATION_CHARS;
-
+    /* One drawing of the plan: returns {svg, items: [{el, step, always, wire}]}. */
+    var scene = function (p) {
         var svg = make('svg', {
-            'class': 'ask-graph-svg is-few',
-            viewBox: '0 0 ' + width + ' ' + height, width: '100%', height: height,
-            preserveAspectRatio: 'xMidYMid meet', role: 'group',
-            'aria-label': 'Ausschnitt aus dem Wissensgraphen: ' + nodes.length + ' Knoten, ' + edges.length +
-                ' Verbindungen. Knoten lassen sich verschieben, mit der Maus oder den Pfeiltasten.'
+            'class': 'ask-graph-svg', viewBox: '0 0 ' + p.width + ' ' + p.height, width: '100%',
+            preserveAspectRatio: 'xMidYMin meet', role: 'group',
+            'aria-label': 'Ausschnitt aus dem Wissensgraphen: ' + p.nodes.length + ' Knoten, ' + p.edges.length +
+                ' Verbindungen, ' + p.steps.length + (p.steps.length === 1 ? ' Schritt.' : ' Schritte.')
         });
-        var arrow = 'ask-graph-arrow-' + drawn;
-        var defs = make('defs', {}, svg);
-        var marker = make('marker', { id: arrow, viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 7,
-            markerHeight: 7, orient: 'auto-start-reverse' }, defs);
-        make('path', { d: 'M0,0 L10,5 L0,10 z', 'class': 'ask-graph-arrow' }, marker);
-
-        var edgeLayer = make('g', { 'class': 'ask-graph-edges' }, svg);
+        var under = make('g', { 'class': 'ask-graph-underlays' }, svg);
+        var wires = make('g', { 'class': 'ask-graph-wires' }, svg);
         var nodeLayer = make('g', { 'class': 'ask-graph-nodes' }, svg);
-        var edgeEls = [];
-        var nodeEls = [];
-        var labelEls = nodes.map(function () { return null; });
-        // Where each node may go: inside the box, its label too.
-        var bounds = nodes.map(function (node) {
-            var side = node.kind === 'count' ? boxHalf(node) + 2 : radius(node) + 2;
-            return { width: width, height: height, side: side, top: radius(node) + 2,
-                bottom: radius(node) + (node.kind === 'count' ? 2 : 18) };
-        });
-
-        // An edge's curve: straight, or a slight arc when two or more edges join the same two nodes (``bend``,
-        // taken across the pair in one direction, so opposite edges part too).
-        var curveOf = function (edge) {
-            var lo = Math.min(edge.a, edge.b), hi = Math.max(edge.a, edge.b);
-            return { a: points[edge.a], b: points[edge.b], c: curveControl(points[lo], points[hi], edge.bend) };
+        var pills = make('g', { 'class': 'ask-graph-pills' }, svg);
+        var items = [];
+        var byId = {};
+        p.nodes.forEach(function (n) { byId[n.id] = n; });
+        var wire = function (d, classes, parent, draws) {
+            var attrs = { 'class': classes, d: d };
+            if (draws) attrs.pathLength = 1;
+            return make('path', attrs, parent);
         };
-        // An edge between its two nodes: the curve from rim to rim and its label at its place (``t``, ``off``); an
-        // edge shorter than the two rims is not shown.
-        var placeEdge = function (edge) {
-            var g = curveOf(edge), p = g.a, q = g.b, c = g.c;
-            var length = Math.sqrt((q.x - p.x) * (q.x - p.x) + (q.y - p.y) * (q.y - p.y)) || 1;
-            var ra = radius(nodes[edge.a]) + 2, rb = radius(nodes[edge.b]) + 4;
-            var short = length <= ra + rb;
-            edge.el.classList.toggle('is-short', short);
-            var start = towards(p, c, ra), end = towards(q, c, rb);
-            var d = 'M' + round1(start.x) + ',' + round1(start.y) + ' Q' + round1(c.x) + ',' + round1(c.y) + ' ' +
-                round1(end.x) + ',' + round1(end.y);
-            edge.hit.setAttribute('d', d);
-            edge.line.setAttribute('d', d);
-            if (edge.label) {
-                var spot = edgeSpot(p, c, q, edge.t, edge.off, edge.width, width);
-                edge.label.setAttribute('x', String(round1(spot.x)));
-                edge.label.setAttribute('y', String(round1(spot.baseline)));
+        if (p.trunk) {
+            var t = wire(p.trunk.d, 'ask-graph-wire is-branch is-draws', wires, true);
+            items.push({ el: t, step: p.trunk.step, always: false });
+        }
+        p.edges.forEach(function (e) {
+            var from = byId[e.from].node, to = byId[e.to].node;
+            var kind = e.kind === 'spine' ? 'is-spine' : 'is-branch';
+            var label = e.relation + ': ' + from.label + ' \u2192 ' + to.label;
+            var g = make('g', { 'class': 'ask-graph-edge ' + kind + (e.exclusion ? ' is-excl' : ''),
+                'aria-label': label }, wires);
+            say(make('title', {}, g), label);
+            if (e.kind === 'spine' && !e.exclusion) {
+                items.push({ el: wire(e.d, 'ask-graph-underlay is-draws', under, true), step: e.step, always: false });
             }
-            return !short;
-        };
-        var placeNode = function (i) {
-            nodeEls[i].setAttribute('transform', 'translate(' + points[i].x + ',' + points[i].y + ')');
-        };
-        var moveTo = function (i, x, y) {
-            points[i] = keepInside(x, y, bounds[i]);
-            placeNode(i);
-            edgeEls.forEach(function (edge) { if (edge.a === i || edge.b === i) placeEdge(edge); });
-        };
-        // The width of a drawn text: measured once the drawing is on the page, else estimated.
-        var widthOf = function (el, words) {
-            var measured = 0;
-            try { measured = el.getComputedTextLength ? el.getComputedTextLength() : 0; } catch (err) { measured = 0; }
-            return measured > 0 ? measured + 4 : textWidth(words);
-        };
-
-        // The edges, with a bend for each edge that shares its pair of nodes with another.
-        var pairs = {};
-        edges.forEach(function (edge) {
-            var a = at[edge.from], b = at[edge.to];
-            if (a === undefined || b === undefined || a === b) return;
-            var key = Math.min(a, b) + ':' + Math.max(a, b);
-            (pairs[key] = pairs[key] || []).push(edge);
-        });
-        edges.forEach(function (edge) {
-            var a = at[edge.from], b = at[edge.to];
-            if (a === undefined || b === undefined || a === b) return;
-            var group = pairs[Math.min(a, b) + ':' + Math.max(a, b)];
-            var g = make('g', { 'class': 'ask-graph-edge' }, edgeLayer);
-            g.setAttribute('aria-label', edgeName(edge, nodes[a], nodes[b]));
-            say(make('title', {}, g), edgeName(edge, nodes[a], nodes[b]));
-            var words = edgeWords(edge, edgeChars);
-            var drawnEdge = { el: g, a: a, b: b, relation: edge.relation || '',
-                bend: arcBend(group.indexOf(edge), group.length),
-                hit: make('path', { 'class': 'ask-graph-hit' }, g),
-                line: make('path', { 'class': 'ask-graph-line', 'marker-end': 'url(#' + arrow + ')' }, g),
-                label: null, words: words, t: 0.5, off: 0, width: textWidth(words) };
-            if (words) {
-                drawnEdge.label = say(make('text', { 'class': 'ask-graph-edge-label' + (edge.label ? ' is-named' : ''),
-                    'text-anchor': 'middle' }, g), words);
+            wire(e.d, 'ask-graph-wire ' + kind + (e.exclusion ? ' is-excl' : ' is-draws'), g, !e.exclusion);
+            items.push({ el: g, step: e.step, always: false });
+            if (!e.pill || !e.relation) return;
+            var pill = make('g', { 'class': 'ask-graph-pill ' + kind + (e.exclusion ? ' is-excl' : ''),
+                'aria-hidden': 'true' }, pills);
+            var words = cut(String(e.relation).replace(/_/g, ' '), RELATION_CHARS);   // gericht_behoerde: gericht behoerde
+            var badge = e.step ? 19 : 0;
+            var w = Math.round(words.length * PILL_W + 16 + badge);
+            var x0 = e.pill.x - w / 2;
+            make('rect', { 'class': 'ask-graph-pill-box', x: x0, y: e.pill.y - PILL_H / 2, width: w, height: PILL_H,
+                rx: PILL_H / 2 }, pill);
+            if (e.step) {
+                make('circle', { 'class': 'ask-graph-pill-badge', cx: x0 + 3 + 8, cy: e.pill.y, r: 7.5 }, pill);
+                say(make('text', { 'class': 'ask-graph-pill-num', x: x0 + 11, y: e.pill.y, 'text-anchor': 'middle',
+                    'dominant-baseline': 'central' }, pill), e.step);
             }
-            placeEdge(drawnEdge);
-            edgeEls.push(drawnEdge);
+            say(make('text', { 'class': 'ask-graph-pill-text', x: x0 + 8 + badge + (w - 16 - badge) / 2,
+                y: e.pill.y, 'text-anchor': 'middle', 'dominant-baseline': 'central' }, pill), words);
+            items.push({ el: pill, step: e.step, always: false, pill: true });
         });
-
-        var degree = nodes.map(function () { return 0; });
-        edgeEls.forEach(function (edge) { degree[edge.a] += 1; degree[edge.b] += 1; });
-        // Labels are placed in this order: cited nodes first, then by their number of edges.
-        var order = nodes.map(function (node, i) { return i; }).sort(function (a, b) {
-            return (nodes[b].cited ? 1 : 0) - (nodes[a].cited ? 1 : 0) || degree[b] - degree[a] || a - b;
-        });
-        // Every label where it covers nothing (placeLabels): a node's below, above, right or left of it, an edge's at
-        // a spot of its curve; with no free spot the selection shows it where it covers least, the whole graph
-        // keeps it for hover or focus (is-crowded).
-        var relabel = function () {
-            var geo = {
-                width: width, height: height, order: order,
-                nodes: nodes.map(function (node, i) {
-                    return { x: points[i].x, y: points[i].y, r: radius(node),
-                        half: node.kind === 'count' ? boxHalf(node) : radius(node),
-                        w: labelEls[i] ? widthOf(labelEls[i], cut(node.label, LABEL_CHARS)) : 0,
-                        hidden: nodeEls[i].classList.contains('is-hidden') };
-                }),
-                edges: edgeEls.map(function (edge) {
-                    var g = curveOf(edge);
-                    edge.width = edge.label ? widthOf(edge.label, edge.words) : 0;
-                    return { p: g.a, c: g.c, q: g.b, w: edge.width, keep: !!options.labelled,
-                        hidden: edge.el.classList.contains('is-hidden') || edge.el.classList.contains('is-short') };
-                })
-            };
-            var placed = placeLabels(geo);
-            placed.nodes.forEach(function (spot, i) {
-                if (!spot || !labelEls[i]) return;
-                labelEls[i].setAttribute('x', String(round1(spot.x)));
-                labelEls[i].setAttribute('y', String(round1(spot.y)));
-                labelEls[i].setAttribute('text-anchor', spot.anchor);
-            });
-            placed.edges.forEach(function (spot, k) {
-                var edge = edgeEls[k];
-                if (!spot || !edge.label) return;
-                edge.t = spot.t;
-                edge.off = spot.off;
-                edge.label.classList.toggle('is-crowded', spot.crowded);
-                placeEdge(edge);
-            });
-        };
-
-        var focus = function (i, on) {
-            svg.classList.toggle('is-focus', on);
-            nodeEls.forEach(function (el, k) { el.classList.toggle('is-me', on && k === i); });
-            edgeEls.forEach(function (edge) {
-                var touches = on && (edge.a === i || edge.b === i);
-                edge.el.classList.toggle('is-on', touches);
-                if (touches) nodeEls[edge.a === i ? edge.b : edge.a].classList.add('is-near');
-            });
-            if (!on) nodeEls.forEach(function (el) { el.classList.remove('is-near'); });
-        };
-        // SVG units per CSS pixel: the viewBox is scaled to the element's width.
-        var unitsPerPixel = function () {
-            var matrix = svg.getScreenCTM && svg.getScreenCTM();
-            return matrix && matrix.a ? 1 / matrix.a : 1;
-        };
-        nodes.forEach(function (node, i) {
-            var kind = node.kind === 'count' ? 'is-count' : (node.cited ? 'is-cited' : 'is-read');
+        p.nodes.forEach(function (n) {
+            var node = n.node;
+            var kind = n.id === p.hub ? ' is-hub' : '';
             var item;
             if (ownAddress(node.href)) {
-                item = make('a', { 'class': 'ask-graph-node is-link ' + kind, target: '_blank', rel: 'noopener' },
+                item = make('a', { 'class': 'ask-graph-node is-link' + kind, target: '_blank', rel: 'noopener' },
                     nodeLayer);
                 item.setAttribute('href', node.href);
             } else {
-                item = make('g', { 'class': 'ask-graph-node ' + kind, tabindex: 0, role: 'img' }, nodeLayer);
+                item = make('g', { 'class': 'ask-graph-node' + kind, tabindex: 0, role: 'img' }, nodeLayer);
             }
             item.setAttribute('aria-label', nameOf(node));
-            nodeEls.push(item);
-            placeNode(i);
+            item.setAttribute('transform', 'translate(' + n.x + ',' + n.y + ')');
             say(make('title', {}, item), nameOf(node));
             var tint = colour(node.type);
-            if (node.kind === 'count') {
-                var text = cut(node.label, 24);
-                var boxWidth = boxHalf(node) * 2;
-                make('rect', { 'class': 'ask-graph-box', x: -boxWidth / 2, y: -14, width: boxWidth, height: 28,
-                    rx: 14 }, item);
-                say(make('text', { 'class': 'ask-graph-box-text', y: 0, 'text-anchor': 'middle',
-                    'dominant-baseline': 'central' }, item), text);
-                if (node.passage) {
-                    make('circle', { 'class': 'ask-graph-badge', cx: boxWidth / 2 - 2, cy: -13, r: 9 }, item);
-                    say(make('text', { 'class': 'ask-graph-num', x: boxWidth / 2 - 2, y: -13, 'text-anchor': 'middle',
-                        'dominant-baseline': 'central' }, item), node.passage);
-                }
-            } else if (node.cited) {
-                var dot = make('circle', { 'class': 'ask-graph-dot', r: radius(node) }, item);
-                dot.style.fill = tint;
-                if (node.passage) {
-                    say(make('text', { 'class': 'ask-graph-num', 'text-anchor': 'middle',
-                        'dominant-baseline': 'central' }, item), node.passage);
-                }
-            } else {
-                var ring = make('circle', { 'class': 'ask-graph-ring', r: radius(node) }, item);
-                ring.style.stroke = tint;
+            make('circle', { 'class': 'ask-graph-halo', r: n.r + 7, fill: tint }, item);
+            make('circle', { 'class': 'ask-graph-dot', r: n.r, fill: tint }, item);
+            var unnamed = node.type && node.label === node.type && node.kind !== 'count';
+            var lines = wrapWords(node.label, n.chars, 2);
+            var sub = unnamed ? '' : cut(node.kind === 'count' ? (node.query || '') : (node.type || ''), n.subChars);
+            var above = n.row === 1;
+            var y = above ? -(n.r + 10) - (sub ? SUB_H : 0) - (lines.length - 1) * NAME_H : n.r + 18;
+            lines.forEach(function (line, i) {
+                say(make('text', { 'class': 'ask-graph-name' + (unnamed ? ' is-unnamed' : ''), x: 0, y: y + i * NAME_H,
+                    'text-anchor': 'middle' }, item), line);
+            });
+            if (sub) {
+                say(make('text', { 'class': 'ask-graph-sub', x: 0, y: y + (lines.length - 1) * NAME_H + SUB_H,
+                    'text-anchor': 'middle' }, item), sub);
             }
-            if (node.kind !== 'count') {
-                var unnamed = node.type && node.label === node.type;
-                labelEls[i] = say(make('text', { 'class': 'ask-graph-label' + (unnamed ? ' is-unnamed' : ''),
-                    y: radius(node) + LABEL_GAP + TEXT_H - 4, 'text-anchor': 'middle' }, item),
-                    cut(node.label, LABEL_CHARS));
-            }
-            ['mouseenter', 'focus'].forEach(function (name) {
-                item.addEventListener(name, function () { focus(i, true); });
-            });
-            ['mouseleave', 'blur'].forEach(function (name) {
-                item.addEventListener(name, function () { focus(i, false); });
-            });
-
-            // Dragging: the node follows the pointer once it moved DRAG_PX; a shorter press stays a click. Its label
-            // moves with it, the edge labels with their edges; after the drag every label is placed again.
-            var press = null;
-            var dragged = false;
-            item.addEventListener('pointerdown', function (event) {
-                if (event.button !== undefined && event.button !== 0) return;
-                press = { id: event.pointerId, sx: event.clientX, sy: event.clientY, x: points[i].x, y: points[i].y,
-                    scale: unitsPerPixel(), moving: false };
-                dragged = false;
-                if (item.setPointerCapture) {
-                    try { item.setPointerCapture(event.pointerId); } catch (err) { /* the press still counts */ }
-                }
-            });
-            item.addEventListener('pointermove', function (event) {
-                if (!press || press.id !== event.pointerId) return;
-                var dx = event.clientX - press.sx, dy = event.clientY - press.sy;
-                if (!press.moving && !isDrag(dx, dy)) return;
-                press.moving = true;
-                svg.classList.add('is-dragging');
-                event.preventDefault();
-                moveTo(i, press.x + dx * press.scale, press.y + dy * press.scale);
-            });
-            var release = function (event) {
-                if (!press || press.id !== event.pointerId) return;
-                dragged = press.moving;
-                press = null;
-                svg.classList.remove('is-dragging');
-                if (dragged) relabel();
-            };
-            item.addEventListener('pointerup', release);
-            item.addEventListener('pointercancel', release);
-            // A drag is no click: the dossier opens only for a press that stayed in place.
-            item.addEventListener('click', function (event) {
-                if (dragged) { event.preventDefault(); event.stopPropagation(); }
-                dragged = false;
-            });
-            item.addEventListener('keydown', function (event) {
-                if (event.key === 'Enter') dragged = false;          // Enter opens, whatever a pointer did before
-                var step = keyStep(event.key, event.shiftKey);
-                if (!step) return;                                   // Enter and the rest as before
-                event.preventDefault();
-                moveTo(i, points[i].x + step[0], points[i].y + step[1]);
-                relabel();
-            });
+            items.push({ el: item, step: n.step, always: n.always });
         });
-        // A link's own drag (of its address) would start instead of moving the node.
+        // A link's own drag (of its address) would start instead of a click.
         svg.addEventListener('dragstart', function (event) { event.preventDefault(); });
-        relabel();
-
-        return {
-            svg: svg,
-            relabel: relabel,
-            // Every node back where the layout placed it.
-            reset: function () {
-                nodes.forEach(function (node, i) { points[i] = { x: home[i].x, y: home[i].y }; placeNode(i); });
-                edgeEls.forEach(placeEdge);
-                relabel();
-            },
-            // Hide the nodes of the hidden types (COUNT_KEY: the counts) and the edges of the hidden relations;
-            // a hidden node hides its edges too. The labels are placed again for what is left.
-            hide: function (types, relations) {
-                var gone = nodes.map(function (node) { return hiddenNode(node, types); });
-                nodeEls.forEach(function (el, i) { el.classList.toggle('is-hidden', gone[i]); });
-                edgeEls.forEach(function (edge) {
-                    edge.el.classList.toggle('is-hidden', !!relations[edge.relation] || gone[edge.a] || gone[edge.b]);
-                });
-                relabel();
-            }
-        };
+        return { svg: svg, items: items };
     };
 
-    // The key of the counts among the type toggles (no type is called so: it holds a NUL).
-    var COUNT_KEY = '\u0000count';
-    var hiddenNode = function (node, types) {
-        return node.kind === 'count' ? !!types[COUNT_KEY] : !!types[node.type];
-    };
-
-    /* The legend: the types (and the counts) and the relations are toggle buttons (aria-pressed: shown) that hide and
-       show those nodes and edges; the other keys are plain. ``state.types`` / ``state.relations`` hold what is
-       hidden; ``changed()`` is called after each toggle. */
-    var legend = function (nodes, edges, state, changed) {
-        var box = document.createElement('div');
-        box.className = 'ask-graph-keys';
-        var list = document.createElement('ul');
-        list.className = 'ask-graph-legend';
-        box.appendChild(list);
-        var swatchOf = function (swatchClass, tint) {
-            var swatch = document.createElement('span');
-            swatch.className = 'ask-graph-swatch ' + swatchClass;
+    /* The legend: a dot per type drawn, the spine, the exclusion when one is drawn. */
+    var legend = function (p) {
+        var list = html('ul', 'ask-graph-legend');
+        var key = function (swatchClass, tint, words) {
+            var item = html('li', '', list);
+            var swatch = html('span', 'ask-graph-swatch ' + swatchClass, item);
             swatch.setAttribute('aria-hidden', 'true');
             if (tint) swatch.style.backgroundColor = tint;
-            return swatch;
-        };
-        var toggle = function (target, hidden, key, swatch, words, what) {
-            var item = document.createElement('li');
-            var button = document.createElement('button');
-            button.type = 'button';
-            button.className = 'ask-graph-key';
-            var sync = function () {
-                button.setAttribute('aria-pressed', hidden[key] ? 'false' : 'true');
-                button.title = (hidden[key] ? what + ' einblenden' : what + ' ausblenden');
-            };
-            if (swatch) button.appendChild(swatch);
-            say(button, words);
-            sync();
-            button.addEventListener('click', function () {
-                hidden[key] = !hidden[key];
-                sync();
-                changed();
-            });
-            item.appendChild(button);
-            target.appendChild(item);
-        };
-        var plain = function (swatchClass, words) {
-            var item = document.createElement('li');
-            item.appendChild(swatchOf(swatchClass, ''));
             say(item, words);
-            list.appendChild(item);
         };
         var seen = {};
-        nodes.forEach(function (node) {
-            if (node.kind === 'count' || !node.type || seen[node.type]) return;
-            seen[node.type] = true;
-            toggle(list, state.types, node.type, swatchOf('', colour(node.type)), node.type, node.type);
+        p.nodes.forEach(function (n) {
+            var type = n.node.type;
+            if (!type || seen[type]) return;
+            seen[type] = true;
+            key('is-type', colour(type), type);
         });
-        if (nodes.some(function (node) { return node.kind === 'count'; })) {
-            toggle(list, state.types, COUNT_KEY, swatchOf('is-count-key', ''), 'Abfrage (Anzahl)', 'Abfragen');
-        }
-        plain('is-cited-key', 'zitiert (Nummer der Quelle)');
-        if (nodes.some(function (node) { return !node.cited; })) plain('is-read-key', 'verbindet');
-        var relations = [];
-        edges.forEach(function (edge) {
-            if (edge.relation && relations.indexOf(edge.relation) === -1) relations.push(edge.relation);
-        });
-        if (relations.length) {
-            var row = document.createElement('ul');
-            row.className = 'ask-graph-legend is-relations';
-            var head = document.createElement('li');
-            head.className = 'ask-graph-legend-head';
-            say(head, 'Verbindungen:');
-            row.appendChild(head);
-            relations.forEach(function (relation) {
-                var named = edges.filter(function (edge) { return edge.relation === relation && edge.label; });
-                var words = named.length ? cut(named[0].label, LABEL_EDGE_CHARS) + ' (' + relation + ')' : relation;
-                toggle(row, state.relations, relation, null, words, 'Verbindung ' + relation);
-            });
-            box.appendChild(row);
-        }
-        return box;
+        if (p.edges.some(function (e) { return e.kind === 'spine'; })) key('is-spine-key', '', 'Weg zur Antwort');
+        if (p.edges.some(function (e) { return e.exclusion; })) key('is-excl-key', '', 'Informationsschranke');
+        return list;
     };
 
-    var button = function (className, words) {
-        var element = document.createElement('button');
-        element.type = 'button';
-        element.className = className;
-        say(element, words);
-        return element;
+    var reducedMotion = function () {
+        try {
+            return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+        } catch (err) {
+            return false;
+        }
     };
 
-    /* The block's drawing: the assistant's selection (graph.view) by default when there is one, else the whole graph;
-       \u00abAlles zeigen\u00bb / \u00abAuswahl zeigen\u00bb switches; each has its own layout, positions and hidden keys. \u00abAnordnung
-       zuruecksetzen\u00bb resets the drawing shown. */
+    /* The block's drawing and its quiet line; returns the controller {show(n), play()}. */
     var draw = function (canvas, graph) {
-        var width = Math.max(canvas.clientWidth || 0, 280);
-        if (width < 300) width = 640;
-        var byId = {};
-        graph.nodes.forEach(function (node) { byId[node.id] = node; });
-        var states = {
-            all: { nodes: graph.nodes, edges: (graph.edges || []).map(function (edge) {
-                return { from: edge.from, to: edge.to, relation: edge.relation, label: '' };
-            }), centre: null, labelled: false }
-        };
-        var view = graph.view;
-        if (view && Array.isArray(view.nodes)) {
-            var picked = view.nodes.map(function (id) { return byId[id]; }).filter(Boolean);
-            if (picked.length >= 2) {
-                states.view = { nodes: picked, edges: (view.edges || []).filter(function (edge) {
-                    return byId[edge.from] && byId[edge.to];
-                }), centre: view.focus, labelled: true };
-            }
-        }
-        var block = canvas.parentNode;
-        var caption = block && block.querySelector ? block.querySelector('.ask-graph-caption') : null;
-        var stage = document.createElement('div');
-        stage.className = 'ask-graph-stage';
-        canvas.appendChild(stage);
-        var under = document.createElement('div');
-        under.className = 'ask-graph-under';
-        canvas.appendChild(under);
+        var turn = canvas.closest ? canvas.closest('.ask-turn') : null;
+        var stage = html('div', 'ask-graph-stage', canvas);
+        var bar = html('div', 'ask-graph-bar', canvas);
+        var dots = html('div', 'ask-graph-dots', bar);
+        dots.setAttribute('role', 'group');
+        dots.setAttribute('aria-label', 'Schritte');
+        var caption = html('p', 'ask-graph-step', bar);
+        caption.setAttribute('aria-live', 'polite');
+        var eyebrow = html('span', 'ask-graph-step-eyebrow', caption);
+        var headline = html('span', 'ask-graph-step-title', caption);
+        var replay = html('button', 'ask-graph-replay', bar);
+        replay.type = 'button';
+        say(replay, 'Nochmals abspielen');
         var keys = null;
-        var buttons = document.createElement('div');
-        buttons.className = 'ask-graph-buttons';
-        under.appendChild(buttons);
-        var switcher = states.view ? button('ask-graph-switch', 'Alles zeigen') : null;
-        var reset = button('ask-graph-reset', 'Anordnung zur\u00fccksetzen');
-        if (switcher) buttons.appendChild(switcher);
-        buttons.appendChild(reset);
         var current = null;
-        var show = function (name) {
-            var state = states[name];
-            if (!state.scene) {
-                state.types = {};
-                state.relations = {};
-                state.scene = scene(state.nodes, state.edges, { width: width, centre: state.centre,
-                    labelled: state.labelled });
-            }
-            current = state;
-            while (stage.firstChild) stage.removeChild(stage.firstChild);
-            stage.appendChild(state.scene.svg);
-            state.scene.relabel();                   // on the page now: the labels' real widths
-            if (keys) under.removeChild(keys);
-            keys = legend(state.nodes, state.edges, state, function () {
-                state.scene.hide(state.types, state.relations);
+        var mode = { kind: 'rest' };
+        var sticky = 0;
+        var timers = [];
+        var width = 0;
+
+        var steps = function () { return current ? current.plan.steps : []; };
+        var dotEls = [];
+        var apply = function () {
+            if (!current) return;
+            current.items.forEach(function (it) {
+                var state = visibility(it.step, it.always, mode);
+                STATES.forEach(function (name) { it.el.classList.toggle(name, name === 'is-' + state); });
             });
-            under.insertBefore(keys, buttons);
-            state.scene.hide(state.types, state.relations);
-            if (caption) caption.hidden = name !== 'view';
-            if (switcher) {
-                switcher.textContent = name === 'view' ? 'Alles zeigen' : 'Auswahl zeigen';
-                switcher.setAttribute('aria-pressed', name === 'all' ? 'true' : 'false');
+            var n = mode.kind === 'focus' ? mode.n : (mode.kind === 'play' ? mode.upto : 0);
+            var step = n ? steps()[n - 1] : null;
+            while (eyebrow.firstChild) eyebrow.removeChild(eyebrow.firstChild);
+            while (headline.firstChild) headline.removeChild(headline.firstChild);
+            if (step) {
+                say(eyebrow, 'Schritt ' + n + ' von ' + steps().length);
+                if (step.title) say(headline, step.title);
+            } else if (steps().length > 1) {
+                say(eyebrow, steps().length + ' Schritte');
             }
-            canvas.setAttribute('data-state', name);
+            caption.classList.toggle('is-flag', !!(step && step.flag));
+            dotEls.forEach(function (dot, i) {
+                dot.setAttribute('aria-pressed', mode.kind === 'focus' && sticky === i + 1 ? 'true' : 'false');
+                dot.classList.toggle('is-current', n === i + 1);
+                dot.classList.toggle('is-flag', !!steps()[i].flag);
+            });
+            if (turn) {
+                Array.prototype.forEach.call(turn.querySelectorAll('[data-step]'), function (el) {
+                    el.classList.toggle('is-step-current', !!n && el.getAttribute('data-step') === String(n));
+                });
+            }
         };
-        if (switcher) {
-            switcher.addEventListener('click', function () { show(current === states.view ? 'all' : 'view'); });
+        var stop = function () {
+            timers.forEach(clearTimeout);
+            timers = [];
+            canvas.classList.remove('is-playing');
+        };
+        var rest = function () {
+            mode = sticky ? { kind: 'focus', n: sticky } : { kind: 'rest' };
+            apply();
+        };
+        var focusStep = function (n) {
+            stop();
+            mode = n ? { kind: 'focus', n: n } : { kind: 'rest' };
+            apply();
+        };
+        var play = function () {
+            stop();
+            sticky = 0;
+            var total = steps().length;
+            if (reducedMotion() || total < 1) { rest(); return; }
+            canvas.classList.add('is-playing');
+            mode = { kind: 'play', upto: 0 };
+            apply();
+            for (var k = 1; k <= total; k += 1) {
+                timers.push(setTimeout((function (upto) {
+                    return function () { mode = { kind: 'play', upto: upto }; apply(); };
+                }(k)), 250 + (k - 1) * STEP_MS));
+            }
+            timers.push(setTimeout(function () { canvas.classList.remove('is-playing'); rest(); },
+                250 + total * STEP_MS + 400));
+        };
+
+        var render = function () {
+            width = Math.max(Math.round(canvas.clientWidth || 0), 300);
+            if (width < 310 && !(canvas.clientWidth > 0)) width = 600;
+            var p = plan(graph, width);
+            var drawn = scene(p);
+            while (stage.firstChild) stage.removeChild(stage.firstChild);
+            stage.appendChild(drawn.svg);
+            current = { plan: p, items: drawn.items };
+            if (keys) canvas.removeChild(keys);
+            keys = legend(p);
+            canvas.insertBefore(keys, bar);
+            while (dots.firstChild) dots.removeChild(dots.firstChild);
+            dotEls = p.steps.map(function (step) {
+                var dot = html('button', 'ask-graph-dot-button', dots);
+                dot.type = 'button';
+                dot.setAttribute('aria-label', 'Schritt ' + step.n + (step.title ? ': ' + step.title : ''));
+                dot.title = dot.getAttribute('aria-label');
+                dot.addEventListener('click', function () { toggle(step.n); });
+                return dot;
+            });
+            bar.hidden = p.steps.length < 2;
+            apply();
+        };
+        var toggle = function (n) {
+            sticky = sticky === n ? 0 : n;
+            focusStep(sticky);
+        };
+        replay.addEventListener('click', play);
+
+        render();
+        if (turn) {
+            Array.prototype.forEach.call(turn.querySelectorAll('[data-step]'), function (el) {
+                var n = parseInt(el.getAttribute('data-step'), 10);
+                if (!(n > 0)) return;
+                var enter = function () { if (n <= steps().length) focusStep(n); };
+                var leave = function () { rest(); };
+                el.addEventListener('mouseenter', enter);
+                el.addEventListener('focusin', enter);
+                el.addEventListener('mouseleave', leave);
+                el.addEventListener('focusout', leave);
+            });
+            turn.addEventListener('click', function (event) {
+                var target = event.target && event.target.closest ? event.target.closest('[data-graph-step]') : null;
+                if (!target || !turn.contains(target)) return;
+                var n = parseInt(target.getAttribute('data-graph-step'), 10);
+                if (n > 0 && n <= steps().length) toggle(n);
+            });
         }
-        reset.addEventListener('click', function () { if (current) current.scene.reset(); });
-        show(states.view ? 'view' : 'all');
+        // Play once when the drawing first comes into view.
+        var started = false;
+        var begin = function () { if (!started) { started = true; play(); } };
+        if (!reducedMotion() && typeof IntersectionObserver === 'function' && steps().length > 0) {
+            mode = { kind: 'play', upto: 0 };
+            apply();
+            var watch = new IntersectionObserver(function (entries) {
+                if (entries.some(function (entry) { return entry.isIntersecting; })) {
+                    watch.disconnect();
+                    begin();
+                }
+            }, { threshold: 0.35 });
+            watch.observe(canvas);
+        } else {
+            begin();
+        }
+        // A new width (a turned phone, a resized window): the drawing again, in the mode it was in.
+        var resized = null;
+        window.addEventListener('resize', function () {
+            clearTimeout(resized);
+            resized = setTimeout(function () {
+                if (Math.abs((canvas.clientWidth || 0) - width) > 40 && canvas.clientWidth > 0) render();
+            }, 200);
+        });
+        return {
+            show: function (n) {
+                var k = parseInt(n, 10);
+                sticky = k > 0 && k <= steps().length ? k : 0;
+                focusStep(sticky);
+            },
+            play: play
+        };
     };
 
     var start = function (block) {
@@ -863,7 +637,8 @@
         try {
             var graph = JSON.parse(canvas.getAttribute('data-graph'));
             if (!graph || !Array.isArray(graph.nodes) || graph.nodes.length < 2) return;
-            draw(canvas, graph);
+            var controller = draw(canvas, graph);
+            registry.push({ block: block, canvas: canvas, controller: controller });
             canvas.setAttribute('data-drawn', 'yes');
             if (list) list.hidden = true;
         } catch (err) {
@@ -871,11 +646,35 @@
         }
     };
 
+    // The graph of an element: the block or canvas itself, an element inside it, or the answer (.ask-turn) holding it.
+    var controllerOf = function (element) {
+        if (!element) return null;
+        for (var i = 0; i < registry.length; i += 1) {
+            var entry = registry[i];
+            var turn = entry.canvas.closest ? entry.canvas.closest('.ask-turn') : null;
+            if (entry.block === element || entry.block.contains(element) || (turn && (turn === element ||
+                    element.contains && element.contains(entry.block)))) {
+                return entry.controller;
+            }
+        }
+        return null;
+    };
+
     // The pure parts, for the tests (node runs this file with a stub document).
-    globalThis.knovasAskGraph = { isDrag: isDrag, keyStep: keyStep, keepInside: keepInside, layout: layout,
-        DRAG_PX: DRAG_PX, placeLabels: placeLabels, segmentHitsBox: segmentHitsBox, overlapArea: overlapArea,
-        quadPoint: quadPoint, curveControl: curveControl, arcBend: arcBend, boxHeight: boxHeight, edgeSpot: edgeSpot,
-        nodeLabelSpot: nodeLabelSpot, textWidth: textWidth, TEXT_H: TEXT_H };
+    globalThis.knovasAskGraph = { plan: plan, storyOf: storyOf, visibility: visibility, wrapWords: wrapWords,
+        isExclusion: isExclusion, colour: colour, ownAddress: ownAddress, ROW1_MAX: ROW1_MAX, ROW_MAX: ROW_MAX };
+    if (typeof window !== 'undefined') {
+        window.KnovasAskGraph = {
+            show: function (graphEl, n) {
+                var controller = controllerOf(graphEl);
+                if (controller) controller.show(n);
+            },
+            play: function (graphEl) {
+                var controller = controllerOf(graphEl);
+                if (controller) controller.play();
+            }
+        };
+    }
 
     Array.prototype.forEach.call(document.querySelectorAll('.ask-graph'), function (block) {
         if (block.open) start(block);

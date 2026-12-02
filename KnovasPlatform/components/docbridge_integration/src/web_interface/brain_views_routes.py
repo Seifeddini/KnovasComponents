@@ -19,7 +19,7 @@ Every address is built with url_for. The routes log no name, value or pointer; o
 from __future__ import annotations
 
 import logging
-from typing import Any, Callable, Dict, List, Mapping
+from typing import Any, Callable, Dict, List, Mapping, Optional
 
 from flask import Blueprint, abort
 
@@ -68,8 +68,26 @@ def create_brain_views_blueprint(gate: Any, *, client: Callable[[], Any], settin
         if not enabled() or gate.current_user() is None:
             abort(404)
 
+    def summarise() -> Optional[Callable[..., str]]:
+        """The assistant's Claude for the dossier's card "Kurz gesagt": on and with the provider anthropic, else None.
+        The key and the model are the settings page's, read on every call."""
+        try:
+            from assistant import providers
+
+            resolver = settings()
+            if not providers.is_enabled(resolver.value(providers.SETTING_ENABLED)):
+                return None
+            if providers.chosen_provider(resolver.value(providers.SETTING_PROVIDER)) != providers.PROVIDER_ANTHROPIC:
+                return None
+            return providers.make_anthropic_generate(
+                api_key=lambda: resolver.secret(providers.SETTING_API_KEY),
+                model=lambda: resolver.value(providers.SETTING_MODEL))
+        except Exception as exc:  # noqa: BLE001 - without it the page shows no card
+            logger.warning("Brain views: the assistant settings are not readable (%s)", type(exc).__name__)
+            return None
+
     attach_dossier_routes(bp, refuse_unless_open=refuse_unless_open, client=client, listable=listable, grant=grant,
                           enhance=enhance, pdf_inline=pdf_inline, download_allowed=download_allowed,
-                          page_context=page_context)
+                          page_context=page_context, summarise=summarise)
     attach_process_line_routes(bp, refuse_unless_open=refuse_unless_open, client=client, page_context=page_context)
     return bp

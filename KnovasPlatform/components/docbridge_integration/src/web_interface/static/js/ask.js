@@ -159,19 +159,48 @@
     });
 
     // --- the references on the ask page --------------------------------------------------------------------
-    var chips = document.querySelectorAll('.ask-statement [aria-controls]');
-    Array.prototype.forEach.call(chips, function (chip) {
-        var quote = document.getElementById(chip.getAttribute('aria-controls'));
-        if (!quote) return;
-        var set = function (open) {
-            quote.hidden = !open;
-            chip.setAttribute('aria-expanded', open ? 'true' : 'false');
-            chip.classList.toggle('k-ref--on', open);
+    // The founder, 2026-11-30 (answers as findings, sources beside them): each answered turn has a panel with one
+    // quote per finding and, under an answer of <<Wissensgraph>>, the graph, behind two tabs. A finding's reference
+    // shows its own quote in the panel (one at a time, the first at the start) and switches to the tab "Quelle";
+    // the graph's tab is the one shown first. Without this script every quote and the graph stand one under another.
+    Array.prototype.forEach.call(document.querySelectorAll('.ask-turn'), function (turn) {
+        var chips = turn.querySelectorAll('.ask-finding [aria-controls]');
+        var tabs = turn.querySelectorAll('.ask-tab');
+        var panes = turn.querySelectorAll('.ask-pane');
+        var showPane = function (name) {
+            if (!tabs.length) return;
+            turn.setAttribute('data-pane', name);
+            Array.prototype.forEach.call(panes, function (pane) {
+                pane.hidden = pane.getAttribute('data-pane') !== name;
+            });
+            Array.prototype.forEach.call(tabs, function (tab) {
+                var on = tab.getAttribute('data-tab') === name;
+                tab.setAttribute('aria-selected', on ? 'true' : 'false');
+                tab.classList.toggle('is-on', on);
+            });
         };
-        set(quote.classList.contains('ask-source-box'));
-        chip.addEventListener('click', function () {
-            set(quote.hidden);
+        var select = function (chosen) {
+            Array.prototype.forEach.call(chips, function (chip) {
+                var on = chip === chosen;
+                var quote = document.getElementById(chip.getAttribute('aria-controls'));
+                if (quote) quote.hidden = !on;
+                chip.setAttribute('aria-expanded', on ? 'true' : 'false');
+                chip.classList.toggle('k-ref--on', on);
+                var finding = chip.closest('.ask-finding');
+                if (finding) finding.classList.toggle('is-selected', on);
+            });
+        };
+        Array.prototype.forEach.call(chips, function (chip) {
+            chip.addEventListener('click', function () {
+                select(chip);
+                showPane('quelle');
+            });
         });
+        Array.prototype.forEach.call(tabs, function (tab) {
+            tab.addEventListener('click', function () { showPane(tab.getAttribute('data-tab')); });
+        });
+        if (chips.length) select(chips[0]);
+        showPane('graph');
     });
 
     // A quoted source opens the passage text the answer already has, in a small overlay. Not a document viewer.

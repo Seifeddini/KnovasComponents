@@ -403,11 +403,12 @@ def test_an_error_inside_the_block_still_ends_it(client, monkeypatch):
 
 def test_search_documents_takes_what_it_took():
     """The fakes mirror its signature (test_knovas_client_doc_fields); keeping
-    the passage text added no parameter."""
+    the passage text added no parameter, the node passages (SS-963) added
+    ``include_nodes``."""
     import inspect
 
     params = list(inspect.signature(KnovasAPIClient.search_documents).parameters)
-    assert params == ["self", "query", "limit", "filters", "where", "return_fields"]
+    assert params == ["self", "query", "limit", "filters", "where", "return_fields", "include_nodes"]
 
 
 # --- rework 1, rule 5: the page comes from the snippet's own chunk --------------------------------

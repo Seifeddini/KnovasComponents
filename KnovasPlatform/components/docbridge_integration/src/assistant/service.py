@@ -295,7 +295,9 @@ class Sentence:
 
     ``refs`` holds its one source, a passage's number. ``quote`` is the piece
     of that passage that supports it, in the passage's own characters; the
-    page shows it under the statement.
+    page shows it under the statement. ``title``: its short headline, ""
+    when the model gave none; ``attention``: marked as an exception the
+    person must not miss (the founder, 2026-11-30).
     """
 
     text: str
@@ -303,6 +305,8 @@ class Sentence:
     quote: str = ""
     #: True when ``quote`` stands in a draft fact of a node passage (SS-963 NS-4).
     draft: bool = False
+    title: str = ""
+    attention: bool = False
 
 
 @dataclass(frozen=True)
@@ -337,6 +341,9 @@ class Reply:
     #: answer: no chip, no grant, no graph, no history. Left out of equality and repr, so a reply compares and
     #: prints as before.
     unchecked: Tuple["Unchecked", ...] = field(default=(), compare=False, repr=False)
+    #: The assistant's summary above the statements (the founder, 2026-11-30: text to read, not only facts):
+    #: its own words, without a source of its own; the statements below carry the sources (check.summary_of).
+    summary: str = ""
 
 
 #: The most removed statements a reply keeps for <<Ohne Beleg>>, and the most characters of each.
@@ -397,13 +404,13 @@ def _position(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and 0 <= value < 2 ** 31
 
 
-def with_unchecked(reply: "Reply", text: str, numbered: Sequence[Passage]) -> "Reply":
+def with_unchecked(reply: "Reply", text: str, numbered: Sequence[Passage], *, word_for_word: bool = True) -> "Reply":
     """``reply`` with the statements the check removed from ``text`` (``Reply.unchecked``), read against the
-    passages the check read (``numbered``). Read only when the check removed a statement; the reply is otherwise
-    unchanged (status, statements, passages, counts)."""
+    passages the check read (``numbered``), in the check's own mode (``word_for_word``). Read only when the check
+    removed a statement; the reply is otherwise unchanged (status, statements, passages, counts)."""
     if not any(reply.removed_by.get(reason, 0) for reason in REASONS if reason != REPLY_DROPPED):
         return reply
-    removed = removed_statements(text, {p.number: p.text for p in numbered})
+    removed = removed_statements(text, {p.number: p.text for p in numbered}, word_for_word=word_for_word)
     unchecked = unchecked_of(removed, numbered, reply.passages)
     return replace(reply, unchecked=unchecked) if unchecked else reply
 
@@ -462,7 +469,11 @@ class AssistantService:
         prompt_budget_bytes: int = DEFAULT_PROMPT_BUDGET_BYTES,
         read_text: Optional[ReadTextFn] = None,
         node_passages: bool = False,
+        word_for_word: bool = True,
     ) -> None:
+        # word_for_word: the strict check (quote, numbers, length); the live assistant (core.make_service) shows
+        # every statement that names a passage of the answer (the founder, 2026-11-30).
+        self.word_for_word = bool(word_for_word)
         if not callable(search) or not callable(generate):
             raise TypeError("search and generate must be callables")
         if read_text is not None and not callable(read_text):
@@ -582,9 +593,10 @@ class AssistantService:
 
         # 4. Check -- against the passages as search returned them (or their context); a reply by its own
         #    rules (PMVP-20 conversation).
-        statements, removed_by = check_answer(text, {p.number: p.text for p in passages})
+        statements, removed_by = check_answer(text, {p.number: p.text for p in passages},
+                                              word_for_word=self.word_for_word)
         by_number = {p.number: p for p in passages}
-        sentences = [Sentence(text=s.text, refs=(s.source,), quote=s.quote,
+        sentences = [Sentence(text=s.text, refs=(s.source,), quote=s.quote, title=s.title, attention=s.attention,
                               draft=quote_from_draft(by_number.get(s.source), s.quote))
                      for s in statements]
         said, dropped = check_replies(text, passages, statements_shown=len(sentences))
@@ -595,7 +607,7 @@ class AssistantService:
         #    ``assistant.show_unchecked`` is on).
         reply = finished(sentences, removed_by, said, answered_passages=passages,
                          nearest_passages=nearest(passages))
-        return with_unchecked(reply, text, passages)
+        return with_unchecked(reply, text, passages, word_for_word=self.word_for_word)
 
 
 def finished(sentences: List[Sentence], removed_by: Dict[str, int], said: Optional[Said], *,

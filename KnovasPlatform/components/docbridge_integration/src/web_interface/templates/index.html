@@ -17,8 +17,8 @@
         <div class="container">
         <header class="site-header">
             <h1 class="site-greeting">
-                Hallo,<br>
-                <span class="site-greeting-question">was möchten Sie suchen?</span>
+                {{ greeting|default('Hallo', true) }},<br>
+                <span class="site-greeting-question">was brauchen Sie?</span>
             </h1>
         </header>
 

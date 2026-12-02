@@ -267,3 +267,156 @@
 
 /* «unbekannt»: a requirement whose things' kind could not be read. */
 .bv-check--unknown .bv-check-mark { border-style: dotted; color: var(--k-color-text-muted); }
+
+/* ---- The Überblick (2026-11-30, the founder: "the dossier looks terrible") ------------------------------------- */
+.bv-ov { display: flex; flex-direction: column; gap: var(--k-space-lg); margin-top: var(--k-space-lg); }
+.bv-eyebrow {
+    margin: 0 0 var(--k-space-xs);
+    font-family: var(--k-font-mono);
+    font-size: var(--k-text-2xs);
+    font-weight: var(--k-weight-medium);
+    letter-spacing: var(--k-tracking-label);
+    text-transform: uppercase;
+    color: var(--k-color-text-muted);
+}
+
+/* The assistant's summary: the first thing to read. */
+.bv-summary {
+    padding: var(--k-space-md) var(--k-space-lg);
+    background: var(--k-color-surface);
+    border: 1px solid var(--k-color-border);
+    border-left: 3px solid var(--k-color-accent);
+    border-radius: var(--k-radius-lg);
+    box-shadow: var(--k-shadow-xs);
+}
+.bv-summary-text {
+    margin: 0;
+    max-width: 70ch;
+    font-size: var(--k-text-lg);
+    line-height: var(--k-leading-normal);
+    color: var(--k-color-text-strong);
+    overflow-wrap: anywhere;
+}
+.bv-summary-wait { color: var(--k-color-text-muted); font-size: var(--k-text-base); }
+
+/* Key figures: big numbers, small labels. */
+.bv-figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: var(--k-space-sm); }
+.bv-figure {
+    display: flex;
+    flex-direction: column;
+    gap: var(--k-space-3xs);
+    padding: var(--k-space-sm) var(--k-space-md);
+    background: var(--k-color-surface-sunken);
+    border-radius: var(--k-radius-lg);
+}
+.bv-figure-value {
+    font-size: var(--k-text-xl);
+    font-weight: var(--k-weight-semibold);
+    color: var(--k-color-text-strong);
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+}
+.bv-figure-label { font-size: var(--k-text-xs); color: var(--k-color-text-muted); }
+
+/* Two columns: who and what on the left, what runs and the facts on the right. */
+.bv-ov-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--k-space-lg); align-items: start; }
+@media (max-width: 900px) { .bv-ov-grid { grid-template-columns: minmax(0, 1fr); } }
+.bv-ov-col { display: flex; flex-direction: column; gap: var(--k-space-lg); min-width: 0; }
+.bv-block {
+    padding: var(--k-space-md) var(--k-space-lg);
+    background: var(--k-color-surface);
+    border: 1px solid var(--k-color-border);
+    border-radius: var(--k-radius-lg);
+}
+.bv-more { display: inline-block; margin-top: var(--k-space-xs); }
+
+/* People and parties: role above, name below; an exclusion stands out. */
+.bv-people, .bv-docs, .bv-runs { list-style: none; margin: 0; padding: 0; }
+.bv-person {
+    display: grid;
+    grid-template-columns: minmax(7rem, 9rem) minmax(0, 1fr) auto;
+    gap: var(--k-space-xs);
+    align-items: baseline;
+    padding: var(--k-space-xs) 0;
+}
+.bv-person + .bv-person { border-top: 1px solid var(--k-gray-100); }
+.bv-person-role { font-size: var(--k-text-sm); color: var(--k-color-text-muted); overflow-wrap: anywhere; }
+.bv-person.is-warn {
+    margin: 0 calc(-1 * var(--k-space-sm));
+    padding: var(--k-space-xs) var(--k-space-sm);
+    background: var(--k-warning-bg);
+    border-radius: var(--k-radius-md);
+}
+.bv-person.is-warn + .bv-person, .bv-person + .bv-person.is-warn { border-top-color: transparent; }
+@media (max-width: 480px) { .bv-person { grid-template-columns: minmax(0, 1fr); gap: 0; } }
+
+/* Documents: each opens the file itself. */
+.bv-doc-open {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: var(--k-space-sm);
+    align-items: center;
+    padding: var(--k-space-xs) var(--k-space-xs);
+    margin: 0 calc(-1 * var(--k-space-xs));
+    border-radius: var(--k-radius-md);
+    color: var(--k-color-text);
+    text-decoration: none;
+    transition: background var(--k-transition-fast);
+}
+.bv-doc-open:hover, .bv-doc-open:focus-visible { background: var(--k-color-accent-soft); }
+.bv-doc-icon {
+    width: 0.875rem;
+    height: 1.125rem;
+    border: 1.5px solid var(--k-color-accent);
+    border-radius: var(--k-radius-xs);
+    background: linear-gradient(var(--k-color-accent), var(--k-color-accent)) 50% 40% / 55% 1.5px no-repeat,
+                linear-gradient(var(--k-color-accent), var(--k-color-accent)) 50% 65% / 55% 1.5px no-repeat;
+}
+.bv-doc-title { overflow-wrap: anywhere; }
+.bv-doc-go { color: var(--k-color-accent); white-space: nowrap; }
+
+/* What runs: one line per process, its state as a pill. */
+.bv-now { border-left: 3px solid var(--k-color-accent); }
+.bv-run {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: var(--k-space-xs);
+    align-items: baseline;
+    padding: var(--k-space-xs) 0;
+}
+.bv-run + .bv-run { border-top: 1px solid var(--k-gray-100); }
+.bv-run-process { color: var(--k-color-text); min-width: 0; overflow-wrap: anywhere; }
+.bv-run-state {
+    padding: var(--k-space-3xs) var(--k-space-xs);
+    font-size: var(--k-text-xs);
+    font-weight: var(--k-weight-medium);
+    color: var(--k-color-accent);
+    background: var(--k-color-accent-soft);
+    border-radius: var(--k-radius-full);
+    white-space: nowrap;
+}
+
+/* The facts inside their block: no rowline padding, a narrower label column. */
+.bv-block .bv-fact-line { grid-template-columns: minmax(7rem, 11rem) minmax(0, 1fr); }
+
+/* The Überblick takes the width of the answer page. */
+.bv-wide .k-page { max-width: var(--k-container-lg); }
+
+/* What else is recorded with the thing (a deadline, a hearing): kind above, name below. */
+.bv-attached { list-style: none; margin: 0; padding: 0; }
+.bv-attached li { display: flex; flex-direction: column; gap: var(--k-space-3xs); padding: var(--k-space-xs) 0; }
+.bv-attached li + li { border-top: 1px solid var(--k-gray-100); }
+
+/* Links in the people's rows are as wide as their name, not the column. */
+.bv-person > .k-link, .bv-attached .k-link { justify-self: start; align-self: start; }
+.bv-attached li { align-items: flex-start; }
+
+/* The facts in two columns on a wide screen. */
+.bv-facts--two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: var(--k-space-xl); }
+.bv-facts--two .bv-fact + .bv-fact { border-top: 0; }
+.bv-facts--two .bv-fact { border-bottom: 1px solid var(--k-gray-100); padding: var(--k-space-xs) 0; }
+@media (max-width: 900px) { .bv-facts--two { grid-template-columns: minmax(0, 1fr); } }
+/* A very long value (a list of kinds) stays three lines; the whole text is its title. */
+.bv-facts--two .bv-fact-value.is-long { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.bv-summary-text { max-width: 90ch; }
