@@ -184,7 +184,7 @@
         if (!preview) return;
         box.addEventListener('click', function (event) {
             if (event.target.closest('a')) return;
-            if (event.target.closest('.ask-preview-close')) {
+            if (event.target.closest('.ask-preview-close') || event.target.closest('.ask-preview-backdrop')) {
                 preview.hidden = true;
                 event.stopPropagation();
                 return;

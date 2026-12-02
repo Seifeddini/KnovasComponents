@@ -520,41 +520,69 @@
     color: var(--k-gray-600);
 }
 .ask-main.is-chat .ask-source-box { position: relative; cursor: pointer; }
+/* A window onto the spot in the file: the quoted line in place, the sentences already held above and below. */
 .ask-preview {
-    position: relative;
-    z-index: 4;
-    margin-top: var(--k-space-xs);
-    padding: var(--k-space-sm) var(--k-space-md);
-    border: 1px solid var(--k-gray-300);
-    border-radius: var(--k-radius-md);
-    background: var(--k-white);
-    box-shadow: var(--k-shadow-sm);
+    position: fixed;
+    z-index: 40;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: var(--k-space-lg);
 }
 .ask-preview[hidden] { display: none; }
+.ask-preview-backdrop {
+    position: absolute;
+    inset: 0;
+    border: 0;
+    background: var(--k-gray-900);
+    opacity: 0.28;
+    cursor: pointer;
+}
+.ask-preview-window {
+    position: relative;
+    z-index: 1;
+    width: min(100%, calc(var(--k-space-5xl) * 5));
+    padding: var(--k-space-lg);
+    border: 1px solid var(--k-gray-300);
+    border-radius: var(--k-radius-lg);
+    background: var(--k-gray-50);
+    box-shadow: var(--k-shadow-md);
+}
 .ask-preview-close {
     position: absolute;
-    top: var(--k-space-2xs);
-    right: var(--k-space-xs);
+    top: var(--k-space-sm);
+    right: var(--k-space-sm);
     padding: 0;
     border: 0;
     background: transparent;
     font: inherit;
-    font-size: var(--k-text-sm);
+    font-size: var(--k-text-base);
     line-height: 1;
     color: var(--k-gray-500);
     cursor: pointer;
 }
 .ask-preview-doc {
-    margin: 0 var(--k-space-lg) var(--k-space-2xs) 0;
-    font-size: var(--k-text-sm);
+    margin: 0 var(--k-space-lg) var(--k-space-sm) 0;
+    font-size: var(--k-text-xs);
     font-weight: 600;
-    color: var(--k-gray-700);
+    color: var(--k-gray-500);
+}
+.ask-preview-sheet {
+    padding: var(--k-space-lg);
+    border: 1px solid var(--k-gray-200);
+    border-radius: var(--k-radius-sm);
+    background: var(--k-white);
 }
 .ask-preview-text {
     margin: 0;
-    font-size: var(--k-text-sm);
-    line-height: 1.5;
-    color: var(--k-gray-600);
+    font-size: var(--k-text-base);
+    line-height: 1.75;
+    color: var(--k-gray-700);
+}
+.ask-preview-mark {
+    background: var(--k-gray-100);
+    color: var(--k-gray-900);
 }
 .ask-main.is-chat .ask-statement,
 .ask-main.is-chat .ask-reply-text,

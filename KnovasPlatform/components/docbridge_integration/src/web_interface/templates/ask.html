@@ -113,10 +113,15 @@
         <a class="k-link k-small" href="{{ s.passage.href }}" target="_blank" rel="noopener">Im Dokument zeigen <span aria-hidden="true">→</span></a>
         {% endif %}
         {% if s.passage and s.quote %}
-        <div class="ask-preview" hidden>
-            <button type="button" class="ask-preview-close" aria-label="Schliessen">×</button>
-            <p class="ask-preview-doc" dir="auto">{{ s.passage.title }}{% if s.passage.page %} <span class="k-muted">Seite {{ s.passage.page }}</span>{% endif %}</p>
-            <p class="ask-preview-text">{{ s.passage.context or s.quote }}</p>
+        <div class="ask-preview" hidden role="dialog" aria-label="Stelle im Dokument">
+            <button type="button" class="ask-preview-backdrop" aria-label="Schliessen"></button>
+            <div class="ask-preview-window">
+                <button type="button" class="ask-preview-close" aria-label="Schliessen">×</button>
+                <p class="ask-preview-doc" dir="auto">{{ s.passage.title }}{% if s.passage.page %} <span class="k-muted">· Seite {{ s.passage.page }}</span>{% endif %}</p>
+                <div class="ask-preview-sheet">
+                    <p class="ask-preview-text">{% if s.context_before or s.context_after %}{{ s.context_before }}<mark class="ask-preview-mark">{{ s.quote }}</mark>{{ s.context_after }}{% else %}{{ s.passage.context or s.quote }}{% endif %}</p>
+                </div>
+            </div>
         </div>
         {% endif %}
         {% endcall %}

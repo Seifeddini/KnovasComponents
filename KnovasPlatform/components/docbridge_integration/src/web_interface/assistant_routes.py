@@ -222,6 +222,10 @@ class ShownStatement:
     quote: str
     quote_id: str
     passage: Optional[ShownPassage]
+    #: Text of this passage already held by the answer, split around the quote so the preview can show the
+    #: quoted line in place. Empty when the quote is not found inside that text.
+    context_before: str = ""
+    context_after: str = ""
 
 
 @dataclass(frozen=True)
@@ -339,6 +343,14 @@ def shown_graph(graph: Any) -> Tuple[Optional[Dict[str, Any]], str]:
     return shown, json.dumps(shown, ensure_ascii=False, separators=(",", ":"))
 
 
+def _around_quote(quote: str, context: str) -> tuple:
+    """The passage text before and after ``quote``, when the answer already holds that quote inside the passage."""
+    if not quote or not context or quote not in context:
+        return "", ""
+    at = context.index(quote)
+    return context[:at], context[at + len(quote):]
+
+
 def shown_reply(reply: Reply, pdf_preview: bool, *, turn: Optional[int] = None,
                 href: Optional[Callable[[Passage], str]] = None, unchecked: bool = False) -> Dict[str, Any]:
     """What ``ask.html`` draws of a reply: plain values, the addresses built here.
@@ -376,8 +388,11 @@ def shown_reply(reply: Reply, pdf_preview: bool, *, turn: Optional[int] = None,
         number = sentence.refs[0] if sentence.refs else 0
         head, stop = split_tail(sentence.text)
         quote_id = f"zitat-{index}" if turn is None else f"zitat-{turn}-{index}"
+        passage = by_number.get(number)
+        before, after = _around_quote(sentence.quote, passage.context if passage is not None else "")
         statements.append(ShownStatement(head=head, stop=stop, number=number, quote=sentence.quote,
-                                         quote_id=quote_id, passage=by_number.get(number)))
+                                         quote_id=quote_id, passage=passage,
+                                         context_before=before, context_after=after))
     graph, graph_json = shown_graph(getattr(reply, "graph", None)) if reply.status == "answered" else (None, "")
     shown = {"statements": statements, "passages": passages, "removed": removed_line(reply.removed),
              "reply": getattr(reply, "reply_text", "") or "", "graph": graph, "graph_json": graph_json}
