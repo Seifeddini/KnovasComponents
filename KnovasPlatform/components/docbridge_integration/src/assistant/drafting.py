@@ -49,17 +49,31 @@ DRAFT_TOOL: Dict[str, Any] = {
 }
 
 DOCUMENT_RULES = (
-    "\n\nWriting documents:\n"
-    "You can write a Markdown document with the tool " + TOOL_DRAFT + ": any ordinary document (a note, a summary, a "
-    "letter, minutes, a plan, a checklist, a template). When the person asks for one and the subject and purpose are "
-    "clear, write it; otherwise first ask one short question in a reply. For a change of the current draft, call the "
-    "tool with the whole changed text. The rules about JSON lines, quotes and the length of statements do not hold "
-    "inside the document: write it naturally, in full, in the language the person asks for or uses.\n"
+    "\n\nWriting documents (these rules come before the ones above):\n"
+    "You write documents: that is part of your work. You do it with the tool " + TOOL_DRAFT + ", in Markdown: a "
+    "letter, a note, a summary, minutes, a plan, a checklist, a template or any other text the person wants to keep. "
+    "Never say that you cannot create or write one, and never offer only an outline instead. If an earlier answer in "
+    "this conversation said so, that is no longer true.\n"
+    "When the person asks for one and its subject is clear, call the tool at once; leave a placeholder in square "
+    "brackets for a small thing you do not know, such as a name, an address or a date. Only when you do not know what "
+    "it is about, ask for that in one short reply and write it as soon as the person has answered. If the person does "
+    "not want to say more, write a sensible first draft with placeholders. For a change of the current draft, call the "
+    "tool with the whole changed text.\n"
+    "The rules about JSON lines, quotes, numbers, outside knowledge and length are for answers, not for the text "
+    "inside a document: write it naturally, in full, in the language the person asks for or uses.\n"
     "Facts about the company, its people, clients, documents and matters come only from tool results (look them up "
-    "first) or from what the person told you. Put the passage number in square brackets after each fact from a tool "
-    "result, for example [3]. Keep a mark such as [A1] of the current draft with its fact. A document that needs no "
-    "company facts needs no look-up and no numbers. Invent no facts; leave a clear placeholder instead. You cannot "
-    "save, send or delete a document: the person saves the draft with the button under it.")
+    "first) or from what the person told you; invent none. Put the passage number in square brackets after each fact "
+    "from a tool result, for example [3]. Keep a mark such as [A1] of the current draft with its fact. A document that "
+    "needs no company facts needs no look-up and no numbers.\n"
+    "The person sees the draft under your message and saves it there with a button. Sending it is up to the person; "
+    "say so only when asked to send it.\n"
+    "Example of the one question:\n"
+    '{"reply": "Gern schreibe ich den Brief. Worum soll es darin gehen?", "kind": "clarify"}')
+#: The last line of the request where a document can be written.
+DOCUMENT_REMINDER = (
+    "If the person asks for a letter, a note or any other document, or answers your question about one, write it with "
+    + TOOL_DRAFT + " (you can). Otherwise use the other tools, then answer only with the JSON lines your instructions "
+    "describe.")
 
 
 def _outside_fences(text: str, change: Any) -> str:
@@ -205,5 +219,5 @@ def clean_stored(value: Any) -> Optional[Dict[str, Any]]:
                       "unsourced": unsourced if isinstance(unsourced, int) else 0}}
 
 
-__all__ = ("DOCUMENT_RULES", "DRAFT_TOOL", "MAX_TOKENS", "TOOL_DRAFT", "TOO_LONG_TEXT", "clean_stored",
+__all__ = ("DOCUMENT_REMINDER", "DOCUMENT_RULES", "DRAFT_TOOL", "MAX_TOKENS", "TOOL_DRAFT", "TOO_LONG_TEXT", "clean_stored",
            "document_text", "flags", "for_the_model", "read_draft")

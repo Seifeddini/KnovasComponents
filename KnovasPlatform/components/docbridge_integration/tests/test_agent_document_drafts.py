@@ -83,3 +83,8 @@ def test_the_preview_marks_only_the_rendered_draft_safe():
     text = (Path(__file__).resolve().parents[1] / "src" / "web_interface" / "templates" / "_agent_draft.html").read_text(
         encoding="utf-8")
     assert text.replace(" ", "").count("|safe") == 1 and "{{ d.html | safe }}" in text
+
+
+def test_the_request_never_says_the_assistant_cannot_write():
+    system, messages = brain_graph.compose("q", free_replies=True, documents=True)
+    assert "You cannot" not in system and messages[-1]["content"].endswith(drafting.DOCUMENT_REMINDER)

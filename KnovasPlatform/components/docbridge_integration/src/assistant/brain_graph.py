@@ -598,7 +598,7 @@ def compose(question: str, history: Sequence[Any] = (), *,
     reminder = _FORM_REMINDER
     if documents:
         instruction = instruction.replace(CANNOT_WRITE_RULE, "") + drafting.DOCUMENT_RULES
-        reminder += " Or write the document the person asks for with " + drafting.TOOL_DRAFT + "."
+        reminder = drafting.DOCUMENT_REMINDER
     final = _QUESTION_LABEL + question + "\n\n" + reminder
     budget = max(0, DEFAULT_PROMPT_BUDGET_BYTES - _size(instruction) - _size(final))
     if free_replies or documents:
