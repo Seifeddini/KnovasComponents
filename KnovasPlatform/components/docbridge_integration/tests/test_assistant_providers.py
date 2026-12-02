@@ -507,7 +507,8 @@ def test_what_switches_the_assistant_on(value, on):
 
 
 @pytest.mark.parametrize("value, provider", [("knovas", "knovas"), ("anthropic", "anthropic"),
-                                             (" Anthropic ", "anthropic"), ("openai", None), ("", None),
+                                             (" Anthropic ", "anthropic"), ("openai", "openai"),
+                                             ("OpenAI", "openai"), ("gemini", None), ("", None),
                                              (None, None)])
 def test_which_provider_a_value_names(value, provider):
     assert providers.chosen_provider(value) == provider

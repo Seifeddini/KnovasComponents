@@ -108,7 +108,7 @@ def test_a_new_question_whose_generation_times_out_is_busy_and_stores_nothing(al
     assert re.search(r'<p class="ask-message" role="status">' + re.escape(html_lib.escape(BUSY_TEXT)) + "</p>", main)
     for absent in ("ask-statement", "ask-quote", "k-ref", "ask-source", "Quellen", STATEMENT, QUOTE, "vertrag.pdf"):
         assert absent not in html_lib.unescape(main), absent
-    box = re.search(r'<input class="ask-again-input"[^>]*value="([^"]*)"', main, flags=re.S)
+    box = re.search(r'<textarea class="ask-again-input"[^>]*>([^<]*)</textarea>', main, flags=re.S)
     assert box and html_lib.unescape(box.group(1)) == QUESTION
 
 
@@ -122,7 +122,7 @@ def test_a_follow_up_whose_generation_times_out_is_busy_and_stores_nothing(alice
     # the chat as it was (one answer, one quote), then the message under it, the follow-up back in the box
     assert main.count('class="ask-statement"') == 1 and main.count('class="ask-quote"') == 1
     assert main.index("ask-statement") < main.index(html_lib.escape(BUSY_TEXT))
-    box = re.search(r'<input class="ask-again-input"[^>]*value="([^"]*)"', main, flags=re.S)
+    box = re.search(r'<textarea class="ask-again-input"[^>]*>([^<]*)</textarea>', main, flags=re.S)
     assert box and html_lib.unescape(box.group(1)) == FOLLOW
 
 

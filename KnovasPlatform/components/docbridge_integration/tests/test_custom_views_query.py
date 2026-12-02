@@ -3,8 +3,8 @@ from types import MappingProxyType
 
 import pytest
 
-from src.custom_views.manifest import Manifest
-from src.custom_views.query import Forbidden, LinkSpec, Query, QueryError, authorize, parse_query
+from custom_views.manifest import Manifest
+from custom_views.query import Forbidden, LinkSpec, Query, QueryError, authorize, parse_query
 
 MESSAGE = "Diese Ansicht darf das nicht lesen."
 

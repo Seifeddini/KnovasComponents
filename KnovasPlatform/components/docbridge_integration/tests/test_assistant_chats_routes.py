@@ -122,10 +122,9 @@ def _messages(conn, chat_id):
 
 
 def _box(main):
-    found = re.search(r'<input class="ask-again-input"[^>]*>', main, flags=re.S)
+    found = re.search(r'<textarea class="ask-again-input"[^>]*>(.*?)</textarea>', main, flags=re.S)
     assert found, "the page has no box"
-    value = re.search(r'value="([^"]*)"', found.group(0))
-    return html_lib.unescape(value.group(1)) if value else ""
+    return html_lib.unescape(found.group(1))
 
 
 def _gate_open(client, pointer):

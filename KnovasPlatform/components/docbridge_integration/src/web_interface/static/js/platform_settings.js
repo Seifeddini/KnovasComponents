@@ -79,7 +79,9 @@
                 oninput: (e) => { if (e.target.value) pending[s.key] = e.target.value; else delete pending[s.key]; } });
             const said = !s.set ? 'nicht gesetzt' : (s.readable === false ? 'gesetzt, aber mit diesem Schlüssel nicht lesbar – neu eingeben' : 'gesetzt');
             const parts = [input, el('span', { class: 'platform-settings-state', text: said }),
-                ...testButton(s, () => input.value || null, s.key === 'assistant.anthropic_api_key' ? 'Verbindung testen' : null)];
+                ...testButton(s, () => input.value || null,
+                    (s.key === 'assistant.anthropic_api_key' || s.key === 'assistant.openai_api_key')
+                        ? 'Verbindung testen' : null)];
             if (!s.secrets) parts.push(el('p', { class: 'platform-settings-error', text: s.secrets_reason }));
             return parts;
         }

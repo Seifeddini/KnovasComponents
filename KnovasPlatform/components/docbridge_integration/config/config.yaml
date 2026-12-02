@@ -398,8 +398,9 @@ builder:
 
 # The Knovas Assistent (PMVP-25), editable on the settings page (settings registry assistant.*): the switch (aus by
 # default; an or aus, the environment also takes true or false), the provider of its language model (knovas: the
-# Core's /secured/llm/generate; anthropic: Claude, called by the Platform itself) and, with anthropic, the model. Its
-# API key is a secret of the registry (assistant.anthropic_api_key), never a value here.
+# Core's /secured/llm/generate; anthropic: Claude; openai: OpenAI; both called by the Platform itself, DEC-0086)
+# and, with anthropic, the model. Further models of a connection are assistant.backends in the same settings table.
+# API keys are secrets of the registry (assistant.anthropic_api_key, assistant.openai_api_key), never a value here.
 assistant:
   enabled: "${ASSISTANT_ENABLED:-aus}"
   provider: "${ASSISTANT_PROVIDER:-knovas}"

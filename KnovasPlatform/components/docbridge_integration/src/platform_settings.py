@@ -184,15 +184,18 @@ REGISTRY: Dict[str, Setting] = {s.key: s for s in (
             "choice", "installation", env=("ASSISTANT_ENABLED",), choices=("aus", "an"), fallback="aus"),
     Setting("assistant.provider", "Sprachmodell des Knovas Assistenten",
             "Wer die Antworten schreibt. knovas (Standard): das Sprachmodell der Knovas-Instanz. anthropic: Claude von "
-            "Anthropic, mit dem Schlüssel unten; dann gehen die Frage, der bisherige Chat und die Textstellen, die "
-            "die Suche der fragenden Person geliefert hat, an Anthropic, sonst nichts.",
-            "choice", "installation", env=("ASSISTANT_PROVIDER",), choices=("knovas", "anthropic"),
+            "Anthropic, mit dem Schlüssel unten. openai: ein Modell von OpenAI, mit dem Schlüssel des Anschlusses "
+            "OpenAI. Dann gehen die Frage, der bisherige Chat und die Textstellen, die die Suche der fragenden "
+            "Person geliefert hat, an den gewählten Anbieter, sonst nichts (DEC-0086). Weitere Modelle je Anschluss "
+            "verwaltet ein Administrator unter Sprachmodelle.",
+            "choice", "installation", env=("ASSISTANT_PROVIDER",), choices=("knovas", "anthropic", "openai"),
             fallback="knovas"),
     Setting("assistant.model", "Claude-Modell des Knovas Assistenten",
             "Nur mit anthropic. Preise von Anthropic je Million Tokens (Eingabe / Ausgabe, US-Dollar, Stand November "
             "2026): claude-opus-5-5 4 / 20, der Standard und am genauesten; claude-sonnet-5-5 2 / 10; "
             "claude-haiku-5-5 0,10 / 0,50, am g\u00fcnstigsten; claude-haiku-4-5 1 / 5, \u00e4ltere Generation, zum "
-            "Vergleich mit einem kleineren Modell.",
+            "Vergleich mit einem kleineren Modell. Ein Modell von OpenAI, und jedes weitere Modell eines Anschlusses, "
+            "wird unter Sprachmodelle gewählt, nicht in dieser Liste.",
             "choice", "installation", env=("ASSISTANT_MODEL",),
             choices=("claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-haiku-4-5"),
             fallback="claude-opus-5-5"),
@@ -200,6 +203,11 @@ REGISTRY: Dict[str, Setting] = {s.key: s for s in (
             "Nur mit anthropic. Ein eigener Schlüssel, nicht der des Ansichten-Assistenten: Dieser hier bekommt "
             "Textstellen aus den Dokumenten des Mandanten. Wird nur geschrieben, nie angezeigt. „Verbindung testen“ "
             "schickt eine erfundene Frage, nie einen Text des Mandanten.",
+            "secret", "installation"),
+    Setting("assistant.openai_api_key", "Schlüssel für die OpenAI API (Knovas Assistent)",
+            "Nur mit openai. Ein Schlüssel von OpenAI, nicht der von Anthropic: Dieser hier bekommt Textstellen aus "
+            "den Dokumenten des Mandanten. Wird nur geschrieben, nie angezeigt. „Verbindung testen“ schickt eine "
+            "erfundene Frage, nie einen Text des Mandanten.",
             "secret", "installation"),
     # \u00abBrain-Werkzeuge\u00bb (PMVP-20 brain-mcp): Claude reads the Brain itself through the Knovas MCP gateway, with the
     # company's gateway key (src/assistant/brain_tools.py). Only with anthropic; the settings page warns under the mode.
@@ -666,6 +674,47 @@ class Resolver:
                 store.close()
             self.invalidate()
         return changed
+
+    def installation_value(self, key: str) -> Any:
+        """A JSON value stored for the whole installation (tenant ""), beside the registry. None when unset."""
+        row = self._rows().get(key)
+        if not row:
+            return None
+        value = row.get("value")
+        if isinstance(value, str):
+            try:
+                return json.loads(value)
+            except ValueError:
+                return None
+        return value
+
+    def installation_secret(self, key: str) -> Optional[str]:
+        """A sealed value from the same table, opened for the process that uses it. Never for a response."""
+        row = self._rows().get(key)
+        return self.box.open(row.get("secret")) if row else None
+
+    def write_installation(self, user: Any, key: str, value: Any = None, *, secret: Optional[str] = None,
+                           clear: bool = False) -> None:
+        """Write one installation row in ``platform_settings``. A secret is sealed; ``clear`` removes the row.
+
+        The caller checks ``key``. This is the same table as every other setting, not a second store.
+        """
+        if self._store is None:
+            raise SettingError("Einstellungen speichern braucht Benutzerkonten (identity.enabled).")
+        if secret is not None and not self.box.available:
+            raise NoSecretKey(self.box.reason)
+        store = self._store()
+        try:
+            if clear:
+                store.clear(key, "", user, old=SECRET_SET)
+            elif secret is not None:
+                store.put_secret(key, "", self.box.seal(secret), user)
+            else:
+                store.put(key, "", value, user)
+        finally:
+            if store is not None and hasattr(store, "close"):
+                store.close()
+            self.invalidate()
 
     # -- what the views read --------------------------------------------------------------------------
 

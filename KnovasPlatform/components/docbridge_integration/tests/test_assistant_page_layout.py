@@ -27,7 +27,10 @@ PHONE = (390, 844)
 
 MEASURE = """<script>
 (function () {
-  document.querySelectorAll('.ask-statement [aria-controls]').forEach(function (chip) { chip.click(); });
+  document.querySelectorAll('.ask-statement [aria-controls]').forEach(function (chip) {
+    var quote = document.getElementById(chip.getAttribute('aria-controls'));
+    if (quote && quote.hidden) chip.click();
+  });
   var open = document.querySelectorAll('.ask-quote:not([hidden])').length;
   var wider = Array.prototype.filter.call(document.querySelectorAll('main *'), function (e) {
     return e.getBoundingClientRect().right > window.innerWidth + 0.5; }).length;
