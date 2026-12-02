@@ -110,6 +110,17 @@ operations:
 contract:
   '*':
     always:
+    - id: L3-SYNC-COMPONENT/*/A-9
+      statement: The GitHub connector's declaration committed beside it (declaration.json) is its running declaration
+        without the package's digest and without writable facts, which only add parameters, so a reader without the
+        package (the backend sheet check, SS-959) reads what it declares.
+      risk_class: standard
+      evidence:
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_sync_component_declaration_file.py
+        checks:
+        - test_the_committed_declaration_is_the_running_one_without_writable_facts
+        - test_writable_facts_only_add_parameters
     - id: L3-SYNC-COMPONENT/*/A-8
       statement: The GitHub connector's declaration (protocol 2.0) names the conformance report committed beside it
         (conformance-report.json) and the sync component's package digest, never a zero hash; the committed report
