@@ -56,7 +56,11 @@ responsible_for:
   - KnovasPlatform/components/docbridge_integration/src/builder/mapping_edits.py
 - id: L2-BRAIN-BUILDER/R-5
   statement: '«Betrieb»: «Freigaben» for write proposals and, with BUILDER_PROTOCOL_V2 on, change sets with their
-    previews (write back v2, approved only on exact previews), and «Verbindung», one health card per site.'
+    previews (write back v2, approved only on exact previews), «Verbindung», one health card per site, and
+    «Synchronisation», one list of every component the tenant already has, with its state, the reason, the German
+    next step, the last successful read against each source''s freshness window, and a held removal as an alert
+    with approve or reject. A local «nicht angemeldet» row, with today''s enrolment, only for the Knovas Connector
+    or the GitHub sync this process already holds when no row of that kind exists (DEC-0094).'
   code:
   - KnovasPlatform/components/docbridge_integration/src/builder/approvals.py
   - KnovasPlatform/components/docbridge_integration/src/builder/connection.py
@@ -306,6 +310,10 @@ operations:
   name: 'GET /builder/betrieb/verbindung - «Verbindung»: one health card per site'
   entrance: http
   ref: GET /builder/betrieb/verbindung
+- id: sync-overview
+  name: 'GET /builder/betrieb/synchronisation - «Synchronisation»: every component of the tenant, its state, why, and what to do'
+  entrance: http
+  ref: GET /builder/betrieb/synchronisation
 - id: access-page
   name: 'GET /builder/zugriff - the access window: group tree, a group, its people'
   entrance: http
@@ -1169,6 +1177,18 @@ contract:
         ref: KnovasPlatform/components/docbridge_integration/tests/test_connector_kinds.py
         checks:
         - TestChecks::test_right_after_it_starts_its_page_says_what_is_wrong
+    - id: L2-BRAIN-BUILDER/component-page/P-2
+      statement: 'Shows the protocol 2.0 declaration when one was kept: source kind, actions, each conformance property
+        passed or not, package_sha256 and report_sha256, and whether reading, fetching or writing back is offered
+        (only while BUILDER_PROTOCOL_V2 is on). A declaration the schema refuses is named by its field and offers nothing.'
+      risk_class: standard
+      evidence:
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_builder_sync_overview.py
+        checks:
+        - TestTheDeclaration::test_the_panel_for_all_some_and_none
+        - TestTheDeclaration::test_the_hashes_are_kept_and_a_document_name_in_one_is_refused
+        - TestThePage::test_the_declaration_panel_on_the_component_page
   component-enrol:
     needs:
     - id: L2-BRAIN-BUILDER/component-enrol/N-1
@@ -1924,6 +1944,58 @@ contract:
         checks:
         - TestTheCard::test_it_refreshes_every_30_seconds
         - TestTheLimits::test_link_is_unreachable_after_ten_minutes_other_kinds_keep_thirty
+  sync-overview:
+    needs:
+    - id: L2-BRAIN-BUILDER/sync-overview/N-1
+      statement: The caller holds «manage» (who may manage sites) from a Platform role. A builder role without it, and a grant on one workspace, is refused.
+      risk_class: standard
+      evidence:
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_builder_team.py
+        checks:
+        - TestEveryRoute::test_an_endpoint_not_listed_needs_manage
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_builder_sync_overview.py
+        checks:
+        - TestThePage::test_a_person_without_the_site_role_is_refused
+    promises:
+    - id: L2-BRAIN-BUILDER/sync-overview/P-1
+      statement: 'One list of the stored components. Each state (online, offline, degraded, paused, pending, revoked, and Link without a fresh probe) has its cause and, when it is not healthy, one German sentence of what to do. A held removal is an alert with approve and reject. Per source, the last successful read is shown against the mappings'' freshness window.'
+      risk_class: standard
+      evidence:
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_builder_sync_overview.py
+        checks:
+        - TestEachState::test_online_names_no_next_step
+        - TestEachState::test_offline_says_how_long_and_what_to_do
+        - TestEachState::test_offline_when_link_cannot_reach_the_component
+        - TestEachState::test_degraded_names_the_errors_and_since_when
+        - TestEachState::test_degraded_without_a_code_still_says_what_to_do
+        - TestEachState::test_a_link_with_a_stale_probe_says_to_check_now
+        - TestEachState::test_paused_says_to_resume
+        - TestEachState::test_pending_says_to_enrol
+        - TestEachState::test_revoked_says_to_delete_or_enrol_again
+        - TestThePage::test_a_held_removal_is_an_alert_with_approve_and_reject
+        - TestThePage::test_a_stale_source_is_visible_against_its_window
+    - id: L2-BRAIN-BUILDER/sync-overview/P-2
+      statement: 'DEC-0094 option C. «nicht angemeldet», with the enrolment the wizard already uses, only when this process holds the local connector client and no knovas_connector row exists, and the same for brain_sync when that extension exists and no github_runner row exists. Any other unenrolled connector stays missing. The flags are booleans; the page does not call the connector or the sync.'
+      risk_class: standard
+      evidence:
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_builder_sync_overview.py
+        checks:
+        - TestThePage::test_the_local_rows_and_no_call_in
+        - TestThePage::test_an_existing_row_suppresses_only_its_own_local_row
+    limits:
+    - id: L2-BRAIN-BUILDER/sync-overview/L-1
+      statement: State comes from state_of as it stands. link_probe_minutes stays 10 and offline_after_minutes stays 30. The page does not poll a site.
+      risk_class: low
+      evidence:
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_builder_sync_overview.py
+        checks:
+        - TestEachState::test_state_of_thresholds_are_unchanged
+        - TestThePage::test_the_local_rows_and_no_call_in
   access-page:
     needs:
     - id: L2-BRAIN-BUILDER/access-page/N-1

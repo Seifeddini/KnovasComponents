@@ -17,7 +17,7 @@ from typing import Any, Callable, Mapping, Optional, Protocol
 from platform_link.client import PlatformClient, Refused
 
 log = logging.getLogger("platform_link")
-CAPABILITIES = ["dry_run", "apply", "documents", "source_checks"]
+CAPABILITIES = ["dry_run", "apply", "documents", "source_checks", "held_plans"]
 #: Heartbeats between looks at whether the sources changed in the Platform.
 CHECK_EVERY_TICKS = 10
 DAYS = ("mo", "di", "mi", "do", "fr", "sa", "so")
@@ -31,11 +31,15 @@ class Outcome:
     retired: int = 0
     errors: int = 0
     codes: list[str] = field(default_factory=list)
+    #: Removals the deletion guard held: [{mapping, retire: {type: n}, share}] (counts only; SS-1184).
+    held: list[dict] = field(default_factory=list)
 
 
 class Operations(Protocol):
     def dry_run(self, config: Mapping[str, Any]) -> Outcome: ...
     def apply(self, config: Mapping[str, Any]) -> Outcome: ...
+    def approve(self, config: Mapping[str, Any]) -> Outcome: ...
+    def reject(self) -> None: ...
     def check(self, source: Mapping[str, Any], config: Mapping[str, Any]) -> tuple[str, dict]: ...
     def stop(self) -> None: ...
 
@@ -84,7 +88,8 @@ class Agent:
         started = self.now()
         try:
             config = self.client.config()
-            outcome = self.operations.dry_run(config) if kind == "dry_run" else self.operations.apply(config)
+            outcome = (self.operations.dry_run(config) if kind == "dry_run" else
+                       self.operations.approve(config) if kind == "approve" else self.operations.apply(config))
         except Refused as exc:
             outcome = Outcome(status="failed", errors=1, codes=[f"config.{exc.code}"])
         except Exception as exc:  # noqa: BLE001 - the run's failure is its report; an exception's text may name a file
@@ -94,10 +99,11 @@ class Agent:
         self.last_run = finished
         self.open_errors = outcome.errors
         try:
-            self.client.report_run(kind=kind, status=outcome.status, started_at=started.isoformat(),
+            self.client.report_run(kind="apply" if kind == "approve" else kind, status=outcome.status, started_at=started.isoformat(),
                                    finished_at=finished.isoformat(),
                                    duration_ms=int((finished - started).total_seconds() * 1000), added=outcome.added,
-                                   changed=outcome.changed, retired=outcome.retired, errors=outcome.errors, command=command)
+                                   changed=outcome.changed, retired=outcome.retired, errors=outcome.errors, command=command,
+                                   **({"held": outcome.held} if outcome.held else {}))
             if outcome.codes:
                 self.client.events([{"code": code, "counts": {}} for code in dict.fromkeys(outcome.codes)][:100])
         except (Refused, OSError) as exc:
@@ -144,8 +150,17 @@ class Agent:
         elif name == "pause":
             self.operations.stop()                # the run in progress ends after its current file
             self.client.command_done(cid, "ok")
-        elif name in ("resume", "reject_plan", "reload_config"):
-            # Pausing comes with every heartbeat; the configuration is read on every run. It holds no plans back.
+        elif name == "approve_plan":
+            # A person approved the removals the deletion guard held (SS-1184).
+            if self.paused or self.busy:
+                self.client.command_done(cid, "refused")
+                return
+            self._start("approve", cid)
+        elif name == "reject_plan":
+            self.operations.reject()
+            self.client.command_done(cid, "ok")
+        elif name in ("resume", "reload_config"):
+            # Pausing comes with every heartbeat; the configuration is read on every run.
             self.client.command_done(cid, "ok")
         else:
             self.client.command_done(cid, "refused")

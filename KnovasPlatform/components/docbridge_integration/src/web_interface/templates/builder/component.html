@@ -27,12 +27,20 @@
     <div class="b-tag-row">
         <span class="b-tag b-reg-state is-{{ row.state }}" data-cp-state="{{ row.state }}"><span class="b-tag-dot"></span>{{ row.state_label }}</span>
         <span class="b-tag">{{ row.kind_label }}</span>
-        <span class="b-tag">{{ 'Protokoll v1' if v1 else 'Adapter: was sie heute meldet' }}</span>
+        <span class="b-tag">{{ 'Protokoll 2.0' if declaration.declared else ('Protokoll v1' if v1 else 'Adapter: was sie heute meldet') }}</span>
         {% if c.version %}<span class="b-tag b-mono">{{ c.version }}</span>{% endif %}
         {% if c.site %}<span class="b-tag">{{ c.site }}</span>{% endif %}
         {% if c.owner %}<span class="b-tag">{{ c.owner }}</span>{% endif %}
         <span class="b-tag">Zuletzt gemeldet {{ c.last_heartbeat_at | b_datetime }}</span>
     </div>
+    {% if reason and reason.fix %}
+    <div class="b-callout b-callout--{{ 'critical' if reason.severity == 'critical' else 'warning' }}" role="status" data-component-reason="{{ reason.code }}">
+        <p class="b-callout-title">{{ reason.text }}</p>
+        <p data-component-next>{{ reason.fix }}</p>
+    </div>
+    {% elif reason %}
+    <p class="b-small b-muted" data-component-reason="{{ reason.code }}">{{ reason.text }}</p>
+    {% endif %}
     {% if row.state not in ('revoked', 'pending') %}
     <div class="b-button-row b-cp-actions">
         {% if v1 %}<button type="button" class="b-button b-button--secondary" data-cp-check>Verbindung prüfen</button>{% endif %}
@@ -75,6 +83,37 @@
 
 <div class="b-cp-layout">
     <div class="b-cp-main">
+        <section class="b-op-section" aria-labelledby="b-cp-decl-title" data-declaration>
+            <h2 class="b-h2" id="b-cp-decl-title">Anmeldung mit Protokoll 2</h2>
+            {% if declaration.declared %}
+            <dl class="b-dl" data-declaration-hashes>
+                <dt>Art</dt><dd><span class="b-mono" data-declaration-kind>{{ declaration.source_kind }}</span></dd>
+                <dt>Ströme</dt><dd class="b-mono">{{ declaration.streams | join(', ') or '–' }}</dd>
+                <dt>Paket</dt><dd class="b-mono" title="{{ declaration.package_sha256 or '' }}">{{ (declaration.package_sha256 or '–')[:12] }}{% if declaration.package_sha256 %}…{% endif %}</dd>
+                <dt>Bericht</dt><dd class="b-mono" title="{{ declaration.report_sha256 or '' }}">{{ (declaration.report_sha256 or '–')[:12] }}{% if declaration.report_sha256 %}…{% endif %}</dd>
+                {% if declaration.suite %}<dt>Suite</dt><dd class="b-mono">{{ declaration.suite }}</dd>{% endif %}
+            </dl>
+            <h3 class="b-h3">Prüfungen</h3>
+            <div class="b-tag-row" data-declaration-properties>
+                {% for p in declaration.properties %}
+                <span class="b-tag {{ 'b-tag--good' if p.passed else 'b-tag--warning' }}" data-property="{{ p.name }}" data-passed="{{ 'yes' if p.passed else 'no' }}"><span class="b-tag-dot"></span>{{ p.label }} · {{ 'bestanden' if p.passed else 'nicht bestanden' }}</span>
+                {% endfor %}
+            </div>
+            <h3 class="b-h3">Aktionen</h3>
+            {% if declaration.actions %}
+            <ul class="b-cp-list">{% for a in declaration.actions %}<li class="b-mono">{{ a.name }}{% if a.staging_labels %} · {{ a.staging_labels | join(', ') }}{% endif %}</li>{% endfor %}</ul>
+            {% else %}<p class="b-muted b-small">Keine Aktion angemeldet.</p>{% endif %}
+            <h3 class="b-h3">Was der Builder anbietet</h3>
+            <ul class="b-cp-list" data-declaration-offers>
+                {% for o in declaration.offers %}
+                <li data-offer="{{ o.name }}" data-offered="{{ 'yes' if o.offered else 'no' }}"><span class="b-tag {{ 'b-tag--good' if o.offered else 'b-tag--warning' }}"><span class="b-tag-dot"></span>{{ o.name }}{% if o.offered %} · angeboten{% endif %}</span>{% if o.why %} <span class="b-small b-muted">{{ o.why }}</span>{% endif %}</li>
+                {% endfor %}
+            </ul>
+            {% else %}
+            <p class="b-muted" data-declaration-missing>{{ declaration.text }}</p>
+            {% endif %}
+        </section>
+
         <section class="b-op-section" aria-labelledby="b-cp-runs-title">
             <h2 class="b-h2" id="b-cp-runs-title">Läufe</h2>
             {% if chart.bars %}

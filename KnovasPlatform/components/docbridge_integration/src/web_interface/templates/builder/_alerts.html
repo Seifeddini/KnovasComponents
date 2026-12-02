@@ -9,7 +9,16 @@
     <span class="b-tag b-tag--{{ a.severity }}"><span class="b-tag-dot"></span>{{ {'offline': 'Offline', 'failed_twice': 'Fehlgeschlagen', 'lag': 'Rückstand', 'held_plan': 'Wartet'}.get(a.code, a.title or a.code) }}</span>
     <span>{{ a.text }}</span>
     {% if a.fix %}<span class="b-small b-muted" data-alert-fix>{{ a.fix }}</span>{% endif %}
-    {% if a.url %}<a class="b-link-strong b-small" href="{{ a.url }}">Ansehen</a>
+    {% if a.plan_id and a.component %}
+    <span class="b-cp-decide" data-held-removal="{{ a.plan_id }}">
+        <label class="b-visually-hidden" for="b-held-reason-{{ a.plan_id }}">Grund</label>
+        <input class="b-input" id="b-held-reason-{{ a.plan_id }}" placeholder="Grund der Freigabe" data-held-reason>
+        <button type="button" class="b-button b-button--primary b-button--small" data-held-approve="{{ a.plan_id }}"
+                data-held-url="{{ url_for('builder.component_plan', component_id=a.component, plan_id=a.plan_id) }}">Freigeben</button>
+        <button type="button" class="b-button b-button--quiet b-button--small" data-held-reject="{{ a.plan_id }}"
+                data-held-url="{{ url_for('builder.component_plan', component_id=a.component, plan_id=a.plan_id) }}">Ablehnen</button>
+    </span>
+    {% elif a.url %}<a class="b-link-strong b-small" href="{{ a.url }}">Ansehen</a>
     {% elif a.component %}<a class="b-link-strong b-small" href="{{ url_for('builder.component_page', component_id=a.component) }}">Ansehen</a>{% endif %}
 </li>
 {% endfor %}

@@ -174,6 +174,9 @@ class SyncRunResult:
     #: candidates this cycle's scan reached. In memory only -- never part of
     #: a response, a status or a log line. None while RC_DOC_FIELDS is off.
     requeue_reachable: Optional[frozenset] = field(default=None, repr=False)
+    #: Removals the deletion guard held this cycle (SS-1184): counts, share,
+    #: reasons, whether a person approved; never a path. None when none.
+    removals_held: Optional[dict[str, Any]] = None
 
 
 #: At most this many unknown keys / suggestions are kept per cycle.
@@ -350,6 +353,9 @@ class _WalkBudget:
     # What the walk could not read, relative to its source ("." is the source
     # itself). Nothing is known about these paths or about anything below them.
     unreadable: set[str] = field(default_factory=set)
+    # Sources read completely that held no file in scope and nothing unreadable
+    # (SS-1184): an unmounted share looks exactly like this.
+    empty_sources: int = 0
 
     def note_unreadable(self, path: Path, rel_root: Path) -> None:
         self.unreadable.add(_relative_posix(path, rel_root) or ".")
@@ -500,6 +506,8 @@ def _iter_candidate_files(
             break
         # The file-yield cap now lives inside _walk_text_files (via the budget)
         # so it can checkpoint the remaining directory stack when it trips.
+        yielded = 0
+        unreadable_before = len(budget.unreadable) if budget is not None else 0
         for item in _walk_text_files(
             target.walk_root,
             target.rel_root,
@@ -511,9 +519,13 @@ def _iter_candidate_files(
             budget=budget,
             initial_stack=stacks.get(target.walk_root),
         ):
+            yielded += 1
             yield (*item, target.spec)
         if budget is not None and budget.truncated:
             break
+        if (budget is not None and not yielded and not budget.stopped
+                and len(budget.unreadable) == unreadable_before):
+            budget.empty_sources += 1
 
 
 def _iter_m365_candidates(
@@ -956,6 +968,8 @@ class _ScanPlan:
     unreadable: set[str] = field(default_factory=set)
     scan_truncated: bool = False
     scan_stopped: bool = False
+    # Sources read completely that came back empty (_WalkBudget.empty_sources).
+    empty_sources: int = 0
     # ``fields_changed`` re-uploads, at most RC_FIELDS_REUPLOAD_PER_CYCLE and
     # only where ``max_files_per_cycle`` leaves room: uploaded after the
     # primary queue, so they never displace new or modified work.
@@ -1006,15 +1020,13 @@ def _scan_could_not_see(relative_path: str, unreadable: AbstractSet[str]) -> boo
     return relative_path in unreadable or any(str(p) in unreadable for p in path.parents)
 
 
-def _prune_removed_documents(
-    sync_body: dict[str, Any],
-    uploader: SemantixUploader,
+def removal_candidates(
     state: SyncStateStore,
-    scanned_paths: set[str],
-    result: SyncRunResult,
+    scanned_paths: AbstractSet[str],
     unreadable: AbstractSet[str] = frozenset(),
-) -> None:
-    prefix = (sync_body.get("ingestion") or {}).get("identifier_prefix", "rc-sync")
+) -> tuple[list[str], int]:
+    """(tracked paths a complete scan no longer found, tracked paths it could not see and keeps)."""
+    removals: list[str] = []
     kept = 0
     for tracked in state.list_tracked_paths():
         if tracked in scanned_paths:
@@ -1022,13 +1034,33 @@ def _prune_removed_documents(
         if _scan_could_not_see(tracked, unreadable):
             kept += 1
             continue
+        removals.append(tracked)
+    return removals, kept
+
+
+def remove_documents(
+    sync_body: dict[str, Any],
+    uploader: SemantixUploader,
+    state: SyncStateStore,
+    removals: list[str],
+    result: SyncRunResult,
+) -> int:
+    """Remove these tracked documents from Knovas; how many went. Callers pass the guard first."""
+    prefix = (sync_body.get("ingestion") or {}).get("identifier_prefix", "rc-sync")
+    removed = 0
+    for tracked in removals:
         pointer = _pointer_for_relative(prefix, tracked)
         ok, err = uploader.delete_by_pointer(pointer)
         if ok:
             state.remove_tracked(tracked)
+            removed += 1
             logger.info("Pruned removed document from Knovas: %s", pointer)
         elif err:
             result.errors.append({"path": tracked, "error": err})
+    return removed
+
+
+def _report_kept(kept: int, result: SyncRunResult) -> None:
     if kept:
         # A dropped share or a changed permission looks exactly like deleted
         # files from here. Removing them is not undone by the folder coming back.
@@ -1041,6 +1073,60 @@ def _prune_removed_documents(
             "path": "",
             "error": f"{kept} document(s) kept: their folder or file could not be read",
         })
+
+
+def _prune_removed_documents(
+    sync_body: dict[str, Any],
+    uploader: SemantixUploader,
+    state: SyncStateStore,
+    scanned_paths: set[str],
+    result: SyncRunResult,
+    unreadable: AbstractSet[str] = frozenset(),
+) -> None:
+    """Remove what a complete scan no longer found, without the guard (the guard is _guarded_prune's)."""
+    removals, kept = removal_candidates(state, scanned_paths, unreadable)
+    remove_documents(sync_body, uploader, state, removals, result)
+    _report_kept(kept, result)
+
+
+def _guarded_prune(
+    sync_body: dict[str, Any],
+    uploader: SemantixUploader,
+    state: SyncStateStore,
+    plan: "_ScanPlan",
+    result: SyncRunResult,
+) -> None:
+    """Standalone mode's removals (SS-1184, GI-CONN-02): what a complete scan no longer found leaves Knovas only
+    under the deletion guard; a held set waits for a person's approval of exactly that set."""
+    from sync.deletion_guard import HeldRemovals, check
+
+    removals, kept = removal_candidates(state, plan.scanned_paths, plan.unreadable)
+    held = HeldRemovals()
+    if not removals:
+        held.clear()
+        _report_kept(kept, result)
+        return
+    verdict = check(tracked=state.count_tracked_paths(), removals=len(removals), empty_sources=plan.empty_sources)
+    if verdict.tripped and not held.approved_for(removals):
+        held.hold(removals, verdict)
+        result.removals_held = held.status()
+        logger.warning(
+            "Deletion guard: %d document(s) NOT removed from Knovas (%s of %d tracked; %s). "
+            "A person approves with POST /sync/removals/approve.",
+            verdict.removals, verdict.share, verdict.tracked, ", ".join(verdict.reasons),
+        )
+        result.errors.append({
+            "path": "",
+            "error": f"deletion guard: {verdict.removals} document(s) not removed from Knovas "
+                     f"({', '.join(verdict.reasons)}); waiting for a person's approval",
+        })
+        _report_kept(kept, result)
+        return
+    if verdict.tripped:
+        logger.warning("Deletion guard: removing %d approved document(s)", verdict.removals)
+    held.clear()
+    remove_documents(sync_body, uploader, state, removals, result)
+    _report_kept(kept, result)
 
 
 def _sequential_subfolders_enabled(sync_config: dict[str, Any] | None) -> bool:
@@ -1354,6 +1440,7 @@ def plan_sync_cycle(
         upload_queue=upload_queue,
         scanned_paths=scanned_paths,
         unreadable=budget.unreadable,
+        empty_sources=budget.empty_sources,
         scan_truncated=scan_truncated,
         scan_stopped=scan_stopped,
         fields_queue=fields_queue,
@@ -1393,6 +1480,41 @@ def scan_document_inventory(
             queue=queue,
             m365_max_age_seconds=60,
         ).summary
+    finally:
+        if queue is not None:
+            queue.close()
+        state.close()
+
+
+def scan_with_removals(
+    sync_body: dict[str, Any],
+    *,
+    sync_config: dict[str, Any] | None = None,
+    now: datetime | None = None,
+) -> tuple[DocumentSyncSummary, list[str], Any]:
+    """A dry run's scan with what it would remove (SS-1184): (summary with documents, removals, the guard's verdict).
+
+    Removals exist only after a complete scan (not truncated, not stopped, no source skipped, not a sequential
+    import); otherwise the list is empty and the verdict None. When every source came back empty the empty-source rule
+    holds them all: removing the whole index is a person's decision.
+    """
+    from sync.deletion_guard import check
+
+    state = SyncStateStore()
+    queue: SubfolderQueue | None = None
+    try:
+        if _sequential_subfolders_enabled(sync_config):
+            queue = SubfolderQueue.from_config()
+        plan = plan_sync_cycle(
+            sync_body, state, include_documents=True, sync_config=sync_config, now=now, queue=queue,
+            m365_max_age_seconds=60,
+        )
+        if plan.scan_truncated or plan.scan_stopped or plan.sources_skipped or queue is not None:
+            return plan.summary, [], None
+        removals, _kept = removal_candidates(state, plan.scanned_paths, plan.unreadable)
+        empty = plan.empty_sources or (1 if removals and not plan.scanned_paths else 0)
+        verdict = check(tracked=state.count_tracked_paths(), removals=len(removals), empty_sources=empty)
+        return plan.summary, removals, verdict
     finally:
         if queue is not None:
             queue.close()
@@ -1774,9 +1896,7 @@ def run_sync_work(
                 "error": "sources empty while documents are tracked; nothing removed",
             })
         elif can_prune:
-            _prune_removed_documents(
-                sync_body, uploader, state, plan.scanned_paths, result, plan.unreadable
-            )
+            _guarded_prune(sync_body, uploader, state, plan, result)
 
         if (
             sequential

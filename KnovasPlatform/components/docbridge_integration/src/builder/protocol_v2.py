@@ -76,8 +76,12 @@ def check_declaration(raw: Any) -> dict:
                          **({"values": list(p["values"])} if p.get("values") else {})} for p in a["params"]],
              "preview": a["preview"], "staging": list(a["staging"]), "grouping": a["grouping"], "inverse": a["inverse"]}
             for a in raw["actions"]]
+    # The two hashes are what the overview shows as the package and the conformance report. The connector's name is
+    # not kept. A value that is not the schema's hash is refused with the declaration, not stored.
     return {"protocol": raw["protocol"], "source_kind": raw["source_kind"], "streams": list(raw["streams"]),
-            "fetch": raw["fetch"] is True, "actions": kept, "conformance": {"passed": list(raw["conformance"]["passed"])}}
+            "fetch": raw["fetch"] is True, "actions": kept, "package_sha256": raw["connector"]["package_sha256"],
+            "conformance": {"passed": list(raw["conformance"]["passed"]), "suite": raw["conformance"]["suite"],
+                            "report_sha256": raw["conformance"]["report_sha256"]}}
 
 
 def offered_stagings(action: Mapping[str, Any], passed: Any) -> list:

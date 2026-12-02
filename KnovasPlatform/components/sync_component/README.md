@@ -113,7 +113,10 @@ context, and `Dockerfile.dockerignore` lets nothing else in):
 - every change, difference and conflict names its `step` (protocol v2.0 as amended 2026-11-10, D-14): a preview's the
   index of its step, also with two steps on one file; an `act` holds one file, so its receipt and conflict name step 0.
 
-The kit's conformance suite runs against it in `docbridge_integration/tests/test_sync_component_github_v2.py`.
+The kit's conformance suite runs against it in `docbridge_integration/tests/test_sync_component_github_v2.py`. Its
+report is committed as `src/sync_component/conformance-report.json` and is what the declaration names (with the sync
+component's package digest); after **any** change of the sync component's Python files, regenerate it (the command is
+in `github_v2.conformance_stamp`), or that test fails and the image is not built.
 
 **Switching a GitHub source over at a site** (C-5): `SYNC_PROTOCOL_V2` takes `1`, `true`, `yes` or `on`
 (`__main__.protocol_v2`). The registration then carries the declaration and the v2 job kinds besides everything it

@@ -108,6 +108,20 @@ components:
       Its own folder, image and entry point, and it imports nothing from the Platform beside it. Its tests live in
       docbridge_integration/tests/ (evidence, not part of it). Link mode and direct mode are one component: the same
       agent and engine run behind either client.
+  L3-KNOVAS-CONNECTOR:
+    card: L3-knovas-connector.card.yaml
+    paths:
+      - KnovasConnector/src
+      - KnovasConnector/pyproject.toml
+      - KnovasConnector/Dockerfile
+      - KnovasConnector/contracts
+    why: >-
+      KnovasConnector/ is one installable package (knovas-connector) and one image (knovas-connector): the program at
+      a firm's site that reads its file shares or Microsoft 365, extracts the text and uploads it to the Brain with a
+      tenant certificate of its own, standalone or run by the Platform (platform_link). It imports nothing from the rest
+      of the repository; the Platform keeps a byte-identical copy of contracts/sync_request.schema.json. Its tests,
+      scripts, examples, docs and compose files are evidence, tooling and documentation, not the component. Carded
+      2026-11-30 for SS-1184 (DEC-0068: the map grows per project); the contract covers the deletion path only.
   L2-HOST-NGINX:
     card: L2-host-nginx.card.yaml
     paths:

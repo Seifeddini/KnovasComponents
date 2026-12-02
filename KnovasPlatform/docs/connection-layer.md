@@ -37,6 +37,7 @@ entry point; it links to the pages that own each detail and repeats none of them
 | Brain Builder: mapping panels | the Platform | «Zugriff» (who reads the documents) and «Zurückschreiben» (which facts may travel back) | `builder/mapping_edits.py`, `builder/mappings.py` | [connect-a-site.md](connect-a-site.md) § 4 |
 | Brain Builder: «Betrieb › Freigaben» | the Platform | accept or reject write proposals (permission «Veröffentlichen»); with `BUILDER_PROTOCOL_V2` (off) also change sets of protocol 2 with their previews, approved only where every preview is exact, with the source's staging (`direct` unless set) | `builder/approvals.py`, `builder/connection_api.py`, `builder/protocol_v2.py` | [connect-a-site.md](connect-a-site.md) § 5 |
 | Brain Builder: «Betrieb › Verbindung» | the Platform | one health card per site: green only after a probe went round in the last 10 minutes | `builder/sites.py`, `builder/connection_api.py` | [connect-a-site.md](connect-a-site.md) § 5 |
+| Brain Builder: «Betrieb › Synchronisation» | the Platform | one list of the tenant's components: state, reason, next step, freshness, held removals; local «nicht angemeldet» only for the connector and the GitHub sync this process already holds (DEC-0094) | `builder/overview.py` | [connect-a-site.md](connect-a-site.md) § 5 |
 | Connector protocol, the Platform's side | the Platform | enrolment, heartbeat, configuration, package, commands, reports | `builder/protocol.py`, `web_interface/connector_protocol.py` | [connector-protocol-v1.md](connector-protocol-v1.md) |
 | Client-certificate terminator | host nginx in front of the Platform | checks Link's certificate against the client CA and passes its SHA-256 as `X-Client-Cert-Fingerprint` | [`deploy/host-nginx/`](../deploy/host-nginx/) (`knovas-client-cert.js`, `knovas-connector-mtls.conf`); installed by `scripts/host-https.sh <fqdn> <email> <client CA>` (its header says how) | [connect-a-site.md](connect-a-site.md) § 2, «Der TLS-Terminator vor der Plattform» |
 | Image release | GitHub Actions | builds, signs and pushes the Platform, `knovas-link` and `sync-component`; a site names them by digest | `.github/workflows/release-images.yml` | [deployment/release-images.md](deployment/release-images.md) |
@@ -90,20 +91,24 @@ network is closed (`builder/sites.py`).
 | `LINK_HEARTBEAT_SECONDS`, `LINK_PROBE_SECONDS` | heartbeat and probe intervals | 30, 300 |
 | `LINK_TEST_ONLY_SHARED_CERTIFICATE` | test only, never for a company: Link uses the tenant's own certificate | off |
 
-## What is built and what is not (2026-11-10)
+## What is built and what is not (2026-11-30)
 
-- **Built on this branch, not deployed at any company:** Knovas Link, the sync component's link mode and its GitHub
-  `fetch` and `write`, the Builder's sites, switches, panels, «Freigaben» and «Verbindung», the terminator, the release
-  workflow. Since 2026-11-10 (KG-2, protocol 1.2, Link 1.2.0, sync component 0.3.0): diff polling «bei neuen
-  Commits», the switch «automatisch anwenden» per source, each component's own schedule and pause behind Link, and the
-  last synced commit and run per source on «Verbinden» and the site page. None of it runs anywhere until an image
-  release carries it.
+- **Built, on `main` since 2026-11-13** (the branch `cl/jolly-fermat-ro3vkk` merged with pull request #51; nothing
+  of it is left outside `main`): Knovas Link, the sync component's link mode and its GitHub `fetch` and `write`, the
+  Builder's sites, switches, panels, «Freigaben» and «Verbindung», the terminator, the release workflow. Since
+  2026-11-10 (KG-2, protocol 1.2, Link 1.2.0, sync component 0.3.0): diff polling «bei neuen Commits», the switch
+  «automatisch anwenden» per source, each component's own schedule and pause behind Link, and the last synced commit
+  and run per source on «Verbinden» and the site page. Since 2026-11-23 the connector kit is one package
+  (`KnovasConnectorKit/`, pull request #59); the Jira connector and the sync component install it.
+- **Running:** whether a site runs any of it is not recorded in this repository. How Knovas's own tenant is filled
+  today: [deployment/knovas-tenant.md](deployment/knovas-tenant.md).
 - **Protocol 2 at a site (2026-11-10, J-4, C-5):** the Jira connector has its image (`jira-connector`, release
   workflow) and a compose file beside the site package; Link writes its token from its start (`LINK_COMPONENTS`); the
   sync component serves a GitHub source on protocol 2 with `SYNC_PROTOCOL_V2` while its reads stay 1.x
   ([connect-a-site.md](connect-a-site.md) § 6).
-- **No image is released yet.** GitHub offers the release workflow only once its file is on the default branch
-  ([release-images.md](deployment/release-images.md), "Once per repository").
+- **Images:** the release workflow is on the default branch since 2026-11-13, so it can be started from `main`
+  ([release-images.md](deployment/release-images.md), "Once per repository" lists what else it needs). Which images
+  were released is recorded in the workflow's runs, not on this page.
 - **Images behind Link need brain-runner 0.3.2 or later.** The Platform's and the sync component's Dockerfiles pin
   0.3.3 (`BRAIN_RUNNER_VERSION`, `BRAIN_RUNNER_GIT_REF`, KnowledgeBase commit `c618c7bed`) since 2026-11-12 (0.3.2,
   `961b2f72b`, before); both builds stop on another version. 0.3.2 refuses the `records` extractor (`jira-issues`). 0.3.1 has no `affected --source github`, so «bei neuen Commits» would plan every mapping;
@@ -124,7 +129,13 @@ network is closed (`builder/sites.py`).
   records (J-3), the Builder's record-mapping path is part of J-4.
 - **Known limits:** jobs of one tenant are not yet bound to one site, so add a second site only after that item; Link
   relays every method below `secured/graph/` ([connector-protocol-v1.md](connector-protocol-v1.md), "Sites and Knovas
-  Link").
+  Link"). A site that also runs the Knovas Connector has a second program that talks to Knovas: the Connector enrols
+  with the Platform itself (`KnovasConnector/src/platform_link/`) and uploads and deletes documents with a tenant
+  certificate of its own (`KnovasConnector/src/sync/knovas_uploader.py`, `semantix_cert.py`), outside this protocol, until it moves behind Link
+  (SS-580). "Only Link talks to Knovas" holds for a site without it. Its removals pass a deletion guard of its own since
+  2026-11-30 (SS-1184, `KnovasConnector/src/sync/deletion_guard.py`, the rule and defaults of brain-runner's), so
+  GI-CONN-02 holds on that path too; the Alloy model of every path into the Brain is
+  `lifecycles/brain_write_paths.als` (KnowledgeBase, SS-1189). Its card: [L3-knovas-connector](../../docs/components/L3-knovas-connector.md).
 
 ## Where to read next
 

@@ -56,7 +56,6 @@ from __future__ import annotations
 
 import datetime as dt
 import functools
-import hashlib
 import logging
 import re
 from pathlib import Path
@@ -65,6 +64,8 @@ from typing import Any, Callable, Mapping, Optional
 from knovas_connector_kit import PROTOCOL, SUITE_VERSION
 from knovas_connector_kit.canonical import digest
 from knovas_connector_kit.connector import Connector, grouping_of, outcome
+from knovas_connector_kit.conformance.stamp import REPORT_FILE, Stamp, package_digest
+from knovas_connector_kit.conformance.stamp import read as read_report
 
 from knovas_connector_jira import SOURCE_KIND, VERSION
 from knovas_connector_jira.client import (Credential, JiraClient, JiraError, Settings, issue_key, key_order,
@@ -86,8 +87,9 @@ ACTION_FIELDS = tuple(dict.fromkeys(field for field, _param in ACTIONS.values())
 #: Field edits of one issue are one edit call and one change-log entry, so several of them in one act are written all
 #: or none, one issue per act (grouping item, D-24); a transition is its own call and goes alone.
 GROUPING = {"set_assignee": "item", "set_due_date": "item", "transition_issue": "none"}
-#: The conformance properties the package passed (tests/test_conformance.py runs the kit's suite against a fake Jira).
-#: review_outcome is not applicable: no action declares native_review.
+#: The conformance properties the package is expected to pass (tests/test_conformance.py runs the kit's suite against a
+#: fake Jira). review_outcome is not applicable: no action declares native_review. The declaration does not name these:
+#: it names what its committed report says passed (conformance-report.json, ``conformance_stamp``).
 CONFORMANCE_PASSED = ["replay_changes_nothing", "deletion_guard", "preview_equals_receipt", "exactly_once",
                       "permit_refusals", "no_credential_leaves_site"]
 
@@ -100,10 +102,22 @@ class _Inexact(Exception):
 
 @functools.lru_cache(maxsize=None)
 def package_sha256() -> str:
-    """SHA-256 over the package's Python files (path and content), the digest the conformance report is made for."""
-    root = Path(__file__).resolve().parent
-    files = sorted(p for p in root.rglob("*.py") if "__pycache__" not in p.parts)
-    return digest([[str(p.relative_to(root)), hashlib.sha256(p.read_bytes()).hexdigest()] for p in files])
+    """SHA-256 over the package's Python files (path and content, line endings as LF), the digest the conformance
+    report is made for (``knovas_connector_kit.conformance.stamp.package_digest``)."""
+    return package_digest(Path(__file__).resolve().parent)
+
+
+@functools.lru_cache(maxsize=None)
+def conformance_stamp() -> Stamp:
+    """What the declaration takes from the package's committed conformance report (``conformance-report.json`` beside
+    this file): the properties it passed and the report's hash, only when the report is intact, of this suite, and made
+    for exactly this package; else no property and a zero hash. Regenerate it after a change of the package:
+    ``PYTHONPATH=src:tests:../KnovasConnectorKit/src python -m knovas_connector_kit.conformance harness:make_harness
+    > src/knovas_connector_jira/conformance-report.json`` (from KnovasConnectorJira/)."""
+    stamp = read_report(Path(__file__).resolve().parent / REPORT_FILE, package_sha256=package_sha256())
+    if stamp.problem:
+        log.warning("conformance.report_unusable %s: the declaration names no property", stamp.problem)
+    return stamp
 
 
 def _now() -> str:
@@ -116,7 +130,8 @@ class JiraConnector(Connector):
 
     def __init__(self, *, source: Callable[[str], Optional[dict]],
                  credential: Callable[[Mapping], Optional[Credential]],
-                 session: Any = None, report_sha256: str = "0" * 64, sleep: Optional[Callable[[float], None]] = None):
+                 session: Any = None, report_sha256: Optional[str] = None,
+                 sleep: Optional[Callable[[float], None]] = None):
         self._source, self._credential = source, credential
         self.session, self.report_sha256, self.sleep = session, report_sha256, sleep
 
@@ -139,8 +154,8 @@ class JiraConnector(Connector):
                                              "max_length": 255}]),
                 action("set_due_date", [{"name": "due_date", "kind": "date", "required": True}]),
             ],
-            "conformance": {"suite": SUITE_VERSION, "passed": list(CONFORMANCE_PASSED),
-                            "report_sha256": self.report_sha256},
+            "conformance": {"suite": SUITE_VERSION, "passed": list(conformance_stamp().passed),
+                            "report_sha256": self.report_sha256 or conformance_stamp().report_sha256},
         }
 
     # ------------------------------------------------------------------ helpers

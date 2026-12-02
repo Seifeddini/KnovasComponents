@@ -835,7 +835,7 @@ def make_app(user=None, store=None, tenant=None, engine=None, tenant_types=None,
              component_secrets=None, adapters=None, limits=None, signer=None, require_certificate=True,
              access=None, assistant=None, graph=None, brain_url=None, brain_ca=None,
              issue_certificates=True, views_source=None, tenant_bundle=None, tenant_client=None,
-             roles_source=None, client_ca=None) -> Flask:
+             roles_source=None, client_ca=None, local_services=None) -> Flask:
     """The builder on a bare app. ``store``: a MemoryWorkspaceStore, or None for none.
 
     ``app.extensions["builder_gate"]`` is the stand-in gate: set its ``user``
@@ -891,6 +891,7 @@ def make_app(user=None, store=None, tenant=None, engine=None, tenant_types=None,
         assistant_client=(lambda: assistant) if assistant is not None else None,
         tenant_graph=(lambda: graph) if graph is not None else None,
         tenant_client=(lambda: tenant_client) if tenant_client is not None else None,
+        local_services=local_services,
     ))
     if component_secrets is not None and store is not None:
         from web_interface.connector_protocol import create_connector_protocol_blueprint

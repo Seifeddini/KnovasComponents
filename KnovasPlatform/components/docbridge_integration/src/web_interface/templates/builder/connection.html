@@ -3,7 +3,7 @@
 {% block title %}Verbindung{% endblock %}
 {% block main %}
 <header class="b-page-head">
-    <p class="b-step-count b-small"><a href="{{ url_for('builder.stage', slug='betrieb') }}">Betrieb</a> · Verbindung · <a href="{{ url_for('builder.approvals_page') }}">Freigaben</a></p>
+    <p class="b-step-count b-small"><a href="{{ url_for('builder.stage', slug='betrieb') }}">Betrieb</a> · Verbindung{% if builder_access and builder_access.may('manage') %} · <a href="{{ url_for('builder.sync_overview') }}">Synchronisation</a>{% endif %} · <a href="{{ url_for('builder.approvals_page') }}">Freigaben</a></p>
     <h1 class="b-h1">Verbindung</h1>
     <p class="b-muted">Je Standort: läuft alles, was geschah in den letzten 24 Stunden, und was zu tun ist, wo nicht. Grün heißt: eine Probe ging in den letzten 10 Minuten über den Arbeitskanal. Was die Plattform nicht weiß, steht als «unbekannt» da.</p>
     <p class="b-small b-muted" data-conn-stand>Stand: <span data-conn-at>gerade eben</span> <button type="button" class="b-button b-button--quiet b-button--small" data-conn-refresh>Aktualisieren</button></p>
