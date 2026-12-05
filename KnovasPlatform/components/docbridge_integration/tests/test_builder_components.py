@@ -374,3 +374,59 @@ def test_a_consultant_does_not_see_the_tenant_s_components(world):
     for url in ("/builder/arbeitsbereich", "/builder/verbinden"):
         page = http.get(url).get_data(as_text=True)
         assert "Dateiablage Geheim" not in page and "data-component-alerts" not in page
+
+
+# -- P-5 (TOM v2.1 check log, accepted 2026-12-05): the Knovas Connector is asked at an interval, not on every page --
+
+class TestConnectorObservationInterval:
+    class _Client:
+        base_url = "https://connector.example"
+
+        def __init__(self):
+            self.calls, self.started, self.stopped = 0, 0, 0
+
+        def status(self):
+            self.calls += 1
+            return {"scheduler_state": "running", "current_status": "idle"}
+
+        def start(self):
+            self.started += 1
+
+        def stop(self):
+            self.stopped += 1
+
+    def test_an_observation_stands_for_the_interval_then_the_connector_is_asked_again(self):
+        from builder.adapters import KnovasConnectorAdapter, ObservationCache
+        now = [0.0]
+        cache = ObservationCache(60, clock=lambda: now[0])
+        client = self._Client()
+        for _ in range(5):
+            assert KnovasConnectorAdapter(client, cache).observe()["reachable"] is True
+        assert client.calls == 1
+        now[0] = 61.0
+        KnovasConnectorAdapter(client, cache).observe()
+        assert client.calls == 2
+
+    def test_pause_resume_and_run_ask_again_at_once(self):
+        from builder.adapters import KnovasConnectorAdapter, ObservationCache
+        cache = ObservationCache(60, clock=lambda: 0.0)
+        client = self._Client()
+        a = KnovasConnectorAdapter(client, cache)
+        a.observe()
+        for act in (lambda: a.pause(None), lambda: a.resume(None), lambda: a.run("apply", None)):
+            act()
+            a.observe()
+        assert client.calls == 4
+
+    def test_zero_asks_on_every_page_and_an_unreachable_connector_is_offline(self):
+        from builder.adapters import KnovasConnectorAdapter, ObservationCache
+        cache = ObservationCache(0)
+        client = self._Client()
+        a = KnovasConnectorAdapter(client, cache)
+        a.observe(); a.observe()
+        assert client.calls == 2
+
+        class Down(self._Client):
+            def status(self):
+                raise ConnectionError("down")
+        assert KnovasConnectorAdapter(Down(), ObservationCache(60)).observe()["reported_state"] == "offline"

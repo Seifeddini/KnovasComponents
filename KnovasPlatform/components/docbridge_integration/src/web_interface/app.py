@@ -1650,14 +1650,21 @@ def create_app(config_path: Optional[str] = None):
                                      app.extensions['platform_settings'].box, str(api_client.customer_id or ''),
                                      prefix=_ps.COMPONENT_SECRET_PREFIX)
 
+        from builder import adapters as _builder_adapters
+
+        # A Knovas Connector is asked for its state at most once per interval (builder.components.observe_seconds).
+        _builder_observations = _builder_adapters.ObservationCache(
+            float(config.get('builder.components.observe_seconds', _builder_adapters.OBSERVE_SECONDS_DEFAULT) or 0))
+
         def _builder_component_adapter(component):
             """What a component that does not speak protocol v1 yet reports today (builder.adapters)."""
-            from builder import adapters as _adapters
+            _adapters = _builder_adapters
 
             if component['kind'] == 'knovas_connector':
                 base = (component.get('settings') or {}).get('base_url')
                 client = KnovasConnectorClient(base, principal_broker=principal_broker) if base else rc_client
-                return _adapters.KnovasConnectorAdapter(client) if client is not None else None
+                return (_adapters.KnovasConnectorAdapter(client, _builder_observations, base or 'local')
+                        if client is not None else None)
             if component['kind'] == 'github_runner':
                 sync = app.extensions.get('brain_sync')
                 return _adapters.GitHubRunnerAdapter(sync) if sync is not None else None
