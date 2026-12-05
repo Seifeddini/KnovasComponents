@@ -23,8 +23,10 @@ from test_assistant_brain_tools import GW_KEY, KEY
 from web_interface.settings_routes import create_settings_blueprint
 
 ROLES = ("admin", "approver", "ingestion_manager", "member")
-WARNING = ("Brain-Werkzeuge lesen alles, was der Schl\u00fcssel Ihres Unternehmens sieht, unabh\u00e4ngig von den "
-           "Rollen der Person. Nur ohne \u00abEin\u00bb verwenden. "
+WARNING = ("Brain-Werkzeuge mit anthropic lesen alles, was der Schl\u00fcssel Ihres Unternehmens sieht, "
+           "unabh\u00e4ngig von den Rollen der Person. Nur ohne \u00abEin\u00bb verwenden. "
+           # BET-2026-12-llm-hosting (2026-12-03): with knovas_llm the search runs with the person's rights
+           "Mit knovas_llm sucht Knovas mit den Rechten der fragenden Person. "
            # PMVP-20 brain-graph: the same line names \u00abWissensgraph\u00bb too
            "Wissensgraph liest den Wissensgraphen mit dem Zertifikat Ihres Unternehmens, unabh\u00e4ngig von den "
            "Rollen der Person. Nur ohne \u00abEin\u00bb verwenden.")

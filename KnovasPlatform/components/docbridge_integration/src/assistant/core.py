@@ -407,7 +407,8 @@ def make_service(settings: Any, client: Any, *, split: SplitFn, user_key: UserKe
         return _brain_graph_service(settings, client, provider, split=split, user_key=user_key,
                                     anthropic_client=anthropic_client, deadline=deadline, model=chosen)
     if mode != providers.MODE_PASSAGES:
-        return _brain_tools_service(settings, provider, mode, anthropic_client, deadline, model=chosen)
+        return _brain_tools_service(settings, provider, mode, anthropic_client, deadline, model=chosen,
+                                    client=client, pseudonym=pseudonym, usage=usage)
     return AssistantService(search=make_search(client, split=split, user_key=user_key, deadline=deadline),
                             generate=_generate_of(settings, client, provider, **generate_args),
                             read_text=make_read_text(client))
@@ -446,16 +447,31 @@ def _generate_of(settings: Any, client: Any, provider: Optional[str], *,
 
 def _brain_tools_service(settings: Any, provider: Optional[str], mode: Optional[str],
                          anthropic_client: Optional[Callable[..., Any]], deadline: Optional[Deadline] = None,
-                         model: Optional[Callable[[], Optional[str]]] = None) -> Any:
-    """The service of <<Brain-Werkzeuge>> (PMVP-20 brain-mcp): Claude with the MCP connector on the settings' keys,
-    model and gateway address, read on every call. Only with ``anthropic``; another provider, or a mode that is not
-    offered (only a deployment can set one), fails every answer (``failed``) and nothing is sent anywhere. The route's
-    ``deadline`` (PMVP-24) bounds the whole turn, its continuations included."""
+                         model: Optional[Callable[[], Optional[str]]] = None, *, client: Any = None,
+                         pseudonym: Optional[Callable[[], Optional[str]]] = None,
+                         usage: Optional[Callable[..., None]] = None) -> Any:
+    """The service of <<Brain-Werkzeuge>> (PMVP-20 brain-mcp), on the settings' keys and model, read on every call.
+    With ``anthropic``: Claude with the MCP connector on the gateway address, searching with the company's key. With
+    ``knovas_llm`` (BET-2026-12-llm-hosting, decided 2026-12-03): the language model Knovas hosts, whose gateway calls
+    the Knovas MCP gateway's ``search`` with the company's key and the asking person's principal assertion, so the
+    search runs with the person's rights (``providers.make_knovas_llm_brain_ask``, ``HOSTED_BRAIN_SYSTEM_INSTRUCTION``:
+    one search, no fetch). Another provider, or a mode that is not offered (only a deployment can set one), fails every
+    answer (``failed``) and nothing is sent anywhere. The route's ``deadline`` (PMVP-24) bounds the whole turn."""
     from assistant import providers
-    from assistant.brain_tools import BrainToolsService
+    from assistant.brain_tools import HOSTED_BRAIN_SYSTEM_INSTRUCTION, BrainToolsService
 
     if mode != providers.MODE_BRAIN_MCP:
         ask = providers.unavailable_ask("mode_unknown")
+    elif provider == providers.PROVIDER_KNOVAS_LLM:
+        ask = providers.make_knovas_llm_brain_ask(
+            client,
+            api_key=lambda: settings.secret(providers.SETTING_KNOVAS_LLM_KEY),
+            model=model or (lambda: settings.value(providers.SETTING_KNOVAS_LLM_MODEL)),
+            gateway_key=lambda: settings.secret(providers.SETTING_BRAIN_MCP_KEY),
+            pseudonym=pseudonym,
+            record_usage=usage,
+        )
+        return BrainToolsService(ask=ask, deadline=deadline, instruction=HOSTED_BRAIN_SYSTEM_INSTRUCTION)
     elif provider != providers.PROVIDER_ANTHROPIC:
         ask = providers.unavailable_ask("brain_mcp_needs_anthropic")
     else:

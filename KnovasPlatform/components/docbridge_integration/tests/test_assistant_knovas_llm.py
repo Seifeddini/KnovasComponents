@@ -772,11 +772,12 @@ def test_without_a_signed_in_person_nothing_is_asked_of_the_model(llm, signed_cl
     assert llm.sent(fake.CHAT_PATH) == []
 
 
-@pytest.mark.parametrize("mode", ["brain_mcp", "brain_graph"])
+@pytest.mark.parametrize("mode", ["brain_graph"])
 def test_the_brain_modes_stay_with_anthropic(llm, signed_client, settings, split, mode):
+    """<<Wissensgraph>> stays with anthropic; <<Brain-Werkzeuge>> takes knovas_llm too since 2026-12-03
+    (BET-2026-12-llm-hosting, tests/test_assistant_knovas_llm_brain.py)."""
     refusal = providers.brain_mcp_refusal(settings, {"assistant.mode": mode, "assistant.provider": "knovas_llm"})
-    assert refusal == {"brain_mcp": providers.BRAIN_MCP_NEEDS_ANTHROPIC,
-                       "brain_graph": providers.BRAIN_GRAPH_NEEDS_ANTHROPIC}[mode]      # the page refuses the save
+    assert refusal == {"brain_graph": providers.BRAIN_GRAPH_NEEDS_ANTHROPIC}[mode]      # the page refuses the save
     _on(settings, mode=mode)                                  # a deployment could still pin it: then nothing is sent
     assert providers.settings_problems(settings)[providers.SETTING_MODE] == refusal
     reply = make_service(settings, signed_client, split=split, pseudonym=lambda: PSEUDONYM).answer(QUESTION)

@@ -221,7 +221,8 @@ class BrainToolsService:
 
     def __init__(self, *, ask: AskFn, clock: Callable[[], float] = time.monotonic,
                  deadline_seconds: float = ANSWER_DEADLINE_SECONDS, min_seconds: float = MIN_GENERATE_SECONDS,
-                 max_tokens: int = DEFAULT_MAX_TOKENS, deadline: Any = None) -> None:
+                 max_tokens: int = DEFAULT_MAX_TOKENS, deadline: Any = None,
+                 instruction: str = BRAIN_SYSTEM_INSTRUCTION) -> None:
         if not callable(ask):
             raise TypeError("ask must be a callable")
         self._ask = ask
@@ -230,6 +231,7 @@ class BrainToolsService:
         self.deadline_seconds = float(deadline_seconds)
         self.min_seconds = float(min_seconds)
         self.max_tokens = int(max_tokens)
+        self.instruction = instruction
 
     def answer(self, question: str, history: Sequence[Any] = (), *, search_text: Optional[str] = None) -> Reply:
         """The reply to ``question`` after ``history`` (oldest first). Never raises. ``search_text`` is accepted
@@ -253,7 +255,7 @@ class BrainToolsService:
         if stats.question_bytes > MAX_QUESTION_BYTES:
             return ToolsReply(status="failed", message=QUESTION_TOO_LONG_TEXT)
 
-        system_instruction, messages = compose(question, history)
+        system_instruction, messages = compose(question, history, instruction=self.instruction)
         stats.history_turns = len(list(history or ()))
         stats.history_sent = len(messages) - 1
         left = self._deadline.left() if self._deadline is not None else self.deadline_seconds
@@ -297,20 +299,42 @@ class BrainToolsService:
         return with_unchecked(reply, resolved, found.passages)
 
 
+#: The instruction for the language model Knovas hosts (BET-2026-12-llm-hosting, decided 2026-12-03): its gateway
+#: runs one round of tool calls, the search runs as the asking person with a single-use assertion, so the model searches
+#: once, with a query it builds from the question and the chat so far, and there is no fetch.
+_STEPS_TWO_AND_THREE = (
+    "2. Otherwise call the tool search with a short query in the language of the documents. Search again with other "
+    "words if the results do not answer the question, at most " + str(MAX_SEARCHES) + " searches.\n"
+    "3. Call fetch with a result's id for each document to cite whose search passages lack the words you need, "
+    "at most " + str(MAX_FETCHES) + " fetches.\n"
+)
+assert _STEPS_TWO_AND_THREE in BRAIN_SYSTEM_INSTRUCTION
+HOSTED_BRAIN_SYSTEM_INSTRUCTION = BRAIN_SYSTEM_INSTRUCTION.replace(
+    _STEPS_TWO_AND_THREE,
+    "2. Otherwise call the tool knovas-search exactly once. Its query: the few words a document that answers the "
+    "question would contain (names, places, subjects, document kinds), in the language of the documents, built from "
+    "the question and the conversation so far; never the question as it stands and never a greeting. There is only "
+    "this one search and no other tool.\n"
+    "3. Then answer from that search's passages alone.\n")
+assert HOSTED_BRAIN_SYSTEM_INSTRUCTION != BRAIN_SYSTEM_INSTRUCTION
+
+
 # ---------------------------------------------------------------------------
 # Compose
 # ---------------------------------------------------------------------------
 
 
-def compose(question: str, history: Sequence[Any] = ()) -> Tuple[str, List[Dict[str, str]]]:
+def compose(question: str, history: Sequence[Any] = (), *,
+            instruction: str = BRAIN_SYSTEM_INSTRUCTION) -> Tuple[str, List[Dict[str, str]]]:
     """``(system_instruction, messages)``: the chat so far as the passages mode sends it (whole pairs within the
-    prompt budget, the oldest dropped first, the newest always) and the question as the last user message."""
+    prompt budget, the oldest dropped first, the newest always) and the question as the last user message.
+    ``instruction`` is ``BRAIN_SYSTEM_INSTRUCTION`` (Claude) or ``HOSTED_BRAIN_SYSTEM_INSTRUCTION`` (the hosted model)."""
     final = _QUESTION_LABEL + question + "\n\n" + _FORM_REMINDER
-    budget = max(0, DEFAULT_PROMPT_BUDGET_BYTES - _size(BRAIN_SYSTEM_INSTRUCTION) - _size(final))
+    budget = max(0, DEFAULT_PROMPT_BUDGET_BYTES - _size(instruction) - _size(final))
     kept = _fit_history(_usable_turns(history), budget, CORE_MAX_MESSAGES - 1)
     messages = [{"role": role, "content": text} for role, text in kept]
     messages.append({"role": "user", "content": final})
-    return BRAIN_SYSTEM_INSTRUCTION, messages
+    return instruction, messages
 
 
 # ---------------------------------------------------------------------------

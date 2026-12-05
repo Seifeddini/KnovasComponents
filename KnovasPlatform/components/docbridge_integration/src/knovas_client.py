@@ -112,6 +112,12 @@ def _code_or_none(value: Any) -> Optional[str]:
 HOSTED_LLM_CHAT_PATH = '/llm/v1/chat/completions'
 HOSTED_LLM_MODELS_PATH = '/llm/v1/models'
 HOSTED_LLM_PATHS = frozenset({('POST', HOSTED_LLM_CHAT_PATH), ('GET', HOSTED_LLM_MODELS_PATH)})
+#: The two headers that let the hosted model's gateway (LiteLLM) search Knovas as the asking person (BET-2026-12-llm-
+#: hosting, decided 2026-12-03): LiteLLM hands ``x-mcp-<server>-<header>`` to its MCP server ``knovas`` as ``<header>``,
+#: so the Knovas MCP gateway receives the company's gateway key as ``Authorization`` and the person's principal
+#: assertion as ``X-Knovas-Principal-Assertion``. LiteLLM keeps both out of its logs.
+HOSTED_LLM_MCP_KEY_HEADER = 'x-mcp-knovas-authorization'
+HOSTED_LLM_MCP_ASSERTION_HEADER = 'x-mcp-knovas-x-knovas-principal-assertion'
 
 #: Inside ``KnovasAPIClient.within_time`` a retry is made only when at least this many seconds remain after its wait
 #: (PMVP-24): an attempt with less would only use up the answer's deadline.
@@ -2240,6 +2246,17 @@ class KnovasAPIClient:
             return params
         return {**(params or {}), ACTOR_FIELD: _encode_actor(actor)}
 
+    def principal_assertion(self) -> str:
+        """A principal assertion signed now for the principal in force: inside ``asserting_for`` that principal,
+        otherwise the signed-in person, exactly as ``_with_principal`` signs it for a body. Fails closed:
+        ``PermissionError`` without a broker or without a principal."""
+        if self._principal_broker is None:
+            raise PermissionError("No principal broker; refusing to search as nobody.")
+        user = getattr(getattr(self, "_principal_local", None), "user", None) or self._principal_broker.current_user()
+        if user is None:
+            raise PermissionError("No authenticated user for this request; refusing to search as nobody.")
+        return self._principal_broker.assertion_for(user)
+
     def _with_principal(self, data, method=None):
         """Attach the caller's assertion to an outgoing body.
 
@@ -2892,6 +2909,7 @@ class KnovasAPIClient:
         bearer: str,
         body: Optional[Dict[str, Any]] = None,
         timeout: Optional[float] = None,
+        mcp_gateway_key: Optional[str] = None,
     ) -> requests.Response:
         """One request to the language model Knovas hosts (PMVP-26): ``POST /llm/v1/chat/completions`` or
         ``GET /llm/v1/models``, on the secured API's own host and port (``api.base_url``).
@@ -2910,9 +2928,17 @@ class KnovasAPIClient:
         body is logged here). Inside ``within_time`` it ends by the wall clock like every request of this client
         (PMVP-24). ``timeout`` replaces ``http_read_timeout``.
 
+        With ``mcp_gateway_key`` (the hosted model searches Knovas as the person, BET-2026-12-llm-hosting): the
+        request also carries the company's gateway key and a principal assertion signed now for the principal in
+        force (``principal_assertion``), in ``HOSTED_LLM_MCP_KEY_HEADER`` and ``HOSTED_LLM_MCP_ASSERTION_HEADER``,
+        and nothing else of the person. The model's gateway passes them to the Knovas MCP gateway, which searches
+        with them; the Core checks the assertion (single use, at most 300 seconds). Without a principal nothing is
+        sent (``PermissionError``).
+
         Raises:
             ValueError: ``path`` is not one of ``HOSTED_LLM_PATHS`` or ``method`` does not fit it (nothing sent).
             RuntimeError: the secured API is not configured, so there is no certificate to present (nothing sent).
+            PermissionError: ``mcp_gateway_key`` without a principal to sign for (nothing sent).
             requests.exceptions.RequestException: no answer (a timeout, no connection), naming the route only.
         """
         if (str(method).upper(), path) not in HOSTED_LLM_PATHS:
@@ -2927,6 +2953,9 @@ class KnovasAPIClient:
             'User-Agent': 'DocBridge-Integration/1.0',
             'Authorization': f'Bearer {bearer}',
         }
+        if mcp_gateway_key is not None:
+            headers[HOSTED_LLM_MCP_KEY_HEADER] = f'Bearer {mcp_gateway_key}'
+            headers[HOSTED_LLM_MCP_ASSERTION_HEADER] = self.principal_assertion()
         return self._send(
             str(method).upper(), path,
             url=f"{self.base_url}{path}",

@@ -309,13 +309,17 @@ BRAIN_MCP_MAX_CONTINUATIONS = 2
 
 #: The warning under the mode on the settings page (the founder's words of 2026-11-22).
 BRAIN_MCP_WARNING = (
-    "Brain-Werkzeuge lesen alles, was der Schl\u00fcssel Ihres Unternehmens sieht, unabh\u00e4ngig von den Rollen der "
-    "Person. Nur ohne \u00abEin\u00bb verwenden."
+    "Brain-Werkzeuge mit anthropic lesen alles, was der Schl\u00fcssel Ihres Unternehmens sieht, unabh\u00e4ngig von "
+    "den Rollen der Person. Nur ohne \u00abEin\u00bb verwenden. Mit knovas_llm sucht Knovas mit den Rechten der "
+    "fragenden Person."
 )
 #: Why the page refuses ``brain_mcp`` (and the problem lines it shows when a deployment set it all the same).
 BRAIN_MCP_NEEDS_ANTHROPIC = (
-    "Brain-Werkzeuge gehen nur mit dem Sprachmodell anthropic: Claude ruft das Knovas-Gateway selbst auf."
+    "Brain-Werkzeuge gehen nur mit dem Sprachmodell anthropic oder knovas_llm: das Sprachmodell ruft das "
+    "Knovas-Gateway selbst auf."
 )
+#: The providers whose model calls the Knovas MCP gateway itself (knovas_llm: BET-2026-12-llm-hosting, 2026-12-03).
+BRAIN_MCP_PROVIDERS = ("anthropic", "knovas_llm")
 BRAIN_MCP_NEEDS_API_KEY = (
     "Brain-Werkzeuge brauchen den Schl\u00fcssel f\u00fcr die Claude API (Knovas Assistent): bitte zuerst setzen."
 )
@@ -867,6 +871,190 @@ def make_knovas_llm_generate(client: Any, *, api_key: Value, model: Value = DEFA
     return generate
 
 
+# ---------------------------------------------------------------------------
+# <<Brain-Werkzeuge>> with the language model Knovas hosts (BET-2026-12-llm-hosting, decided 2026-12-03)
+# ---------------------------------------------------------------------------
+
+#: The hosted model's gateway (LiteLLM) runs the Knovas MCP server's tools itself: a tool entry of this form makes it
+#: list the server's tools, give them to the model, call what the model asks for and ask the model once more with the
+#: results. LiteLLM's server name is ``knovas``; the hook there refuses any other MCP server.
+KNOVAS_LLM_MCP_TOOL = {"type": "mcp", "server_label": "knovas", "server_url": "litellm_proxy/mcp/knovas",
+                       "require_approval": "never"}
+#: How LiteLLM names a tool of that server for the model (``<server>-<tool>``).
+KNOVAS_LLM_MCP_PREFIX = "knovas-"
+#: What a failed tool call's result starts with in LiteLLM 1.110.3 (seen on janik-lab, 2026-12-03).
+_LITELLM_TOOL_FAILED = "Tool call failed"
+_STOP_REASONS = {"stop": "end_turn", "length": "max_tokens", "tool_calls": "tool_use", "content_filter": "refusal"}
+
+
+class _HostedResponse:
+    """One answer of the hosted model in the shape ``assistant.brain_tools`` reads (Claude's content blocks):
+    ``mcp_tool_use`` and ``mcp_tool_result`` for each tool call LiteLLM ran, then the text."""
+
+    def __init__(self, content: List[Dict[str, Any]], stop_reason: Optional[str], response_id: Any) -> None:
+        self.content = content
+        self.stop_reason = stop_reason
+        self.id = response_id
+
+
+def hosted_brain_blocks(payload: Dict[str, Any]) -> "tuple[List[Dict[str, Any]], Optional[str]]":
+    """The content blocks and the stop reason of one OpenAI-style answer of LiteLLM with MCP tools.
+
+    LiteLLM puts the calls and their results into ``choices[0].message.provider_specific_fields``
+    (``mcp_tool_calls``: ``id`` and ``function.name``/``arguments``; ``mcp_call_results``: ``tool_call_id``, ``name``,
+    ``result``). A call of a tool of another server, or with arguments that are not a JSON object, keeps its block but
+    names no tool of ours (``brain_tools`` counts it as other). A result that starts with LiteLLM's failure text is an
+    error. The text is the message's content without thinking."""
+    import json as _json
+
+    choices = payload.get("choices")
+    first = choices[0] if isinstance(choices, list) and choices and isinstance(choices[0], dict) else {}
+    message = first.get("message") if isinstance(first.get("message"), dict) else {}
+    fields = message.get("provider_specific_fields") if isinstance(message.get("provider_specific_fields"), dict) \
+        else {}
+    blocks: List[Dict[str, Any]] = []
+    for call in fields.get("mcp_tool_calls") or ():
+        if not isinstance(call, dict) or not isinstance(call.get("id"), str):
+            continue
+        function = call.get("function") if isinstance(call.get("function"), dict) else {}
+        name = function.get("name") if isinstance(function.get("name"), str) else ""
+        try:
+            arguments = _json.loads(function.get("arguments") or "{}")
+        except (TypeError, ValueError):
+            arguments = None
+        ours = name.startswith(KNOVAS_LLM_MCP_PREFIX) and isinstance(arguments, dict)
+        blocks.append({"type": "mcp_tool_use", "id": call["id"],
+                       "name": name[len(KNOVAS_LLM_MCP_PREFIX):] if ours else name,
+                       "server_name": BRAIN_MCP_SERVER_NAME if ours else "other",
+                       "input": arguments if isinstance(arguments, dict) else {}})
+    for result in fields.get("mcp_call_results") or ():
+        if not isinstance(result, dict) or not isinstance(result.get("tool_call_id"), str):
+            continue
+        text = result.get("result")
+        text = text if isinstance(text, str) else ""
+        blocks.append({"type": "mcp_tool_result", "tool_use_id": result["tool_call_id"],
+                       "is_error": text.startswith(_LITELLM_TOOL_FAILED),
+                       "content": [{"type": "text", "text": text}]})
+    content = message.get("content")
+    if isinstance(content, str) and content.strip():
+        blocks.append({"type": "text", "text": strip_thinking(content)})
+    finish = first.get("finish_reason")
+    return blocks, _STOP_REASONS.get(finish, finish if isinstance(finish, str) else None)
+
+
+def make_knovas_llm_brain_ask(client: Any, *, api_key: Value, model: Value = DEFAULT_KNOVAS_LLM_MODEL,
+                              gateway_key: Value, pseudonym: Optional[PseudonymFn] = None,
+                              record_usage: Optional[UsageFn] = None,
+                              clock: Callable[[], float] = time.monotonic) -> AskFn:
+    """``ask(*, system_instruction, messages, max_tokens, deadline_at, min_seconds) -> BrainCall`` through the
+    language model Knovas hosts, which searches Knovas with the Knovas MCP gateway's ``search`` as the asking person.
+
+    One request, as ``make_knovas_llm_generate`` sends it (the tenant's certificate and key for the model, the
+    person's pseudonym in ``user``, thinking off), plus ``tools`` with ``KNOVAS_LLM_MCP_TOOL`` and, through
+    ``KnovasAPIClient.hosted_llm_request(mcp_gateway_key=...)``, the company's gateway key and a principal assertion
+    signed now for the principal in force. No ``tool_choice``: LiteLLM sends the request's ``tool_choice`` again with
+    the tool results, so a forced call would be forced once more instead of answered (seen on janik-lab, 2026-12-03).
+    LiteLLM runs one round: the model's tool calls, then one more answer; ``fetch`` is not offered (the assertion is
+    single use and a fetch grant is not bound to the person).
+
+    The answer becomes one ``BrainCall`` whose response holds the tool calls, their results and the text
+    (``hosted_brain_blocks``), so ``assistant.brain_tools`` reads and checks it as Claude's. Usage is counted as for
+    ``make_knovas_llm_generate`` (both rounds, as LiteLLM sums them). A request is not started with less than
+    ``min_seconds`` before ``deadline_at`` (``CoreBusy``) and ends by it. Errors as ``make_knovas_llm_generate``:
+    429 ``CoreBusy``, everything else ``CoreFailed`` with a reason code; no gateway key ``CoreFailed
+    ("brain_mcp_key_missing")``; no principal ``CoreFailed("knovas_llm_no_principal")``. One log line per call: the
+    model, the outcome, the counts of tool calls and results, the tokens and the milliseconds; never the key, the
+    assertion, the question, a search text, a result or the answer.
+    """
+
+    def ask(*, system_instruction: str, messages: List[Dict[str, Any]], max_tokens: int, deadline_at: float,
+            min_seconds: float) -> BrainCall:
+        started = time.monotonic()
+        name = _text(_read(model)) or DEFAULT_KNOVAS_LLM_MODEL
+        key = _usable_key(_read(api_key))
+        token = _usable_key(_read(gateway_key))
+        status: Optional[int] = None
+        tokens_in: Optional[int] = None
+        tokens_out: Optional[int] = None
+        outcome = "not_sent"
+        failure: Optional[CoreError] = None
+        blocks: List[Dict[str, Any]] = []
+        stop: Optional[str] = None
+        response_id: Any = None
+        person: Optional[str] = None
+        if not key:
+            failure = CoreFailed("knovas_llm_key_missing")
+        elif not token:
+            failure = CoreFailed("brain_mcp_key_missing")
+        elif not _KNOVAS_LLM_MODEL.fullmatch(name):
+            failure = CoreFailed("knovas_llm_model_unknown")
+        elif not _secured(client):
+            failure = CoreFailed("secured_api_required")
+        else:
+            try:
+                person = pseudonym() if callable(pseudonym) else None
+            except Exception:  # noqa: BLE001 - no pseudonym, no request
+                person = None
+            if not isinstance(person, str) or not _PSEUDONYM.fullmatch(person):
+                failure = CoreFailed("knovas_llm_no_pseudonym")
+        if failure is None and deadline_at - clock() < min_seconds:
+            outcome, failure = "no_time", CoreBusy("no_time_to_generate")
+        if failure is None:
+            body: Dict[str, Any] = {
+                "model": name,
+                "messages": ([{"role": "system", "content": system_instruction}] if system_instruction else [])
+                + [{"role": m["role"], "content": m["content"]} for m in messages],
+                "max_tokens": int(max_tokens),
+                "user": person,
+                "chat_template_kwargs": {"enable_thinking": False},
+                "tools": [dict(KNOVAS_LLM_MCP_TOOL)],
+            }
+            try:
+                with _within_time(client, lambda: deadline_at - clock()):
+                    response = client.hosted_llm_request("POST", KNOVAS_LLM_CHAT_PATH, bearer=key, body=body,
+                                                         timeout=KNOVAS_LLM_TIMEOUT_SECONDS, mcp_gateway_key=token)
+            except PermissionError:
+                response, outcome, failure = None, "no_principal", CoreFailed("knovas_llm_no_principal")
+            except requests.exceptions.Timeout:
+                response, outcome, failure = None, "timeout", CoreBusy("knovas_llm_timeout")
+            except requests.exceptions.RequestException:
+                response, outcome, failure = None, "no_connection", CoreFailed("knovas_llm_no_connection")
+            except Exception:  # noqa: BLE001 - no text of it travels on (it may hold a key)
+                response, outcome, failure = None, "error", CoreFailed("knovas_llm_error")
+            if response is not None:
+                raw_status = getattr(response, "status_code", None)
+                status = raw_status if isinstance(raw_status, int) and not isinstance(raw_status, bool) else 0
+                if status != 200:
+                    outcome, failure = _knovas_llm_failure(status)
+                else:
+                    try:
+                        payload = response.json()
+                    except ValueError:
+                        payload = None
+                    if isinstance(payload, dict) and isinstance(payload.get("choices"), list):
+                        usage = payload.get("usage") if isinstance(payload.get("usage"), dict) else {}
+                        tokens_in, tokens_out = _tokens(usage.get("prompt_tokens")), _tokens(
+                            usage.get("completion_tokens"))
+                        _count_usage(record_usage, name, tokens_in, tokens_out)
+                        blocks, stop = hosted_brain_blocks(payload)
+                        response_id = payload.get("id")
+                        outcome = "ok"
+                    else:
+                        outcome, failure = "malformed", CoreFailed("knovas_llm_malformed", status=status)
+        calls = sum(1 for b in blocks if b.get("type") == "mcp_tool_use")
+        results = sum(1 for b in blocks if b.get("type") == "mcp_tool_result")
+        logger.log(logging.INFO if failure is None else logging.WARNING,
+                   "Knovas Assistent: knovas_llm brain tools model=%s outcome=%s reason=%s status=%s tool_calls=%d "
+                   "tool_results=%d prompt_tokens=%s completion_tokens=%s ms=%d", _safe_name(name), outcome,
+                   failure.reason if failure is not None else "-", _count(status), calls, results,
+                   _count(tokens_in), _count(tokens_out), _ms(started))
+        if failure is not None:
+            raise failure
+        return BrainCall([_HostedResponse(blocks, stop, response_id)], name)
+
+    return ask
+
+
 def _chat_content(payload: Dict[str, Any]) -> Optional[str]:
     """``choices[0].message.content`` of an OpenAI-style answer when it is text, else None."""
     choices = payload.get("choices")
@@ -1191,13 +1379,15 @@ def settings_problems(settings: Any) -> Dict[str, str]:
         if mode == MODE_BRAIN_GRAPH and provider != PROVIDER_ANTHROPIC:
             problems[SETTING_MODE] = BRAIN_GRAPH_NEEDS_ANTHROPIC
         if mode == MODE_BRAIN_MCP:
-            if provider != PROVIDER_ANTHROPIC:
+            if provider not in BRAIN_MCP_PROVIDERS:
                 problems[SETTING_MODE] = BRAIN_MCP_NEEDS_ANTHROPIC
             if not _text(settings.secret(SETTING_BRAIN_MCP_KEY)):
                 problems[SETTING_BRAIN_MCP_KEY] = BRAIN_MCP_KEY_MISSING_TEXT
-            url_problem = brain_mcp_url_problem(settings.value(SETTING_BRAIN_MCP_URL) or DEFAULT_BRAIN_MCP_URL)
-            if url_problem:
-                problems[SETTING_BRAIN_MCP_URL] = url_problem
+            if provider != PROVIDER_KNOVAS_LLM:
+                # knovas_llm reaches the gateway through the model's gateway, never through this address.
+                url_problem = brain_mcp_url_problem(settings.value(SETTING_BRAIN_MCP_URL) or DEFAULT_BRAIN_MCP_URL)
+                if url_problem:
+                    problems[SETTING_BRAIN_MCP_URL] = url_problem
     except Exception as exc:  # noqa: BLE001 - the page still loads; it just says nothing here
         logger.warning("Knovas Assistent: settings not readable (%s)", type(exc).__name__)
         return {}
@@ -1217,7 +1407,8 @@ _FALLBACKS = {SETTING_MODE: MODE_PASSAGES, SETTING_PROVIDER: PROVIDER_KNOVAS}
 
 def brain_mcp_refusal(settings: Any, values: Any) -> Optional[str]:
     """Why a save of the settings page is refused, or None: it would leave \u00abBrain-Werkzeuge\u00bb chosen without
-    the provider anthropic, the Claude API key or the gateway key, or \u00abWissensgraph\u00bb without the provider
+    the provider anthropic (with its Claude API key) or knovas_llm, or without the gateway key, or \u00abWissensgraph\u00bb
+    without the provider
     anthropic or the Claude API key.
 
     ``values`` is what the page sends (a key's new value, or None or an empty text to remove the page's value);
@@ -1250,7 +1441,10 @@ def brain_mcp_refusal(settings: Any, values: Any) -> Optional[str]:
         return None
     if mode != MODE_BRAIN_MCP:
         return None
-    if chosen_provider(choice(SETTING_PROVIDER)) != PROVIDER_ANTHROPIC:
+    provider = chosen_provider(choice(SETTING_PROVIDER))
+    if provider == PROVIDER_KNOVAS_LLM:
+        return None if has_secret(SETTING_BRAIN_MCP_KEY) else BRAIN_MCP_NEEDS_GATEWAY_KEY
+    if provider != PROVIDER_ANTHROPIC:
         return BRAIN_MCP_NEEDS_ANTHROPIC
     if not has_secret(SETTING_API_KEY):
         return BRAIN_MCP_NEEDS_API_KEY
