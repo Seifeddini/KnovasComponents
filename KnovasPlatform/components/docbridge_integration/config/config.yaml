@@ -379,6 +379,9 @@ builder:
   components:
     offline_after_minutes: "${BUILDER_COMPONENT_OFFLINE_MINUTES:-30}"
     lag_hours: "${BUILDER_COMPONENT_LAG_HOURS:-24}"
+    # How long the Platform reuses what a Knovas Connector reported (its /sync/status), so a page that lists
+    # components does not call every connector each time it opens. 0 asks on every page.
+    observe_seconds: "${BUILDER_CONNECTOR_OBSERVE_SECONDS:-60}"
     # Connector protocol v1: a component's calls carry X-Client-Cert-Fingerprint, set by the TLS terminator from
     # the client certificate it verified (and never passed on from the client). false only where no terminator
     # checks client certificates; the control token alone then authenticates a component.

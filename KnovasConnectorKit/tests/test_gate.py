@@ -71,3 +71,27 @@ def test_every_refusal_is_in_the_write_log_also_before_the_permit_verified():
         (None, "refused", "permit_missing"), (None, "refused", "permit_bad_signature")]
     assert permit_id_unverified(forged["permits"][0]) is not None and h.writes(step["target"]) == 0
 
+
+
+def test_an_act_reaches_only_a_connector_enrolled_for_writing():
+    """SS-1194, as Link's step 7: the reference gate refuses conformance_missing, writes nothing and logs the refusal
+    when the connector did not pass every write property; the conformance suite's own gate does not check it (it runs
+    a connector before the connector has passed)."""
+    from knovas_connector_kit.conformance import WRITE_PROPERTIES
+    from knovas_connector_kit.gate import LinkGate, write_enrolled
+
+    h, brain, step, v = _setup()
+    assert not write_enrolled(h.connector.declaration())
+    strict = LinkGate(h.connector, brain.ring, tenant=brain.gate(h.connector).tenant, serial=SERIAL,
+                      clock=lambda: NOW)
+    job = brain.act([step], [v])
+    refused = strict.deliver(job)
+    assert (refused["status"], refused["code"]) == ("refused", "conformance_missing")
+    assert h.writes(step["target"]) == 0
+    assert [(e["outcome"], e["code"]) for e in strict.log] == [("refused", "conformance_missing")]
+    assert brain.gate(h.connector).check_enrolment is False
+
+    h.connector.passed = list(WRITE_PROPERTIES)
+    assert write_enrolled(h.connector.declaration())
+    assert strict.deliver(brain.act([step], [v]))["status"] == "ok"
+    assert h.writes(step["target"]) == 1

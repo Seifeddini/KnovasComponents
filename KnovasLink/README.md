@@ -218,7 +218,9 @@ heartbeat. A leak exposes the whole tenant, and the site cannot be revoked on it
   sources of the kind it declared), pins the Brain's permit keys from `GET /secured/connector/v2/permit-keys` only
   (`<data>/state/v2/permit-keys.json`), and routes `preview`, `act`, `reread`, `review_outcome` and `unstage` to the
   connector that declared the action and staging (`refused action_not_declared` / `staging_unsupported`,
-  `write_disabled` for an act on a source that only reads). Before anything else about an `act` (its deadline, the
+  `write_disabled` for an act on a source that only reads), and only to a connector enrolled for writing: actions
+  declared and every write property in its declaration's `conformance.passed`, else `refused conformance_missing`
+  (SS-1194). Before anything else about an `act` (its deadline, the
   source's switch, the connector's declaration) Link checks every permit in the Alloy model's order (`write_path.py`):
   `permit_missing`, `permit_bad_signature`, `permit_wrong_site`, `permit_mismatch`, a used permit answered with its
   first result (`repeat: true`, `permit_used`, also after expiry and whatever changed at the site since),

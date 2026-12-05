@@ -339,6 +339,7 @@ a Knovas admin compares it, signs the request in-cluster and records the signed 
 | Knovas's client CA (a PEM file, public). Needed where the Brain does not sign at enrolment: a site's Knovas Link learns it at enrolment and installs only a certificate it signed for this tenant, and a site certificate recorded in the Builder must be signed by it. Without it Link installs no certificate (`certificate.no_client_ca`) | `builder.components.client_ca` | `BUILDER_CONNECTOR_CLIENT_CA` | (empty) |
 | A component is offline after (minutes) | `builder.components.offline_after_minutes` | `BUILDER_COMPONENT_OFFLINE_MINUTES` | `30` |
 | Warn when a component lags behind its source (hours) | `builder.components.lag_hours` | `BUILDER_COMPONENT_LAG_HOURS` | `24` |
+| How long the Platform reuses what a Knovas Connector reported before asking it again (seconds; 0 asks on every page). Pause, resume and a started run ask at once | `builder.components.observe_seconds` | `BUILDER_CONNECTOR_OBSERVE_SECONDS` | `60` |
 
 The two limits can also be set on the settings page.
 

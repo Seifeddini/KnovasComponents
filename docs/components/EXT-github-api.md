@@ -89,6 +89,7 @@ None stated.
 | Component | Operations | Expects |
 |---|---|---|
 | `L2-PLATFORM-ROLES` | `dispatches` | `EXT-GITHUB-API/dispatches/P-1` |
+| `L3-BRAIN-SYNC` |  |  |
 | `L3-SYNC-COMPONENT` | `repo-contents`; `git-data`; `pulls`; `head-and-compare` | `EXT-GITHUB-API/git-data/P-1`; `EXT-GITHUB-API/pulls/P-1`; `EXT-GITHUB-API/head-and-compare/P-1` |
 
 ## Hides

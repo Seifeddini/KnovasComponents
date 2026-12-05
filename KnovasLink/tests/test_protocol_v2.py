@@ -27,12 +27,14 @@ KIT = Path(__file__).resolve().parents[2] / "KnovasConnectorKit" / "src"
 sys.path.insert(0, str(KIT))
 
 from knovas_connector_kit.canonical import params_hash  # noqa: E402
+from knovas_connector_kit.conformance import PROPERTIES, WRITE_PROPERTIES  # noqa: E402
 from knovas_connector_kit.example import ExampleRecordsConnector, FakeRecordSource  # noqa: E402
 from knovas_connector_kit.gate import LinkGate  # noqa: E402
 from knovas_connector_kit.permits import KeyRing as KitRing  # noqa: E402
 from knovas_connector_kit.permits import Signer  # noqa: E402
 
 from knovas_link import contracts  # noqa: E402
+from knovas_link import jobs as link_jobs  # noqa: E402
 from knovas_link.errors import StartupError  # noqa: E402
 from knovas_link.permits import KeyRing, PermitRefused, permit_id_unverified, verify  # noqa: E402
 from knovas_link.write_path import PermitStore  # noqa: E402
@@ -95,7 +97,7 @@ def v2(world):
         src = FakeRecordSource()
         src.add("items/matter-1", {"owner": "person-1", "state": "open"})
         src.add("items/matter-2", {"owner": "person-2", "state": "open"})
-        connector = ExampleRecordsConnector(src)
+        connector = ExampleRecordsConnector(src, passed=list(PROPERTIES))      # enrolled for writing (SS-1194)
         register(world, client, CONNECTOR, kind="records_connector", capabilities=[],
                  job_kinds=["preview", "act", "reread", "review_outcome", "unstage", "probe"],
                  declaration=connector.declaration())
@@ -329,6 +331,10 @@ def _redeclare(world, client, connector, change) -> dict:
     return declaration
 
 
+def _without_write_properties(declaration):
+    declaration["conformance"]["passed"] = [p for p in declaration["conformance"]["passed"] if p != "exactly_once"]
+
+
 def _only_native_review(declaration):
     for action in declaration["actions"]:
         if action["name"] == STEP["action"]:
@@ -355,8 +361,8 @@ TRANSITION = {"action": "transition", "target": "items/matter-1", "params": {"st
 #: Every refusal of "What Knovas Link checks" (steps 1 to 8), and a written permit's repeat.
 DIFFERENTIAL = ["permit_missing", "permit_bad_signature", "permit_wrong_site", "permit_mismatch",
                 "one_permit_for_two_steps", "permit_used", "repeat_to_another_serial", "permit_expired",
-                "unreachable", "write_disabled", "action_not_declared", "staging_unsupported", "grouping_unsupported",
-                "write_log_unavailable"]
+                "unreachable", "write_disabled", "conformance_missing", "action_not_declared", "staging_unsupported",
+                "grouping_unsupported", "write_log_unavailable"]
 
 
 @pytest.mark.parametrize("case", DIFFERENTIAL)
@@ -372,7 +378,7 @@ def test_links_verdicts_agree_with_the_kits_reference(world, v2, case, monkeypat
     ref_src = FakeRecordSource()
     ref_src.add("items/matter-1", {"owner": "person-1", "state": "open"})
     ref_src.add("items/matter-2", {"owner": "person-2", "state": "open"})
-    ref_connector = ExampleRecordsConnector(ref_src)
+    ref_connector = ExampleRecordsConnector(ref_src, passed=list(PROPERTIES))
     gate = dict(writable=True, log_writable=True)
 
     if case == "write_disabled":
@@ -380,6 +386,10 @@ def test_links_verdicts_agree_with_the_kits_reference(world, v2, case, monkeypat
             if s["key"] == SOURCE:
                 s["access"] = "read"
         gate["writable"] = False
+    if case == "conformance_missing":
+        declaration = _redeclare(world, client, connector, _without_write_properties)
+        ref_connector.declaration = lambda: declaration
+        eventually(lambda: not link_jobs.write_enrolled(link.registry.get(CONNECTOR).declaration))
     if case == "staging_unsupported":
         declaration = _redeclare(world, client, connector, _only_native_review)
         ref_connector.declaration = lambda: declaration
@@ -405,6 +415,7 @@ def test_links_verdicts_agree_with_the_kits_reference(world, v2, case, monkeypat
         "permit_expired": lambda: [_act(brain, iat=NOW - 7200)],
         "unreachable": lambda: [dict(_act(brain), deadline=deadline_in(-60))],
         "write_disabled": lambda: [_act(brain)],
+        "conformance_missing": lambda: [_act(brain)],
         "action_not_declared": lambda: [_act(brain, step=dict(STEP, action="archive"))],
         "staging_unsupported": lambda: [_act(brain)],
         "grouping_unsupported": lambda: [brain.job("act", {"steps": two, "staging": "direct"},
@@ -769,3 +780,58 @@ def test_the_heartbeat_carries_each_connectors_declaration_only_with_the_switch_
         assert "declaration" not in {c["name"]: c for c in link.site()["components"]}[CONNECTOR]
     finally:
         link.v2 = saved
+
+
+# ------------------------------------------------------------------ SS-1194: the class bar at Link (step 7)
+
+def test_links_write_properties_are_the_kits():
+    """Link imports no Knovas package, so it keeps its own list; this holds it to the kit's (SS-1194)."""
+    assert list(link_jobs.WRITE_PROPERTIES) == list(WRITE_PROPERTIES)
+
+
+@pytest.mark.parametrize("kind", ["preview", "act", "reread"])
+def test_a_connector_that_did_not_pass_every_write_property_gets_no_write_job(world, v2, kind):
+    """SS-1194 (DispatchMechanism of connector_protocol.als, GI-CONN-08): Link reads the declaration's
+    conformance.passed; a connector that declared actions but did not pass exactly_once gets no preview, act or
+    reread, the answer is conformance_missing, nothing is written and an act's refusal is a line of the write log."""
+    client, link, brain, connector, src = v2
+    eventually(lambda: brain.signer.kid in link.v2.ring.keys)
+    _redeclare(world, client, connector, _without_write_properties)
+    eventually(lambda: not link_jobs.write_enrolled(link.registry.get(CONNECTOR).declaration))
+    if kind == "act":
+        job = _act(brain)
+    elif kind == "preview":
+        job = brain.job("preview", {"steps": [{k: STEP[k] for k in ("action", "target", "params")}],
+                                    "staging": "direct"})
+    else:
+        job = brain.job("reread", {"targets": [STEP["target"]]})
+    world.secure.enqueue(job)
+    result = outcome(world, job["id"])
+    assert (result["status"], result["code"]) == ("refused", "conformance_missing")
+    assert nothing_waiting(world, client) and src.writes == {}
+    expected = [("refused", "conformance_missing")] if kind == "act" else []
+    assert [(e["outcome"], e["code"]) for e in link.v2.store.entries()] == expected
+
+
+def test_a_connector_without_actions_is_not_enrolled_for_writing():
+    passed = {"conformance": {"passed": list(PROPERTIES)}}
+    assert not link_jobs.write_enrolled(dict(passed, actions=[]))
+    assert link_jobs.write_enrolled(dict(passed, actions=[{"name": "set_fields"}]))
+    assert not link_jobs.write_enrolled({"actions": [{"name": "set_fields"}], "conformance": {"passed": []}})
+
+
+def test_a_review_outcome_goes_only_to_a_connector_that_declared_native_review(world, v2):
+    """DispatchMechanism: reporting a review outcome needs the connector's own review step (native_review)."""
+    client, link, brain, connector, src = v2
+    eventually(lambda: brain.signer.kid in link.v2.ring.keys)
+
+    def direct_only(declaration):
+        for action in declaration["actions"]:
+            action["staging"] = ["direct"]
+    _redeclare(world, client, connector, direct_only)
+    eventually(lambda: all(a["staging"] == ["direct"] for a in link.registry.get(CONNECTOR).declaration["actions"]))
+    job = brain.job("review_outcome", {"stage_ref": "stage-1", "permit_ids": [str(uuid.uuid4())]})
+    world.secure.enqueue(job)
+    result = outcome(world, job["id"])
+    assert (result["status"], result["code"]) == ("refused", "staging_unsupported")
+    assert nothing_waiting(world, client)
