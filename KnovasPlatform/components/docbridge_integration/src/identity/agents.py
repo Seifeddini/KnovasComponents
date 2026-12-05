@@ -193,6 +193,10 @@ def _audit(conn: Any, action: str, agent_id: UUID, by: Optional[UUID], detail: D
         "INSERT INTO audit_log (actor_user_id, action, target_type, target_id, outcome, detail) "
         "VALUES (%s, %s, 'agent', %s, 'ok', %s::jsonb)",
         (by, action, str(agent_id), json.dumps(detail)))
+    # The Brain hears of the change once it committed (DEC-0094 WS6; off unless configured, never raises).
+    from identity import people_dispatch
+
+    people_dispatch.note(conn, action)
 
 
 # -- the groups and functions of an agent's roles ------------------------------------------------------------------
