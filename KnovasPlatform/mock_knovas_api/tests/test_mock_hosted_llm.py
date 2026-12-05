@@ -109,3 +109,19 @@ def test_the_request_log_keeps_no_prompt(upstream, monkeypatch):
     app.test_client().post("/llm/v1/chat/completions", json={"messages": [{"content": "Geheim"}]})
     (logged,) = [r for r in testing.mock_state(app).requests if r["path"].startswith("/llm/")]
     assert logged["body"] == b"" and logged["json"] is None
+
+
+def test_the_tenant_and_the_two_mcp_headers_are_relayed_and_nothing_else(upstream, monkeypatch):
+    """BET-2026-12-llm-hosting: the tenant the entrance proved and the headers with which LiteLLM calls the Knovas
+    MCP server as the person; a client's x-litellm-* or other x-mcp-* header stays back."""
+    url, seen = upstream["url"], upstream["seen"]
+    monkeypatch.setenv("MOCK_LLM_UPSTREAM", url)
+    sent = {"Authorization": "Bearer sk-tenant", "X-Knovas-Tenant": "a6d0389e-718e-4b5d-b814-f17785393721",
+            "x-mcp-knovas-authorization": "Bearer knovas_gw_x", "x-mcp-knovas-x-knovas-principal-assertion": "a.b.c",
+            "x-mcp-other-authorization": "Bearer elsewhere", "x-litellm-tags": "steer"}
+    _client().post("/llm/v1/chat/completions", json={"model": "m", "messages": []}, headers=sent)
+    got = {k.lower(): v for k, v in seen[-1]["headers"].items()}
+    for name in ("Authorization", "X-Knovas-Tenant", "x-mcp-knovas-authorization",
+                 "x-mcp-knovas-x-knovas-principal-assertion"):
+        assert got[name.lower()] == sent[name]
+    assert "x-mcp-other-authorization" not in got and "x-litellm-tags" not in got

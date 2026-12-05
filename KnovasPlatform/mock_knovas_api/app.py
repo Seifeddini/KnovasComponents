@@ -54,11 +54,21 @@ client test catches a pointer that would land in gateway logs.
 hosted language model's entrance (PMVP-26; on the server the secured gateway
 relays exactly these two paths to LiteLLM): `POST /llm/v1/chat/completions`
 and `GET /llm/v1/models` go to the upstream's `/v1/...` with the body and the
-`Authorization` header as sent (the tenant's key for the model), nothing else;
+headers of `LLM_RELAYED_HEADERS` as sent (the tenant's key for the model, the
+tenant the entrance proved, the two `x-mcp-knovas-*` headers), nothing else;
 the upstream's status and body come back as they are, an unreachable upstream
 is 502, and without the variable both paths answer the unknown-route 404. The
 request log keeps no body of these paths (prompts are customer text).
 `MOCK_LLM_TIMEOUT` (seconds, default 180) bounds one relayed request.
+
+`MOCK_BROKER_KEY_DIR` (env, read at call time; the Platform's broker key volume, holding
+`broker_ed25519.pub` and `broker_ed25519.kid`) makes the mock check a `principal_assertion` as the
+Core does (BET-2026-12-llm-hosting): EdDSA with that key and kid, `typ knovas-principal+jws`,
+not expired, at most 300 seconds, `tid` equal to `X-Knovas-Tenant` when the entrance sent one,
+and each `jti` once; anything else is 401 `assertion_rejected`. `MOCK_ACCESS=groups` (env, read
+at call time) then lets `/secured/query` return a document of the demo corpus only to an
+assertion holding one of its `KANZLEI_ACCESS` groups (`grp`, exact group ids, no inheritance);
+a document without groups, or any document without the variable, stays visible to every caller.
 
 `MOCK_DEMO_CORPUS=kanzlei` (env, read when the app is created) adds six
 invented documents of a law firm (a lease and its second amendment, a memo
@@ -93,6 +103,7 @@ import difflib
 import json
 import os
 import re
+import time
 import unicodedata
 import uuid
 from datetime import date, datetime, timedelta, timezone
@@ -194,6 +205,11 @@ MAX_WHERE_KEYS = 8
 MAX_WHERE_LIST = 50
 MAX_RETURN_FIELDS = 64
 MAX_FIELDS_PER_TENANT = 256
+#: What the mock's /llm/ relay passes on (BET-2026-12-llm-hosting): the tenant's key for the model, the tenant the
+#: entrance proved (``X-Knovas-Tenant``, set by the test environment's nginx from the certificate, as the secured
+#: gateway sets it from its signer), and the two headers with which LiteLLM calls the Knovas MCP server as the person.
+LLM_RELAYED_HEADERS = ("Authorization", "X-Knovas-Tenant", "x-mcp-knovas-authorization",
+                       "x-mcp-knovas-x-knovas-principal-assertion")
 FIND_DEFAULT_LIMIT = 100
 FIND_MAX_LIMIT = 200
 
@@ -305,6 +321,73 @@ def stable_id(kind: str, name: str) -> str:
     """A deterministic id, so a test can name a seeded node, field or
     document without reading it back first."""
     return str(uuid.uuid5(_MOCK_NS, f"{kind}:{name}"))
+
+
+#: Who may read a document of the demo corpus with ``MOCK_ACCESS=groups``: the mandate's files the group Mandate,
+#: the firm's own (staff rules, fees) the group Administration; a document not named here is readable by everyone.
+KANZLEI_ACCESS: Dict[str, Tuple[str, ...]] = {
+    "kanzlei/mandate/2026-0142/Mietvertrag_Seefeldstrasse_48.docx": (stable_id("group", "Mandate"),),
+    "kanzlei/mandate/2026-0142/Nachtrag_2_2023-03-14.pdf": (stable_id("group", "Mandate"),),
+    "kanzlei/mandate/2026-0142/Memo_Kuendigungsmoeglichkeiten.docx": (stable_id("group", "Mandate"),),
+    "kanzlei/mandate/2026-0142/Mandatsvereinbarung_2026-0142.pdf": (stable_id("group", "Mandate"),),
+    "kanzlei/mandate/2026-0142/Honorarvereinbarung_Muster_AG_2025.pdf": (stable_id("group", "Administration"),),
+    "kanzlei/intern/Personalreglement_2025.pdf": (stable_id("group", "Administration"),),
+}
+ASSERTION_TYPE = "knovas-principal+jws"
+ASSERTION_MAX_LIFETIME = 300
+ASSERTION_SKEW = 30
+
+
+def _unb64(text: str) -> bytes:
+    return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
+
+
+def verified_assertion(token: Any, *, key_dir: str, tenant: Optional[str], seen: Dict[str, float],
+                       now: Optional[float] = None) -> Dict[str, Any]:
+    """The claims of a principal assertion the broker key in ``key_dir`` signed, checked as the Core checks them;
+    ``ValueError`` for anything else. ``seen`` holds the ``jti`` already used (until they expire)."""
+    from cryptography.exceptions import InvalidSignature
+    from cryptography.hazmat.primitives import serialization
+
+    if not isinstance(token, str) or token.count(".") != 2:
+        raise ValueError("malformed")
+    head_b64, body_b64, sig_b64 = token.split(".")
+    try:
+        head, body, sig = json.loads(_unb64(head_b64)), json.loads(_unb64(body_b64)), _unb64(sig_b64)
+    except ValueError as exc:
+        raise ValueError("malformed") from exc
+    if not isinstance(head, dict) or not isinstance(body, dict):
+        raise ValueError("malformed")
+    with open(os.path.join(key_dir, "broker_ed25519.kid"), encoding="utf-8") as kid_file:
+        kid = kid_file.read().strip()
+    with open(os.path.join(key_dir, "broker_ed25519.pub"), "rb") as pub_file:
+        key = serialization.load_pem_public_key(pub_file.read())
+    if head.get("alg") != "EdDSA" or head.get("typ") != ASSERTION_TYPE or head.get("kid") != kid:
+        raise ValueError("header")
+    try:
+        key.verify(sig, f"{head_b64}.{body_b64}".encode("ascii"))
+    except InvalidSignature as exc:
+        raise ValueError("signature") from exc
+    now = time.time() if now is None else now
+    issued, expires, jti = body.get("iat"), body.get("exp"), body.get("jti")
+    if not isinstance(issued, int) or not isinstance(expires, int) or not isinstance(jti, str) or not jti:
+        raise ValueError("claims")
+    if expires <= now - ASSERTION_SKEW or issued > now + ASSERTION_SKEW or expires - issued > ASSERTION_MAX_LIFETIME:
+        raise ValueError("time")
+    if tenant and str(body.get("tid", "")) != tenant:
+        raise ValueError("tenant")
+    for old in [j for j, until in seen.items() if until <= now - ASSERTION_SKEW]:
+        del seen[old]
+    if jti in seen:
+        raise ValueError("replay")
+    seen[jti] = float(expires)
+    return body
+
+
+def readable(doc_id: str, groups: Any) -> bool:
+    """With ``MOCK_ACCESS=groups``: may a caller holding ``groups`` (an assertion's ``grp``) read ``doc_id``?"""
+    needed = KANZLEI_ACCESS.get(doc_id)
+    return not needed or bool(set(needed) & set(groups or ()))
 
 
 def _now_iso() -> str:
@@ -1425,6 +1508,7 @@ def create_app(doc_fields: Optional[str] = None, calibrated: bool = True,
         auto_scope = os.environ.get("MOCK_AUTO_SCOPE", "off")
     app = Flask(__name__)
     state = MockState(doc_fields, calibrated, refuse_init_fields, brokered, auto_scope)
+    state.used_jti = {}
     if os.environ.get("MOCK_DEMO_CORPUS", "").strip().lower() == "kanzlei":
         state.documents.extend(copy.deepcopy(KANZLEI_DOCUMENTS))
     app.extensions["knovas_mock"] = state
@@ -1439,8 +1523,18 @@ def create_app(doc_fields: Optional[str] = None, calibrated: bool = True,
         token = body.get("principal_assertion") or request.args.get("principal_assertion")
         return isinstance(token, str) and bool(token.strip())
 
-    def _caller(body: Dict[str, Any]) -> None:
+    def _caller(body: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """The verified claims with ``MOCK_BROKER_KEY_DIR`` (None when no assertion came), else None."""
         if state.brokered and not _asserted(body):
+            raise _assertion_rejected()
+        key_dir = os.environ.get("MOCK_BROKER_KEY_DIR", "").strip()
+        if not key_dir or not _asserted(body):
+            return None
+        token = body.get("principal_assertion") or request.args.get("principal_assertion")
+        try:
+            return verified_assertion(token, key_dir=key_dir, tenant=request.headers.get("X-Knovas-Tenant") or None,
+                                      seen=state.used_jti)
+        except (ValueError, OSError):
             raise _assertion_rejected()
 
     def _registry_writer() -> None:
@@ -1505,8 +1599,9 @@ def create_app(doc_fields: Optional[str] = None, calibrated: bool = True,
         if not upstream:
             abort(404)
         headers = {"Content-Type": "application/json", "Accept": "application/json"}
-        if request.headers.get("Authorization"):
-            headers["Authorization"] = request.headers["Authorization"]
+        for name in LLM_RELAYED_HEADERS:
+            if request.headers.get(name):
+                headers[name] = request.headers[name]
         relayed = urllib.request.Request(
             upstream + request.path[len("/llm"):], headers=headers, method=request.method,
             data=request.get_data() if request.method == "POST" else None)
@@ -1592,7 +1687,9 @@ def create_app(doc_fields: Optional[str] = None, calibrated: bool = True,
             # The server's bound (query_pipeline.py), in every mode.
             return jsonify({"status": "error", "error": "limit must be an integer between 1 and 50",
                             "type": "validation_error", "field": "limit"}), 422
-        _caller(payload)
+        claims = _caller(payload)
+        by_groups = os.environ.get("MOCK_ACCESS", "").strip().lower() == "groups"
+        caller_groups = (claims or {}).get("grp") or ()
         where = payload.get("where")
         return_fields = payload.get("return_fields")
         resolved = None
@@ -1616,6 +1713,8 @@ def create_app(doc_fields: Optional[str] = None, calibrated: bool = True,
 
         results = []
         candidates = [] if short_circuit else state.documents
+        if by_groups:
+            candidates = [d for d in candidates if readable(d["doc_id"], caller_groups)]
         by_words = os.environ.get("MOCK_SEARCH", "").strip().lower() == "words"
         if by_words and queries:
             words = _query_words(queries)
