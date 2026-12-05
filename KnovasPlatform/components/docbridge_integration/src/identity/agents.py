@@ -44,7 +44,6 @@ row's actor. Rows are tuples, mapped by position, like the rest of identity/.
 """
 from __future__ import annotations
 
-import json
 import logging
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -188,11 +187,14 @@ def clean_name(value: Any) -> str:
 
 
 def _audit(conn: Any, action: str, agent_id: UUID, by: Optional[UUID], detail: Dict[str, Any]) -> None:
-    """The change's audit row, by id, in the change's transaction (design § 6 rule 4). Raises: no row, no change."""
-    conn.execute(
-        "INSERT INTO audit_log (actor_user_id, action, target_type, target_id, outcome, detail) "
-        "VALUES (%s, %s, 'agent', %s, 'ok', %s::jsonb)",
-        (by, action, str(agent_id), json.dumps(detail)))
+    """The change's audit row, by id, in the change's transaction (design § 6 rule 4). Raises: no row, no change.
+
+    Written by ``identity.audit``'s one insert, so an agent's change reaches the Brain like a person's (DEC-0094, WS6).
+    """
+    from identity import audit
+
+    audit.record_by_id_or_raise(conn, action=action, actor_id=by, target_type="agent", target_id=str(agent_id),
+                                detail=detail)
 
 
 # -- the groups and functions of an agent's roles ------------------------------------------------------------------

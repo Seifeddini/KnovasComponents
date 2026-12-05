@@ -4,7 +4,8 @@ name: GitHub's REST API (external)
 kind: external
 owner: ROLE-ENGINE-OWNER
 purpose: GitHub's REST API (BRAIN_GITHUB_API, by default api.github.com), as far as this repository reads a source
-  repository through it and proposes changes to it, always with the source's own credential.
+  repository through it and proposes changes to it, always with the source's own credential, and as far as the Platform
+  starts the knowledge base's sync with a repository_dispatch (its own token).
 not_responsible_for:
 - Holding a credential; each call carries the source's token from the caller's environment.
 operations:
@@ -28,7 +29,24 @@ operations:
     /compare/{base}...{head} - the head commit a ref names, and what changed since a commit (diff polling, KG-2)
   entrance: http
   ref: /repos/{owner}/{repo}/commits/{ref}
+- id: dispatches
+  name: POST /repos/{owner}/{repo}/dispatches - start the repository's workflows on repository_dispatch (event_type,
+    client_payload); the Platform's platform-people-changed (DEC-0094, WS6)
+  entrance: http
+  ref: /repos/{owner}/{repo}/dispatches
 contract:
+  dispatches:
+    promises:
+    - id: EXT-GITHUB-API/dispatches/P-1
+      statement: A dispatch with a token that may write the repository's contents answers 204 without a body; another
+        answer (401, 403, 404, 422) starts nothing.
+      risk_class: standard
+      evidence:
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_brain_people_sync.py
+        checks:
+        - TestOneDispatchPerCommittedBurst::test_a_committed_change_sends_exactly_one_dispatch_with_c1s_payload
+        - TestNeverRaises::test_a_refused_or_failed_send_is_tried_again_at_most_three_times
   repo-contents:
     promises:
     - id: EXT-GITHUB-API/repo-contents/P-1

@@ -326,6 +326,42 @@ name.
 **The Builder's old request** (a second administrator approving `enforcing`) is retired: its two routes answer that
 the switch is under Verwaltung › Zugriff and record nothing; the Builder's «Durchsetzung» shows the position read only.
 
+## The Brain follows people and roles (DEC-0094, WS6; built 5 Dec, not yet verified)
+
+When an administrator creates, deactivates or activates a person, changes a role, its functions, its Core group or its
+people, or registers, revokes or moves an agent, the Platform tells the knowledge base on its own, and the Brain's
+sync reads the change. Nobody has to click anything (DEC-0094 point 4).
+
+- **When it tells.** Every such change writes its audit row in the same transaction; a row that cannot be written
+  undoes the change. Since WS6 that holds for creating, deactivating and activating a person too: the account, its role
+  Mitglied (or the end of its sessions) and the row are one transaction, and the row of a new person holds the role's
+  id, no longer the address. Every row goes through one place, `identity/audit.py`; a row of a people change hands
+  its id to `identity/people_changes.py`, which sends one GitHub `repository_dispatch` `platform-people-changed` per
+  burst of changes, five seconds after the first, and only for rows a connection of its own can see, that is changes
+  whose transaction committed. A refused or undone change sends nothing. The message carries the newest change's
+  audit action and time, never a name or an address. It never slows down or fails the page: a broken connection to
+  GitHub is logged with its status and tried again, at most three times.
+- **What the Brain reads.** `GET /internal/brain/people-export` answers the people, agents, roles and memberships as
+  a record stream (JSON Lines, the brain-runner's `records` format): ids, kinds (person or agent), active or not, a
+  role's kind, function keys and Core group id, and who is a member of which role. No name, address or role name.
+  It takes its own token (`Authorization: Bearer`), compared in constant time; without the token set it answers 404,
+  with a wrong one 401; it reads no session and writes nothing.
+- **The settings** (settings page, or the deployment's variables, which win):
+
+  | Setting | Variable | What |
+  |---|---|---|
+  | Repository für die Brain-Synchronisation (`brain_sync.dispatch_repository`) | `BRAIN_SYNC_DISPATCH_REPO` | `<owner>/<name>` of the knowledge base; no product default (V1-G4): each tenant names its own in its deployment (the Knovas tenant: `KnovasPlatform/docs/deployment/knovas-tenant.md`) |
+  | Token für die Brain-Synchronisation (`brain_sync.dispatch_token`) | `BRAIN_SYNC_DISPATCH_TOKEN` | a fine-grained GitHub token for that repository only, Contents read and write (what GitHub asks for a dispatch) |
+  | Token für den Personen-Export (`brain_sync.people_export_token`) | `BRAIN_PEOPLE_EXPORT_TOKEN` | a long random value; the same value is the knowledge base's secret `PLATFORM_PEOPLE_EXPORT_TOKEN` |
+
+  Without the repository or its token nothing is sent; without the export token the export does not exist.
+- **What it does not do.** It does not tell the Brain about a password reset, a sign-out, a person's direct access
+  groups or a role's data at the Core: none of them is in the export. Each gunicorn worker sends for its own requests,
+  so two workers may send one message each in the same five seconds; the knowledge base queues its runs. A person in
+  the Brain is linked to her Platform account by the account id on her Person entry (`platform_user_id`), copied once
+  from this page; until then the roles reach the Brain and hold nobody.
+- **Component card:** `docs/components/L2-platform-brain-people.card.yaml`.
+
 ## How it protects data and access
 
 - **Each page checks on the server.** Every Admin route has its own role gate; the menu only reflects it. Signed out

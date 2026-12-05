@@ -264,6 +264,16 @@ components:
       What a role may read (RB-5): «Darf lesen», its dry runs, four eyes, adopting a group and moving direct grants.
       Split from L2-PLATFORM-ROLES the way RB-FIX-1 split Rollen and Agenten: one card for both was over the context
       budget. Its routes hang on the console's blueprint and gate and answer with the Rollen page.
+  L2-PLATFORM-BRAIN-PEOPLE:
+    card: L2-platform-brain-people.card.yaml
+    paths:
+      - KnovasPlatform/components/docbridge_integration/src/identity/people_changes.py
+      - KnovasPlatform/components/docbridge_integration/src/identity/people_export.py
+      - KnovasPlatform/components/docbridge_integration/src/web_interface/brain_people_routes.py
+    why: >-
+      The Brain follows people and roles (DEC-0094 point 4, WS6): the dispatch after a committed change and the people
+      export. Its two identity modules are cut out of identity/, which has no card, because only the audit insert
+      calls into them; the audit rows and the stores stay there.
   L2-PLATFORM-AGENTS:
     card: L2-platform-agents.card.yaml
     paths:
