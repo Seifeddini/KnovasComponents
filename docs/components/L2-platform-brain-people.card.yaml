@@ -40,6 +40,19 @@ operations:
   name: noted - an audit row was inserted; a people change's id is kept and sent once its transaction committed
   entrance: call
   ref: KnovasPlatform/components/docbridge_integration/src/identity/people_changes.py#noted
+- id: call.identity.people_changes.install_people_changes
+  name: install_people_changes - the app's dispatcher (app.extensions["people_changes"]), settings from the Resolver, a
+    connection of its own from the identity gate; its thread starts with the first change
+  entrance: call
+  ref: KnovasPlatform/components/docbridge_integration/src/identity/people_changes.py#install_people_changes
+- id: call.web_interface.brain_people_routes.create_brain_people_blueprint
+  name: create_brain_people_blueprint - the export's blueprint (/internal/brain), given the gate and the settings
+  entrance: call
+  ref: KnovasPlatform/components/docbridge_integration/src/web_interface/brain_people_routes.py#create_brain_people_blueprint
+- id: call.web_interface.brain_people_routes.ENDPOINTS
+  name: ENDPOINTS - the export's endpoint name, which app.py hands to the identity gate's allow_bearer_endpoints
+  entrance: call
+  ref: KnovasPlatform/components/docbridge_integration/src/web_interface/brain_people_routes.py#ENDPOINTS
 contract:
   http.GET.internal.brain.people-export:
     needs:
@@ -134,6 +147,10 @@ review:
   why: 'New with WS6 (DEC-0094 point 4, plan of 5 December 2026). The two identity modules sit in identity/, which has
     no card; they are this card''s because nothing else of identity/ uses them but the audit insert''s one call. The
     parent L1-WORKSPACE (KnowledgeBase) does not list this card yet.'
+- at: /operations
+  why: install_people_changes, create_brain_people_blueprint and ENDPOINTS are app.py's wiring (create_app) and have no
+    contract line, as attach_agent_routes has none on L2-PLATFORM-AGENTS; what they wire is pinned by the lines of the
+    route and of noted.
 - at: /contract
   why: 'From the WS6 brief and the contracts C1 and C2 (5 December 2026). The evidence runs on the real identity
     database (skipped without it) and on stand-ins of the database and of GitHub''s REST API; nothing reaches the
