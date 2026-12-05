@@ -110,28 +110,31 @@ def ensure_admin(
     generated = password is None
     secret = password or _generate_password()
     try:
-        created = repo.create(
-            email=address,
-            display_name=address.split("@")[0],
-            password=secret,
-            must_change_password=True,
-        )
+        # The account, its role and its audit row in one transaction (DEC-0094 WS6): a row that cannot be written
+        # leaves no account, so the next start tries again, and the Brain's hook hears of the person only once all
+        # three are committed.
+        with conn.transaction():
+            created = repo.create(
+                email=address,
+                display_name=address.split("@")[0],
+                password=secret,
+                must_change_password=True,
+            )
+            repo.grant_role(created.id, "admin")
+            audit.record_or_raise(
+                conn,
+                action="bootstrap.admin_created",
+                actor=created,
+                target_type="user",
+                target_id=str(created.id),
+                detail={"email": address, "password_generated": generated},
+            )
     except passwords.WeakPasswordError as exc:
         raise BootstrapError(
             f"The administrator password was refused: {exc}. "
             "Set PLATFORM_ADMIN_PASSWORD to a strong value, or leave it unset "
             "and one will be generated."
         ) from exc
-
-    repo.grant_role(created.id, "admin")
-    audit.record(
-        conn,
-        action="bootstrap.admin_created",
-        actor=created,
-        target_type="user",
-        target_id=str(created.id),
-        detail={"email": address, "password_generated": generated},
-    )
 
     if generated:
         _write_secret(Path(secret_path), secret)

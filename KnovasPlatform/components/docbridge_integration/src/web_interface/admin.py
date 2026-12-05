@@ -41,6 +41,9 @@ ASSIGNABLE_ROLES = (
     "experimenter", "experiments_manager",
 )
 
+#: A change of a person whose audit row could not be written: nothing was kept (DEC-0094 WS6, as set_roles says it).
+_NOT_SAVED = "Die Änderung konnte nicht protokolliert werden und wurde deshalb nicht gespeichert."
+
 
 def create_admin_blueprint(
     gate, *, csrf_valid, csrf_token, page_context, client_factory, rc_client_factory=None
@@ -197,28 +200,34 @@ def create_admin_blueprint(
         email = str(request.form.get("email", "") or "").strip()
         display_name = str(request.form.get("display_name", "") or "").strip() or email
         password = str(request.form.get("password", "") or "")
-        repo = gate.users()
+        me, conn, repo = gate.current_user(), gate.connection(), gate.users()
         try:
-            # must_change_password is not optional here: an administrator who
-            # picks someone else's password means two people know it, and only
-            # one of them should after the first sign-in.
-            created = repo.create(
-                email=email,
-                display_name=display_name,
-                password=password,
-                must_change_password=True,
-                created_by=gate.current_user().id,
-            )
+            # The account, its role Mitglied and its audit row in one transaction (DEC-0094 WS6, as RB-4's
+            # rule 4): a row that cannot be written leaves no account behind, and the Brain's hook
+            # (identity.people_dispatch) hears of the person only once all three are committed.
+            with conn.transaction():
+                # must_change_password is not optional here: an administrator who
+                # picks someone else's password means two people know it, and only
+                # one of them should after the first sign-in.
+                created = repo.create(
+                    email=email,
+                    display_name=display_name,
+                    password=password,
+                    must_change_password=True,
+                    created_by=me.id,
+                )
+                repo.grant_role(created.id, "member", by=me.id)
+                audit.record_or_raise(
+                    conn, action="user.created", actor=me,
+                    target_type="user", target_id=str(created.id), detail={"email": email},
+                )
         except WeakPasswordError as exc:
             return _people_page(error="; ".join(exc.reasons), status=400)
         except EmailTakenError as exc:
             return _people_page(error=str(exc), status=400)
-
-        repo.grant_role(created.id, "member", by=gate.current_user().id)
-        audit.record(
-            gate.connection(), action="user.created", actor=gate.current_user(),
-            target_type="user", target_id=str(created.id), detail={"email": email},
-        )
+        except Exception as exc:  # noqa: BLE001 - the audit row or the database refused: nothing was kept
+            logger.error("Person not created, %s", audit._error_code(exc))
+            return _people_page(error=_NOT_SAVED, status=500)
         return _people_page(notice=f"{email} wurde angelegt.")
 
     @bp.route("/people/disable", methods=["POST"])
@@ -239,21 +248,27 @@ def create_admin_blueprint(
             return _people_page(
                 error="Sie können Ihr eigenes Konto nicht deaktivieren.", status=400
             )
+        conn = gate.connection()
         try:
             # Administration's row first, the lock every removal from it takes, then the count: a deactivation
             # and a removal at once queue, so the two can never leave Administration without an active person
-            # (rule 3; the coordinator's amendment to RB-3/RB-4, F3).
-            with gate.connection().transaction():
-                RoleStore(gate.connection()).check_deactivation(user_id)
+            # (rule 3; the coordinator's amendment to RB-3/RB-4, F3). The sessions end and the audit row is
+            # written in the same transaction (DEC-0094 WS6): a row that cannot be written keeps the account
+            # as it was.
+            with conn.transaction():
+                RoleStore(conn).check_deactivation(user_id)
                 gate.users().disable(user_id, by=me.id)
+                revoked = gate.sessions().revoke_all_for_user(user_id)
+                audit.record_or_raise(
+                    conn, action="user.disabled", actor=me,
+                    target_type="user", target_id=user_id,
+                    detail={"sessions_revoked": revoked},
+                )
         except LastAdministratorError as exc:
             return _people_page(error=str(exc), status=400)
-        revoked = gate.sessions().revoke_all_for_user(user_id)
-        audit.record(
-            gate.connection(), action="user.disabled", actor=me,
-            target_type="user", target_id=user_id,
-            detail={"sessions_revoked": revoked},
-        )
+        except Exception as exc:  # noqa: BLE001 - the audit row or the database refused: nothing was kept
+            logger.error("Person not deactivated, %s", audit._error_code(exc))
+            return _people_page(error=_NOT_SAVED, status=500)
         return _people_page(notice="Konto deaktiviert und abgemeldet.")
 
     @bp.route("/people/enable", methods=["POST"])
@@ -265,11 +280,17 @@ def create_admin_blueprint(
             user_id = str(_person_id(request.form.get("user_id")))  # as in disable_person: 400, nothing changed
         except RoleError as exc:
             return _people_page(error=str(exc), status=400)
-        gate.users().enable(user_id)
-        audit.record(
-            gate.connection(), action="user.enabled", actor=gate.current_user(),
-            target_type="user", target_id=user_id,
-        )
+        conn = gate.connection()
+        try:
+            with conn.transaction():  # the account and its audit row together (DEC-0094 WS6)
+                gate.users().enable(user_id)
+                audit.record_or_raise(
+                    conn, action="user.enabled", actor=gate.current_user(),
+                    target_type="user", target_id=user_id,
+                )
+        except Exception as exc:  # noqa: BLE001 - the audit row or the database refused: nothing was kept
+            logger.error("Person not enabled, %s", audit._error_code(exc))
+            return _people_page(error=_NOT_SAVED, status=500)
         return _people_page(notice="Konto wieder aktiviert.")
 
     @bp.route("/people/roles", methods=["POST"])
