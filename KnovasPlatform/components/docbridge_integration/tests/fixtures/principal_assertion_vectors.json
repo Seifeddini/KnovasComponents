@@ -1,0 +1,285 @@
+{
+  "schema": "knovas-principal-assertion-vectors/1",
+  "title": "Signed notes (principal assertions): shared vectors for every signer and verifier",
+  "about": [
+    "Epic SS-697 (SS-666), test T-SERVED-8. The Knovas Platform signs a note for each request of a signed-in person; KnowledgeBase verifies it (services/rbac/assertion.py). A signer is correct when it reproduces every token of `vectors` byte for byte from its `input`; a verifier is correct when it accepts each of `vectors` from `accepted_at` to `accepted_until`, yields `principal`, refuses it from `refused_from`, and refuses every entry of `refused` at its `at`.",
+    "Times are Unix seconds. A verifier under test is run with its clock set to the given time and, for `vectors`, with `test_key`'s public key registered under its kid for `tenant_id`, nothing else; for `refused`, with exactly the keys its `registered` names per company (key names refer to `test_key` and `other_key`). Each `jti` is single use: verify each vector in a fresh replay store.",
+    "Copy this file unchanged; regenerate it only with knovas-software/app/tests/fixtures/make_principal_assertion_vectors.py in KnowledgeBase."
+  ],
+  "contract": {
+    "header": "{\"alg\":\"EdDSA\",\"typ\":\"knovas-principal+jws\",\"kid\":<kid>}: keys in exactly this order, compact separators (',' ':'), no spaces",
+    "payload": "the keys exp, grp, iat, jti, rol, sub, tid, sorted, compact separators; grp and rol sorted, without duplicates or empty entries; iat and exp integers; non-ASCII escaped as \\uXXXX",
+    "token": "base64url(header) '.' base64url(payload) '.' base64url(signature), without padding",
+    "signature": "Ed25519 over the ASCII bytes of base64url(header) '.' base64url(payload)",
+    "kid": "'bk-' and the first 16 hex characters of SHA-256 over the public key PEM, exactly as registered (SubjectPublicKeyInfo, LF line ends, trailing newline)",
+    "alg": "pinned to EdDSA by the verifier; never read from the header",
+    "lifetime_seconds": {
+      "platform": 120,
+      "maximum": 300
+    },
+    "clock_skew_seconds": 30,
+    "request_field": "principal_assertion, in the JSON body of every request"
+  },
+  "test_key": {
+    "warning": "TEST ONLY. Published on purpose; never register this key for a real company.",
+    "seed_derivation": "SHA-256 of the UTF-8 sentence: knovas principal assertion test vectors: key 1 (published, not a secret)",
+    "private_key_seed_hex": "a88db9a87f9be473554cf0992b9f7c8a251e82cc402a132c4ecc7e3052ae845e",
+    "public_key_pem": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAqr+LBedXfNqCjKpPhPmtpd5Rp7Ot+c7fWxbbu/UMWwE=\n-----END PUBLIC KEY-----\n",
+    "kid": "bk-dc6f00449f700244"
+  },
+  "other_key": {
+    "warning": "TEST ONLY. Published on purpose; never register this key for a real company.",
+    "seed_derivation": "SHA-256 of the UTF-8 sentence: knovas principal assertion test vectors: key 2, never registered (published)",
+    "private_key_seed_hex": "c6c48270fa904d9be55a2c697bc5d6858a8546f082aec5753a85da611a01e8ea",
+    "public_key_pem": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA1zkLrFXJEVReQlAR7Yj3SzyLDvFRLJXvug1fYmfhhzk=\n-----END PUBLIC KEY-----\n",
+    "kid": "bk-b76448dc0c75e3eb"
+  },
+  "vectors": [
+    {
+      "name": "platform-default",
+      "description": "The Platform's shape: its 120 s lifetime, groups given unsorted.",
+      "input": {
+        "key": "test_key",
+        "tenant_id": "6f1c2b0e-3d4a-4b5c-8d6e-7f8091a2b3c4",
+        "subject": "person-7f3a",
+        "groups": [
+          "litigation",
+          "hr"
+        ],
+        "roles": [
+          "member"
+        ],
+        "iat": 1796083200,
+        "lifetime": 120,
+        "jti": "vector-1-platform-default"
+      },
+      "header_json": "{\"alg\":\"EdDSA\",\"typ\":\"knovas-principal+jws\",\"kid\":\"bk-dc6f00449f700244\"}",
+      "payload_json": "{\"exp\":1796083320,\"grp\":[\"hr\",\"litigation\"],\"iat\":1796083200,\"jti\":\"vector-1-platform-default\",\"rol\":[\"member\"],\"sub\":\"person-7f3a\",\"tid\":\"6f1c2b0e-3d4a-4b5c-8d6e-7f8091a2b3c4\"}",
+      "token": "eyJhbGciOiJFZERTQSIsInR5cCI6Imtub3Zhcy1wcmluY2lwYWwrandzIiwia2lkIjoiYmstZGM2ZjAwNDQ5ZjcwMDI0NCJ9.eyJleHAiOjE3OTYwODMzMjAsImdycCI6WyJociIsImxpdGlnYXRpb24iXSwiaWF0IjoxNzk2MDgzMjAwLCJqdGkiOiJ2ZWN0b3ItMS1wbGF0Zm9ybS1kZWZhdWx0Iiwicm9sIjpbIm1lbWJlciJdLCJzdWIiOiJwZXJzb24tN2YzYSIsInRpZCI6IjZmMWMyYjBlLTNkNGEtNGI1Yy04ZDZlLTdmODA5MWEyYjNjNCJ9.Bg980Qg0q8Rllv4usVxDh6Ez65KDyR825PsMPMFdFBWMdz9hzwDxqQKOVrH2e6-8UMHo48uBetUxBmpIcTP8Bw",
+      "verify": {
+        "tenant_id": "6f1c2b0e-3d4a-4b5c-8d6e-7f8091a2b3c4",
+        "accepted_at": 1796083200,
+        "accepted_until": 1796083349,
+        "refused_from": 1796083350,
+        "principal": {
+          "subject": "person-7f3a",
+          "tenant_id": "6f1c2b0e-3d4a-4b5c-8d6e-7f8091a2b3c4",
+          "group_ids": [
+            "hr",
+            "litigation"
+          ],
+          "roles": [
+            "member"
+          ],
+          "jti": "vector-1-platform-default",
+          "expires_at": 1796083320
+        }
+      }
+    },
+    {
+      "name": "maximum-lifetime",
+      "description": "The longest lifetime the contract allows; group ids, no roles.",
+      "input": {
+        "key": "test_key",
+        "tenant_id": "6f1c2b0e-3d4a-4b5c-8d6e-7f8091a2b3c4",
+        "subject": "person-0042",
+        "groups": [
+          "3f2b8c1e-5d4a-4e6f-9a7b-1c2d3e4f5a6b"
+        ],
+        "roles": [],
+        "iat": 1796083200,
+        "lifetime": 300,
+        "jti": "vector-2-maximum-lifetime"
+      },
+      "header_json": "{\"alg\":\"EdDSA\",\"typ\":\"knovas-principal+jws\",\"kid\":\"bk-dc6f00449f700244\"}",
+      "payload_json": "{\"exp\":1796083500,\"grp\":[\"3f2b8c1e-5d4a-4e6f-9a7b-1c2d3e4f5a6b\"],\"iat\":1796083200,\"jti\":\"vector-2-maximum-lifetime\",\"rol\":[],\"sub\":\"person-0042\",\"tid\":\"6f1c2b0e-3d4a-4b5c-8d6e-7f8091a2b3c4\"}",
+      "token": "eyJhbGciOiJFZERTQSIsInR5cCI6Imtub3Zhcy1wcmluY2lwYWwrandzIiwia2lkIjoiYmstZGM2ZjAwNDQ5ZjcwMDI0NCJ9.eyJleHAiOjE3OTYwODM1MDAsImdycCI6WyIzZjJiOGMxZS01ZDRhLTRlNmYtOWE3Yi0xYzJkM2U0ZjVhNmIiXSwiaWF0IjoxNzk2MDgzMjAwLCJqdGkiOiJ2ZWN0b3ItMi1tYXhpbXVtLWxpZmV0aW1lIiwicm9sIjpbXSwic3ViIjoicGVyc29uLTAwNDIiLCJ0aWQiOiI2ZjFjMmIwZS0zZDRhLTRiNWMtOGQ2ZS03ZjgwOTFhMmIzYzQifQ.HBvVA-0pFy9bCHPxXwFGgIh7MzTQMKMPDAasGl30-YX3AHihGYW6o28UkW9O4L1FF39AvI6ikX-za-OEvh2bDg",
+      "verify": {
+        "tenant_id": "6f1c2b0e-3d4a-4b5c-8d6e-7f8091a2b3c4",
+        "accepted_at": 1796083200,
+        "accepted_until": 1796083529,
+        "refused_from": 1796083530,
+        "principal": {
+          "subject": "person-0042",
+          "tenant_id": "6f1c2b0e-3d4a-4b5c-8d6e-7f8091a2b3c4",
+          "group_ids": [
+            "3f2b8c1e-5d4a-4e6f-9a7b-1c2d3e4f5a6b"
+          ],
+          "roles": [],
+          "jti": "vector-2-maximum-lifetime",
+          "expires_at": 1796083500
+        }
+      }
+    },
+    {
+      "name": "normalised-lists",
+      "description": "Duplicates and empty entries are dropped and both lists sorted before signing.",
+      "input": {
+        "key": "test_key",
+        "tenant_id": "6f1c2b0e-3d4a-4b5c-8d6e-7f8091a2b3c4",
+        "subject": "person-dup",
+        "groups": [
+          "b-group",
+          "a-group",
+          "a-group",
+          ""
+        ],
+        "roles": [
+          "reader",
+          "",
+          "admin",
+          "reader"
+        ],
+        "iat": 1796083200,
+        "lifetime": 120,
+        "jti": "vector-3-normalised-lists"
+      },
+      "header_json": "{\"alg\":\"EdDSA\",\"typ\":\"knovas-principal+jws\",\"kid\":\"bk-dc6f00449f700244\"}",
+      "payload_json": "{\"exp\":1796083320,\"grp\":[\"a-group\",\"b-group\"],\"iat\":1796083200,\"jti\":\"vector-3-normalised-lists\",\"rol\":[\"admin\",\"reader\"],\"sub\":\"person-dup\",\"tid\":\"6f1c2b0e-3d4a-4b5c-8d6e-7f8091a2b3c4\"}",
+      "token": "eyJhbGciOiJFZERTQSIsInR5cCI6Imtub3Zhcy1wcmluY2lwYWwrandzIiwia2lkIjoiYmstZGM2ZjAwNDQ5ZjcwMDI0NCJ9.eyJleHAiOjE3OTYwODMzMjAsImdycCI6WyJhLWdyb3VwIiwiYi1ncm91cCJdLCJpYXQiOjE3OTYwODMyMDAsImp0aSI6InZlY3Rvci0zLW5vcm1hbGlzZWQtbGlzdHMiLCJyb2wiOlsiYWRtaW4iLCJyZWFkZXIiXSwic3ViIjoicGVyc29uLWR1cCIsInRpZCI6IjZmMWMyYjBlLTNkNGEtNGI1Yy04ZDZlLTdmODA5MWEyYjNjNCJ9.2W8xLtgbWRYPtRY0Y4QB6ZuQN8uyd6FTQnYBCpf5agSYCShQjocHfIxFWhwcBLfQYJyIAg10FxuIUHpEH5LoCQ",
+      "verify": {
+        "tenant_id": "6f1c2b0e-3d4a-4b5c-8d6e-7f8091a2b3c4",
+        "accepted_at": 1796083200,
+        "accepted_until": 1796083349,
+        "refused_from": 1796083350,
+        "principal": {
+          "subject": "person-dup",
+          "tenant_id": "6f1c2b0e-3d4a-4b5c-8d6e-7f8091a2b3c4",
+          "group_ids": [
+            "a-group",
+            "b-group"
+          ],
+          "roles": [
+            "admin",
+            "reader"
+          ],
+          "jti": "vector-3-normalised-lists",
+          "expires_at": 1796083320
+        }
+      }
+    },
+    {
+      "name": "no-groups",
+      "description": "A person who holds no group: an empty list, signed; reads only what is open.",
+      "input": {
+        "key": "test_key",
+        "tenant_id": "6f1c2b0e-3d4a-4b5c-8d6e-7f8091a2b3c4",
+        "subject": "person-none",
+        "groups": [],
+        "roles": [],
+        "iat": 1796083200,
+        "lifetime": 120,
+        "jti": "vector-4-no-groups"
+      },
+      "header_json": "{\"alg\":\"EdDSA\",\"typ\":\"knovas-principal+jws\",\"kid\":\"bk-dc6f00449f700244\"}",
+      "payload_json": "{\"exp\":1796083320,\"grp\":[],\"iat\":1796083200,\"jti\":\"vector-4-no-groups\",\"rol\":[],\"sub\":\"person-none\",\"tid\":\"6f1c2b0e-3d4a-4b5c-8d6e-7f8091a2b3c4\"}",
+      "token": "eyJhbGciOiJFZERTQSIsInR5cCI6Imtub3Zhcy1wcmluY2lwYWwrandzIiwia2lkIjoiYmstZGM2ZjAwNDQ5ZjcwMDI0NCJ9.eyJleHAiOjE3OTYwODMzMjAsImdycCI6W10sImlhdCI6MTc5NjA4MzIwMCwianRpIjoidmVjdG9yLTQtbm8tZ3JvdXBzIiwicm9sIjpbXSwic3ViIjoicGVyc29uLW5vbmUiLCJ0aWQiOiI2ZjFjMmIwZS0zZDRhLTRiNWMtOGQ2ZS03ZjgwOTFhMmIzYzQifQ.2LGUxh9aHlA8TyBx4QqI6M6sQzb6HiNRa4KQc-vqwGtJpner5OkCVyDfm7t7Tz0bTxoadFf578QYIFmq9olJCA",
+      "verify": {
+        "tenant_id": "6f1c2b0e-3d4a-4b5c-8d6e-7f8091a2b3c4",
+        "accepted_at": 1796083200,
+        "accepted_until": 1796083349,
+        "refused_from": 1796083350,
+        "principal": {
+          "subject": "person-none",
+          "tenant_id": "6f1c2b0e-3d4a-4b5c-8d6e-7f8091a2b3c4",
+          "group_ids": [],
+          "roles": [],
+          "jti": "vector-4-no-groups",
+          "expires_at": 1796083320
+        }
+      }
+    },
+    {
+      "name": "non-ascii",
+      "description": "Non-ASCII text is escaped as \\uXXXX (JSON ensure_ascii), never sent as UTF-8.",
+      "input": {
+        "key": "test_key",
+        "tenant_id": "6f1c2b0e-3d4a-4b5c-8d6e-7f8091a2b3c4",
+        "subject": "person-zh",
+        "groups": [
+          "Rechtsabteilung Zürich"
+        ],
+        "roles": [
+          "Prüfer"
+        ],
+        "iat": 1796083200,
+        "lifetime": 120,
+        "jti": "vector-5-non-ascii"
+      },
+      "header_json": "{\"alg\":\"EdDSA\",\"typ\":\"knovas-principal+jws\",\"kid\":\"bk-dc6f00449f700244\"}",
+      "payload_json": "{\"exp\":1796083320,\"grp\":[\"Rechtsabteilung Z\\u00fcrich\"],\"iat\":1796083200,\"jti\":\"vector-5-non-ascii\",\"rol\":[\"Pr\\u00fcfer\"],\"sub\":\"person-zh\",\"tid\":\"6f1c2b0e-3d4a-4b5c-8d6e-7f8091a2b3c4\"}",
+      "token": "eyJhbGciOiJFZERTQSIsInR5cCI6Imtub3Zhcy1wcmluY2lwYWwrandzIiwia2lkIjoiYmstZGM2ZjAwNDQ5ZjcwMDI0NCJ9.eyJleHAiOjE3OTYwODMzMjAsImdycCI6WyJSZWNodHNhYnRlaWx1bmcgWlx1MDBmY3JpY2giXSwiaWF0IjoxNzk2MDgzMjAwLCJqdGkiOiJ2ZWN0b3ItNS1ub24tYXNjaWkiLCJyb2wiOlsiUHJcdTAwZmNmZXIiXSwic3ViIjoicGVyc29uLXpoIiwidGlkIjoiNmYxYzJiMGUtM2Q0YS00YjVjLThkNmUtN2Y4MDkxYTJiM2M0In0.3qrabzjli8kUV8HC6IWHmI-0f6cl3pVGX1e-JlpVOygvS0UN3geuk4Q-WZCbhyE2QXZpqNzRxRaf4l85M8CNDA",
+      "verify": {
+        "tenant_id": "6f1c2b0e-3d4a-4b5c-8d6e-7f8091a2b3c4",
+        "accepted_at": 1796083200,
+        "accepted_until": 1796083349,
+        "refused_from": 1796083350,
+        "principal": {
+          "subject": "person-zh",
+          "tenant_id": "6f1c2b0e-3d4a-4b5c-8d6e-7f8091a2b3c4",
+          "group_ids": [
+            "Rechtsabteilung Zürich"
+          ],
+          "roles": [
+            "Prüfer"
+          ],
+          "jti": "vector-5-non-ascii",
+          "expires_at": 1796083320
+        }
+      }
+    }
+  ],
+  "refused": [
+    {
+      "name": "unregistered-key",
+      "description": "Well formed and fresh, signed by other_key, which the company never registered.",
+      "token": "eyJhbGciOiJFZERTQSIsInR5cCI6Imtub3Zhcy1wcmluY2lwYWwrandzIiwia2lkIjoiYmstYjc2NDQ4ZGMwYzc1ZTNlYiJ9.eyJleHAiOjE3OTYwODMzMjAsImdycCI6WyJsaXRpZ2F0aW9uIl0sImlhdCI6MTc5NjA4MzIwMCwianRpIjoidmVjdG9yLXJlZnVzZWQtc3RyYW5nZXIiLCJyb2wiOltdLCJzdWIiOiJwZXJzb24tN2YzYSIsInRpZCI6IjZmMWMyYjBlLTNkNGEtNGI1Yy04ZDZlLTdmODA5MWEyYjNjNCJ9.j59o8kHqVKPT9pitXOfrHl3zVJrykfO0koPUj2J9VWNTZkz7KL8Y3xcepDemC7q9A9i8OgzMXfbMQv4kxLA4Aw",
+      "tenant_id": "6f1c2b0e-3d4a-4b5c-8d6e-7f8091a2b3c4",
+      "at": 1796083200,
+      "registered": {
+        "6f1c2b0e-3d4a-4b5c-8d6e-7f8091a2b3c4": [
+          "test_key"
+        ]
+      }
+    },
+    {
+      "name": "over-long-lifetime",
+      "description": "Signed by test_key with a lifetime of 301 s: refused, never clamped.",
+      "token": "eyJhbGciOiJFZERTQSIsInR5cCI6Imtub3Zhcy1wcmluY2lwYWwrandzIiwia2lkIjoiYmstZGM2ZjAwNDQ5ZjcwMDI0NCJ9.eyJleHAiOjE3OTYwODM1MDEsImdycCI6WyJsaXRpZ2F0aW9uIl0sImlhdCI6MTc5NjA4MzIwMCwianRpIjoidmVjdG9yLXJlZnVzZWQtb3Zlci1sb25nIiwicm9sIjpbXSwic3ViIjoicGVyc29uLW92ZXItbG9uZyIsInRpZCI6IjZmMWMyYjBlLTNkNGEtNGI1Yy04ZDZlLTdmODA5MWEyYjNjNCJ9.0jr6VzGUW72lo11cO-imrZS2ljOKHJ8VplenzLqgFEiSDpxf-7y9x0GCul6-8ToiKiCXCXNgZZcQu1HsTwI6DA",
+      "tenant_id": "6f1c2b0e-3d4a-4b5c-8d6e-7f8091a2b3c4",
+      "at": 1796083200,
+      "registered": {
+        "6f1c2b0e-3d4a-4b5c-8d6e-7f8091a2b3c4": [
+          "test_key"
+        ]
+      }
+    },
+    {
+      "name": "another-tenant",
+      "description": "The platform-default token, presented by another company's certificate. That company has registered the same public key, so the signature and the kid verify there too: only the tid differs, and the tid alone refuses it.",
+      "token": "eyJhbGciOiJFZERTQSIsInR5cCI6Imtub3Zhcy1wcmluY2lwYWwrandzIiwia2lkIjoiYmstZGM2ZjAwNDQ5ZjcwMDI0NCJ9.eyJleHAiOjE3OTYwODMzMjAsImdycCI6WyJociIsImxpdGlnYXRpb24iXSwiaWF0IjoxNzk2MDgzMjAwLCJqdGkiOiJ2ZWN0b3ItMS1wbGF0Zm9ybS1kZWZhdWx0Iiwicm9sIjpbIm1lbWJlciJdLCJzdWIiOiJwZXJzb24tN2YzYSIsInRpZCI6IjZmMWMyYjBlLTNkNGEtNGI1Yy04ZDZlLTdmODA5MWEyYjNjNCJ9.Bg980Qg0q8Rllv4usVxDh6Ez65KDyR825PsMPMFdFBWMdz9hzwDxqQKOVrH2e6-8UMHo48uBetUxBmpIcTP8Bw",
+      "tenant_id": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+      "at": 1796083200,
+      "registered": {
+        "6f1c2b0e-3d4a-4b5c-8d6e-7f8091a2b3c4": [
+          "test_key"
+        ],
+        "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d": [
+          "test_key"
+        ]
+      }
+    },
+    {
+      "name": "expired",
+      "description": "The platform-default token at the first second after its lifetime and the skew.",
+      "token": "eyJhbGciOiJFZERTQSIsInR5cCI6Imtub3Zhcy1wcmluY2lwYWwrandzIiwia2lkIjoiYmstZGM2ZjAwNDQ5ZjcwMDI0NCJ9.eyJleHAiOjE3OTYwODMzMjAsImdycCI6WyJociIsImxpdGlnYXRpb24iXSwiaWF0IjoxNzk2MDgzMjAwLCJqdGkiOiJ2ZWN0b3ItMS1wbGF0Zm9ybS1kZWZhdWx0Iiwicm9sIjpbIm1lbWJlciJdLCJzdWIiOiJwZXJzb24tN2YzYSIsInRpZCI6IjZmMWMyYjBlLTNkNGEtNGI1Yy04ZDZlLTdmODA5MWEyYjNjNCJ9.Bg980Qg0q8Rllv4usVxDh6Ez65KDyR825PsMPMFdFBWMdz9hzwDxqQKOVrH2e6-8UMHo48uBetUxBmpIcTP8Bw",
+      "tenant_id": "6f1c2b0e-3d4a-4b5c-8d6e-7f8091a2b3c4",
+      "at": 1796083350,
+      "registered": {
+        "6f1c2b0e-3d4a-4b5c-8d6e-7f8091a2b3c4": [
+          "test_key"
+        ]
+      }
+    }
+  ]
+}
