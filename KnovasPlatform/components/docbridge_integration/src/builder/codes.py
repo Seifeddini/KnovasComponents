@@ -544,6 +544,12 @@ V2_CODES: Mapping[str, Mapping[str, str]] = {
         "explanation": "Eine Angabe der Aktion fehlt, ist unbekannt oder hat nicht die angemeldete Art.",
         "fix": "Die Änderung mit den angemeldeten Angaben neu vorschlagen.",
     },
+    "conformance_missing": {
+        "title": "Komponente nicht zum Schreiben zugelassen",
+        "explanation": "Die Komponente hat nicht alle Prüfungen bestanden, die das Schreiben abdecken; Knovas Link gibt "
+                       "ihr keinen Schreibauftrag.",
+        "fix": "Die Komponente in einer Version installieren, deren Prüfbericht alle Schreib-Prüfungen bestanden hat.",
+    },
     "staging_unsupported": {
         "title": "Art des Schreibens nicht angeboten",
         "explanation": "Die Komponente bietet für diese Aktion weder direktes Schreiben noch die Prüfung in der Quelle "

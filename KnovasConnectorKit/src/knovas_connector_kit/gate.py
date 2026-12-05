@@ -28,6 +28,14 @@ class WriteLogUnavailable(Exception):
     """The site's write log cannot be written (step 8): nothing goes on."""
 
 
+def write_enrolled(declaration: dict) -> bool:
+    """Whether a declaration enrols its connector for writing: actions declared and every conformance property that
+    covers writing passed (Link's ``jobs.write_enrolled``; connector_protocol.als::EnrolMechanism)."""
+    from knovas_connector_kit.conformance.suite import WRITE_PROPERTIES
+    passed = set(((declaration or {}).get("conformance") or {}).get("passed") or [])
+    return bool((declaration or {}).get("actions")) and set(WRITE_PROPERTIES) <= passed
+
+
 def _deadline(value) -> Optional[float]:
     try:
         t = dt.datetime.fromisoformat(str(value).replace("Z", "+00:00"))
@@ -43,9 +51,13 @@ class LinkGate:
     cannot be written (a full or read-only volume), which Link answers ``failed write_log_unavailable``."""
 
     def __init__(self, connector: Connector, ring: KeyRing, *, tenant: str, serial: str,
-                 clock: Callable[[], int], writable: bool = True, log_writable: bool = True):
+                 clock: Callable[[], int], writable: bool = True, log_writable: bool = True,
+                 check_enrolment: bool = True):
         self.connector, self.ring, self.tenant, self.serial = connector, ring, tenant, serial
         self.clock, self.writable, self.log_writable = clock, writable, log_writable
+        #: Step 7 as Link's (SS-1194): an act reaches only a connector that declared actions and passed every write
+        #: property. The conformance suite turns it off: it runs a connector before the connector has passed.
+        self.check_enrolment = check_enrolment
         #: permit id -> (job content digest, first result or None while it is reserved, job id)
         self.used: dict[str, tuple] = {}
         self.log: list[dict] = []                           # {permit_id, job_id, outcome, code, at}
@@ -79,6 +91,8 @@ class LinkGate:
             return "unreachable", "unreachable"
         if not self.writable:
             return "refused", "write_disabled"
+        if self.check_enrolment and not write_enrolled(self.connector.declaration()):
+            return "refused", "conformance_missing"
         steps, staging = job["args"]["steps"], job["args"]["staging"]
         declared = {a["name"]: a for a in self.connector.declaration()["actions"]}
         for step in steps:
