@@ -429,7 +429,7 @@ def test_a_browser_session_is_never_what_opens_the_export(console, monkeypatch):
 
 def test_the_export_is_the_people_and_roles_as_a_record_stream(console, platform_db, monkeypatch):
     monkeypatch.setenv("PLATFORM_PEOPLE_EXPORT_TOKEN", EXPORT_TOKEN)
-    zora = console.person("zora.zwiebel@kanzlei.ch")
+    zora = console.person("  Zora.Zwiebel@Kanzlei.CH ")
     store = RoleStore(platform_db)
     role = store.create_role(name="Mandat Zwiebel", description="Akten der Mandantin", functions={"approver"})
     store.add_member(role.id, zora.id)
@@ -442,8 +442,8 @@ def test_the_export_is_the_people_and_roles_as_a_record_stream(console, platform
     assert answer.headers["Cache-Control"] == "no-store" and "Set-Cookie" not in answer.headers
     messages = _messages(answer)
     text = answer.data.decode("utf-8")
-    for secret in ("zora", "Zwiebel@", "kanzlei.ch", "chef@", "Quarzwald", "Quarzlicht", "argon2", "Claude Code Test"):
-        assert secret not in text, secret                                      # no address, name or agent name
+    for secret in ("Quarzwald", "Quarzlicht", "argon2", "Claude Code Test", "display_name"):
+        assert secret not in text, secret                                      # no name, password or agent name
 
     records = [m for m in messages if m["type"] == "record"]
     assert [m["type"] for m in messages[-2:]] == ["generation", "state"]
@@ -456,9 +456,10 @@ def test_the_export_is_the_people_and_roles_as_a_record_stream(console, platform
     mine = by_key[f"role:{role.id}"]
     assert mine["payload"]["fields"] == {"name": "Mandat Zwiebel", "description": "Akten der Mandantin",
                                          "kind": "custom", "functions": ["approver"]}
-    assert by_key[f"user:{zora.id}"]["payload"]["fields"] == {"status": "disabled"}
-    assert by_key[f"user:{console.chef.id}"]["payload"]["fields"] == {"status": "active"}
-    assert by_key[f"agent:{agent.id}"]["payload"]["fields"] == {"kind": "external", "status": "active"}
+    # a person's account carries its e-mail address, trimmed and lower-cased (the Brain matches it to a Person by it)
+    assert by_key[f"user:{zora.id}"]["payload"]["fields"] == {"email": "zora.zwiebel@kanzlei.ch", "status": "disabled"}
+    assert by_key[f"user:{console.chef.id}"]["payload"]["fields"] == {"email": "chef@kanzlei.ch", "status": "active"}
+    assert by_key[f"agent:{agent.id}"]["payload"]["fields"] == {"kind": "external", "status": "active"}  # no address
     assistant = AgentStore(platform_db).assistant()
     assert by_key[f"agent:{assistant.id}"]["payload"]["fields"]["kind"] == "assistant"
     member = by_key[f"membership:{role.id}:user:{zora.id}"]

@@ -369,10 +369,16 @@ after the transaction committed. A change that is rolled back sends nothing.
   workers may send two events for one burst; the workflow queues them.
 - **The token.** A fine-grained token on `Seifeddini/KnowledgeBase` with Contents: write and nothing else.
 
-The export carries ids, not people. Per role: name, description, kind (`administration`, `mitglied`, `custom`) and
-functions. Per account and per agent: its status only. Per membership: the role and the member. No e-mail address,
-display name or agent name leaves the Platform. The version of each record is the row's `updated_at` (an agent's
-`revoked_at` or `created_at`). A locked account counts as active.
+The export carries ids, and of a person only the e-mail address. Per role: name, description, kind
+(`administration`, `mitglied`, `custom`) and functions. Per account: its e-mail address (trimmed, lower-cased) and
+status. Per agent: its kind and status, no e-mail address. Per membership: the role and the member. No display name or
+agent name leaves the Platform. The version of each record is the row's `updated_at` (an agent's `revoked_at` or
+`created_at`). A locked account counts as active.
+
+The Brain matches an account to its Person by that e-mail address (the founder's decision, 5 Dec 2026): a role's
+holders become `held_by` edges to the Person whose `email` fact is the same address. An account whose address no
+Person carries gets no edge; the Brain never creates a Person from the export. So the address a person signs in with
+here must be the one on their Person in the Brain (KnowledgeBase `Brain_Mapping_From_CI.md` § 8.3).
 
 The sync that reads the export runs on GitHub's runner (KnowledgeBase, `Brain_Mapping_From_CI.md`, "Platform roles").
 It must reach this Platform over HTTPS. The export token is stored there too, in the GitHub environment

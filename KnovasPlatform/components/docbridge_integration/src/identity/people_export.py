@@ -10,9 +10,9 @@ Records, sorted by their key (``external_id``); every ``version`` is a time in U
 
     role:<id>                          record_kind ``role``: name, description, kind (administration, mitglied,
                                        custom), functions (keys); version ``updated_at``
-    user:<id>                          record_kind ``user``: status (active or disabled; a locked account is active:
-                                       a lock is a failed sign-in, not a change of the organisation); version
-                                       ``updated_at``
+    user:<id>                          record_kind ``user``: email (lower-cased, trimmed), status (active or
+                                       disabled; a locked account is active: a lock is a failed sign-in, not a change
+                                       of the organisation); version ``updated_at``
     agent:<id>                         record_kind ``agent``: kind (assistant or external), status (active or revoked);
                                        version ``revoked_at``, else ``created_at`` (an agent has no ``updated_at``)
     membership:<role id>:user:<id>     record_kind ``membership``: role and member (their record keys), links
@@ -20,9 +20,10 @@ Records, sorted by their key (``external_id``); every ``version`` is a time in U
 
 Load-bearing properties:
 
-    Only what the Brain's mapping needs. No e-mail address, no person's name, no password state, session, access
-    group, Core group or claim. A person is the Platform's stable id; matching it to a Person of the Brain is open
-    (DEC-0094 WS6, "Decisions needed"). An agent's name is left out too, until that decision says what it is matched by.
+    Only what the Brain's mapping needs. A person's account carries its e-mail address, because the Brain matches a
+    Platform account to its Person by e-mail (the founder's decision, 2026-12-05, DEC-0094 WS6); nothing else of the
+    person: no name, password state, session, access group, Core group or claim. An agent has no e-mail address and
+    its name is left out (agents are not matched to Persons).
 
     One snapshot. The four reads run in one read-only transaction at REPEATABLE READ: a role and its members are read
     as of the same moment, and nothing is written.
@@ -45,6 +46,11 @@ DEFAULT_SOURCE = "platform-people"
 SOURCE_KEY = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,62}$")
 
 KINDS = ("role", "user", "agent", "membership")
+
+
+def email_key(value: Any) -> str:
+    """An account's e-mail address as the Brain matches it: trimmed and lower-cased (the column is case-insensitive)."""
+    return str(value or "").strip().lower()
 
 
 def _when(value: Any) -> str:
@@ -72,7 +78,7 @@ def read_stream(conn: Any, source: str = DEFAULT_SOURCE) -> List[Dict[str, Any]]
             "SELECT r.id, r.name::text, r.description, r.kind, r.updated_at, "
             "ARRAY(SELECT f.function FROM tenant_role_functions f WHERE f.role_id = r.id ORDER BY f.function) "
             "FROM tenant_roles r").fetchall()
-        users = conn.execute("SELECT id, status, updated_at FROM users").fetchall()
+        users = conn.execute("SELECT id, email::text, status, updated_at FROM users").fetchall()
         agents = conn.execute("SELECT id, kind, created_at, revoked_at FROM agents").fetchall()
         members = conn.execute(
             "SELECT role_id, 'user', user_id, added_at FROM tenant_role_members "
@@ -83,9 +89,9 @@ def read_stream(conn: Any, source: str = DEFAULT_SOURCE) -> List[Dict[str, Any]]
         records.append(_record(source, "role", f"role:{ident}", updated_at,
                                {"name": name, "description": description or "", "kind": kind,
                                 "functions": [str(f) for f in functions or ()]}))
-    for ident, status, updated_at in users:
+    for ident, email, status, updated_at in users:
         records.append(_record(source, "user", f"user:{ident}", updated_at,
-                               {"status": "disabled" if status == "disabled" else "active"}))
+                               {"email": email_key(email), "status": "disabled" if status == "disabled" else "active"}))
     for ident, kind, created_at, revoked_at in agents:
         records.append(_record(source, "agent", f"agent:{ident}", revoked_at or created_at,
                                {"kind": kind, "status": "revoked" if revoked_at else "active"}))

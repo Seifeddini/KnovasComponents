@@ -425,9 +425,9 @@ contract:
     promises:
     - id: L2-PLATFORM-ROLES/http.GET.api.platform-people.v1.stream/P-1
       statement: 'Connector protocol 2.0 messages, one snapshot, nothing written: a record per role (name, description,
-        kind, functions), account and agent (status only) and membership (role and member ids), then generation and state.
-        The version is the row''s updated_at (an agent''s revoked_at or created_at). No e-mail address, display name or
-        agent name.'
+        kind, functions), account (e-mail address, trimmed and lower-cased, and status), agent (kind and status) and
+        membership (role and member ids), then generation and state. The version is the row''s updated_at (an agent''s
+        revoked_at or created_at). No display name, agent name or agent e-mail address.'
       risk_class: standard
       evidence:
       - kind: test
