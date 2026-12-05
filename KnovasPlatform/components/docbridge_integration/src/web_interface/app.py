@@ -2708,6 +2708,18 @@ def create_app(config_path: Optional[str] = None):
         install_agent_delivery(app, gate=identity_gate, client=api_client, signer=broker_signer,
                                tenant_id=str(api_client.customer_id), settings=settings_resolver)
 
+        # The Brain follows people and roles (DEC-0094 point 4, WS6): after a committed change of a person, an agent,
+        # a role or a membership, one repository_dispatch platform-people-changed per burst (identity.people_changes,
+        # hooked into the one audit insert), and the read-only export the sync run reads, GET
+        # /internal/brain/people-export behind its own bearer token (contracts C1, C2). Both off while unset.
+        from identity.people_changes import install_people_changes
+        from web_interface.brain_people_routes import ENDPOINTS as _PEOPLE_ENDPOINTS
+        from web_interface.brain_people_routes import create_brain_people_blueprint
+
+        install_people_changes(app, gate=identity_gate, settings=settings_resolver)
+        app.register_blueprint(create_brain_people_blueprint(identity_gate, settings=settings_resolver))
+        identity_gate.allow_bearer_endpoints(_PEOPLE_ENDPOINTS)
+
     # Sync from GitHub (KC-0.2): the tenant's Brain from its knowledge base through the installed brain-runner
     # package, read-only token from the settings, written with the tenant's certificate. Per tenant storage under
     # brain_sync.storage_dir; history in the platform database, so only with identity on.

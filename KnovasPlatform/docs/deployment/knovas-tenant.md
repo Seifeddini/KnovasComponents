@@ -168,6 +168,9 @@ section; the API behind it (`/api/settings/platform`) answers 403 to anyone else
 | Definitionsbündel | `views.config_source` | `VIEWS_CONFIG_SOURCE` | this tenant |
 | Rollen und Profile | `views.profile_roles` | `VIEWS_PROFILE_ROLES` | this tenant |
 | Token für die Wissensbasis (GitHub) | `views.change_requests.github_token` | `KB_GITHUB_TOKEN`, or the file `views.change_requests.github_token_file` when it exists | this tenant |
+| Repository für die Brain-Synchronisation | `brain_sync.dispatch_repository` | `BRAIN_SYNC_DISPATCH_REPO` (Knovas: `Seifeddini/KnowledgeBase`) | this tenant |
+| Token für die Brain-Synchronisation (GitHub) | `brain_sync.dispatch_token` | `BRAIN_SYNC_DISPATCH_TOKEN` | this tenant |
+| Token für den Personen-Export (Brain) | `brain_sync.people_export_token` | `BRAIN_PEOPLE_EXPORT_TOKEN` | this tenant |
 | Lesebudget der Systemkarte | `views.map_fact_budget` | `VIEWS_MAP_FACT_BUDGET` | the installation |
 | Gültigkeit des Graph-Abbilds | `views.ttl_seconds` | `VIEWS_TTL_SECONDS` | the installation |
 | Gültigkeit der Definitionen | `views.definitions_ttl_seconds` | `VIEWS_DEFINITIONS_TTL_SECONDS` | the installation |
@@ -638,6 +641,16 @@ VIEWS_KB_SAMPLE_EDGES_PATH=docs/ModernDocs/client-zero/ontology/sample.yaml
 # Leave both empty here, and never fill them on the settings page.
 BRAIN_SYNC_REPOSITORY=
 BRAIN_SYNC_CONFIG_PATH=
+
+# The Brain follows people and roles (DEC-0094 point 4, WS6): after each committed change of people, agents, roles or
+# memberships the Platform sends repository_dispatch platform-people-changed to the knowledge base, whose brain-sync run
+# then reads GET /internal/brain/people-export with the export token. Off while unset; the tokens may instead be saved
+# on the settings page (Einstellungen). The dispatch token: fine-grained, this repository only, Contents read and
+# write. The export token: a long random value (openssl rand -hex 32), also stored in KnowledgeBase as the secret
+# PLATFORM_PEOPLE_EXPORT_TOKEN, beside PLATFORM_BASE_URL (this Platform's address, reachable from the CI runner).
+BRAIN_SYNC_DISPATCH_REPO=Seifeddini/KnowledgeBase
+# BRAIN_SYNC_DISPATCH_TOKEN=<typed here or on the settings page, never in a chat>
+# BRAIN_PEOPLE_EXPORT_TOKEN=<typed here or on the settings page, never in a chat>
 
 # Brain Builder sites (DEC-0056 A1, S-6): production's Secure API does not sign at enrolment; a Knovas admin signs
 # each site's request. Link learns the client CA at enrolment; nginx (4.8) verifies Link with the same file.

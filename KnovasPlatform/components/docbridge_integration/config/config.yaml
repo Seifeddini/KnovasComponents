@@ -370,6 +370,10 @@ brain_sync:
   branch: "${BRAIN_SYNC_BRANCH:-master}"
   config_path: "${BRAIN_SYNC_CONFIG_PATH:-}"
   github_token_file: "${BRAIN_SYNC_GITHUB_TOKEN_FILE:-/app/secrets/brain_sync_github_token}"
+  # The Brain follows people and roles (DEC-0094, WS6): the repository told of each committed change of people, roles
+  # or memberships (repository_dispatch platform-people-changed), with BRAIN_SYNC_DISPATCH_TOKEN; the export's token is
+  # BRAIN_PEOPLE_EXPORT_TOKEN. No default: off until the deployment or the settings page sets them.
+  dispatch_repository: "${BRAIN_SYNC_DISPATCH_REPO:-}"
   # Per tenant: the source cache, the runner's state, the fetched configuration, plans and outputs.
   storage_dir: "${BRAIN_SYNC_STORAGE_DIR:-/app/data/brain-sync}"
 

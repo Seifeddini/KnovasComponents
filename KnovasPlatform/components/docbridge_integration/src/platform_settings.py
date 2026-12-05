@@ -163,6 +163,23 @@ REGISTRY: Dict[str, Setting] = {s.key: s for s in (
             "Nur Lesen: Contents (read) auf diesem Repository, sonst nichts. Geschrieben wird mit dem Zertifikat des "
             "Mandanten. Wird nur geschrieben, nie angezeigt.",
             "secret", "tenant", env=("BRAIN_SYNC_GITHUB_TOKEN",), file_key="brain_sync.github_token_file"),
+    # The Brain follows people and roles (DEC-0094 point 4, WS6; identity/people_changes.py, brain_people_routes.py):
+    # a dispatch to the knowledge base's repository after a committed change, and the export its sync run reads.
+    # No product default for the repository (V1-G4): the tenant's deployment names it. Off while unset.
+    Setting("brain_sync.dispatch_repository", "Repository für die Brain-Synchronisation",
+            "Das GitHub-Repository (<owner>/<name>), dem die Plattform nach jeder gespeicherten Änderung an Personen, "
+            "Agenten, Rollen oder Mitgliedschaften meldet, dass sie sich geändert haben (repository_dispatch "
+            "platform-people-changed; nur Ids, nie Namen oder Adressen). Leer: keine Meldung.",
+            "text", "tenant", env=("BRAIN_SYNC_DISPATCH_REPO",), check=_repository),
+    Setting("brain_sync.dispatch_token", "Token für die Brain-Synchronisation (GitHub)",
+            "Ein fein eingeschränkter Token nur für dieses Repository, Recht Contents: Lesen und Schreiben (das braucht "
+            "GitHub für repository_dispatch), sonst nichts. Leer: keine Meldung. Wird nur geschrieben, nie angezeigt.",
+            "secret", "tenant", env=("BRAIN_SYNC_DISPATCH_TOKEN",)),
+    Setting("brain_sync.people_export_token", "Token für den Personen-Export (Brain)",
+            "Mit diesem Token liest die Synchronisation des Brain GET /internal/brain/people-export: Personen, Agenten, "
+            "Rollen und Mitgliedschaften als Ids, nie Namen oder Adressen. Leer: die Adresse antwortet 404. Wird nur "
+            "geschrieben, nie angezeigt.",
+            "secret", "tenant", env=("BRAIN_PEOPLE_EXPORT_TOKEN",)),
     Setting("builder.assistant.api_key", "Schlüssel für die Claude API",
             "Für den Ansichten-Assistenten im Brain Builder: er schreibt Ansichten aus einer Beschreibung. Claude "
             "bekommt nur die Definitionen des Arbeitsbereichs und die Beschreibung, nie Daten des Mandanten. "

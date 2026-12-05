@@ -9,6 +9,13 @@ only their id. An audit entry has to stay legible after the account is deleted,
 and a dangling uuid is not an answer to "who did this?". The id is kept too, so
 a live account can still be joined.
 
+Every row is written by ``_insert``, the one place an audit row is inserted (``record``, ``record_or_raise`` and the
+agent store's rows go through it). That makes it the place where the Brain learns that people or roles changed
+(DEC-0094 point 4, workstream WS6): a row of ``people_changes.PEOPLE_ACTIONS`` with outcome ``ok`` is handed, by its
+id, to the app's ``people_changes.PeopleDispatcher``, which sends ``platform-people-changed`` once the row is visible
+from a connection of its own -- that is, once the change's transaction committed. Handing it over never raises and
+never waits.
+
 Plan: docs/superpowers/plans/2026-08-14-section-b-buildout.md (KC-F2, KC-B5-1)
 """
 from __future__ import annotations
@@ -44,22 +51,18 @@ def record(
     e-mail with it.
     """
     try:
-        conn.execute(
-            "INSERT INTO audit_log (actor_user_id, actor_email_snapshot, action, "
-            "target_type, target_id, outcome, request_id, ip, user_agent, detail) "
-            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
-            (
-                str(actor.id) if actor is not None else None,
-                actor.email if actor is not None else None,
-                action,
-                target_type,
-                target_id,
-                outcome,
-                request_id,
-                ip,
-                user_agent,
-                json.dumps(dict(detail or {})),
-            ),
+        _insert(
+            conn,
+            actor_id=str(actor.id) if actor is not None else None,
+            actor_email=actor.email if actor is not None else None,
+            action=action,
+            target_type=target_type,
+            target_id=target_id,
+            outcome=outcome,
+            detail=detail,
+            request_id=request_id,
+            ip=ip,
+            user_agent=user_agent,
         )
     except Exception as exc:  # noqa: BLE001
         logger.error("AUDIT WRITE FAILED action=%s target_type=%s %s",
@@ -88,19 +91,90 @@ def record_or_raise(
     The row is the one ``record`` writes, ``actor_email_snapshot`` included;
     ``record`` itself stays best effort for every other action.
     """
-    conn.execute(
+    _insert(
+        conn,
+        actor_id=str(actor.id) if actor is not None else None,
+        actor_email=actor.email if actor is not None else None,
+        action=action,
+        target_type=target_type,
+        target_id=target_id,
+        outcome=outcome,
+        detail=detail,
+    )
+
+
+def record_by_id_or_raise(
+    conn: Any,
+    *,
+    action: str,
+    actor_id: Any | None,
+    target_type: str,
+    target_id: str,
+    detail: Mapping[str, Any] | None = None,
+) -> None:
+    """``record_or_raise`` for a writer that holds the actor's id only (the agent store, RB-6/RB-7): no e-mail
+    snapshot, outcome ``ok``. Call it inside the change's transaction; its error rolls the change back."""
+    _insert(
+        conn,
+        actor_id=str(actor_id) if actor_id is not None else None,
+        actor_email=None,
+        action=action,
+        target_type=target_type,
+        target_id=target_id,
+        outcome="ok",
+        detail=detail,
+    )
+
+
+def _insert(
+    conn: Any,
+    *,
+    actor_id: str | None,
+    actor_email: str | None,
+    action: str,
+    target_type: str | None,
+    target_id: str | None,
+    outcome: str,
+    detail: Mapping[str, Any] | None,
+    request_id: str | None = None,
+    ip: str | None = None,
+    user_agent: str | None = None,
+) -> None:
+    """Insert one row; its errors are the caller's (``record`` swallows them, the others raise).
+
+    The one INSERT into ``audit_log``. After it, the row's id goes to ``people_changes.noted``, which keeps it only
+    for an action of the people set with outcome ``ok`` and never raises: the hook that tells the Brain about a
+    committed change of a person, a role or a membership (DEC-0094 point 4).
+    """
+    cursor = conn.execute(
         "INSERT INTO audit_log (actor_user_id, actor_email_snapshot, action, "
-        "target_type, target_id, outcome, detail) VALUES (%s, %s, %s, %s, %s, %s, %s)",
+        "target_type, target_id, outcome, request_id, ip, user_agent, detail) "
+        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id",
         (
-            str(actor.id) if actor is not None else None,
-            actor.email if actor is not None else None,
+            actor_id,
+            actor_email,
             action,
             target_type,
             target_id,
             outcome,
+            request_id,
+            ip,
+            user_agent,
             json.dumps(dict(detail or {})),
         ),
     )
+    from identity import people_changes
+
+    people_changes.noted(action, outcome, _returned_id(cursor))
+
+
+def _returned_id(cursor: Any) -> int | None:
+    """The id ``RETURNING id`` gave, or None (a test double's cursor without rows)."""
+    try:
+        row = cursor.fetchone()
+        return int(row[0]) if row else None
+    except Exception:  # noqa: BLE001 - only a stand-in connection has no such row
+        return None
 
 def _error_code(exc: BaseException) -> str:
     """The exception's type and, from psycopg, the SQLSTATE and the constraint's
