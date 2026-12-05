@@ -1477,12 +1477,32 @@ def create_app(config_path: Optional[str] = None):
             'builder_nav': _builder_nav(),
         }
 
+    def _greeting() -> str:
+        """The start page's greeting (the founder, 2026-11-30, as in the investor pitch): "Guten Morgen, Anna" by
+        the time of day in Switzerland and the signed-in person's first name (academic titles such as "lic. iur."
+        or "MLaw" passed over); "Hallo" when no name is known. Plain text: the template escapes it."""
+        from datetime import datetime as _dt
+        from zoneinfo import ZoneInfo
+
+        hour = _dt.now(ZoneInfo('Europe/Zurich')).hour
+        salute = 'Guten Morgen' if 5 <= hour < 11 else ('Guten Tag' if hour < 18 else 'Guten Abend')
+        name = ''
+        if identity_gate is not None:
+            try:
+                name = str(getattr(identity_gate.current_user(), 'display_name', '') or '')
+            except Exception:  # noqa: BLE001 - no person, no name: the greeting stays general
+                name = ''
+        titles = {'mlaw', 'blaw', 'msc', 'bsc', 'ma', 'ba', 'llm', 'mba'}
+        first = next((word for word in name.split() if not word.endswith('.') and word.lower() not in titles), '')
+        return f'{salute}, {first}' if first else 'Hallo'
+
     @app.route('/')
     def index():
         """Main search page."""
         _load_search_enrichment(config)
         return render_template(
             'index.html',
+            greeting=_greeting(),
             active_nav='suche',
             **_sidebar_context(),
             app_title=web_app_title,

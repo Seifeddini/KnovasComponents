@@ -120,8 +120,8 @@ def test_a_lead_in_stands_above_the_statements_and_the_titles_are_clean(alice_cl
     main = _main(alice_client, _chat_id(_ask(alice_client, "Welche Frist?")))
     assert _replies(main) == [LEAD]
     assert main.index("ask-reply") < main.index("ask-statement")
-    head = re.search(r'<span class="ask-quote-doc" dir="auto">(.*?)</span>', main).group(1)
-    assert html_lib.unescape(head) == SHOWN[0]                                   # under the statement too
+    head = re.search(r'<h3 class="ask-quote-doc" dir="auto">(.*?)</h3>', main).group(1)
+    assert html_lib.unescape(head) == SHOWN[0]                                   # in the source panel too
     assert len(_sources(main)) == 7 and _sources(main)[0] == "1 " + SHOWN[0] + " , S. 1"   # Quellen: all
 
 

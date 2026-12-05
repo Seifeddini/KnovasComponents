@@ -89,12 +89,57 @@ def test_a_single_hop_between_cited_nodes_is_drawn_and_named_only_when_a_cited_p
     assert by_id(graph)["akte-1"]["name"] == "2024-017 Huber gegen Rueegg"
 
 
-def test_a_node_joined_to_one_cited_node_only_is_left_out():
+def test_a_node_joined_to_one_cited_node_only_is_left_out_unless_a_cited_passage_names_it():
+    session = session_for(FakeCore())
+    session.find_nodes("Keller Erbteilung")                          # 1: akte-2, a short passage
+    session.find_nodes("Keller Erben")                               # 2: p-3, a short passage
+    graph = ag.build_graph(session, cite(session, 1, 2))
+    assert set(by_id(graph)) == {"akte-2", "p-3"}                    # ma-1, re-1: one cited neighbour each, unnamed
+    # read with its connections, akte-2's passage names ma-1 and re-1: they hang on it (2026-11-30, the people on a
+    # matter); they come after the cited nodes, with their names and their edges
     session = session_for(FakeCore())
     session.read_node("akte-2")                                      # 1
     session.read_node("p-3")                                         # 2
     graph = ag.build_graph(session, cite(session, 1, 2))
-    assert set(by_id(graph)) == {"akte-2", "p-3"}                    # ma-1, re-1: one cited neighbour each
+    assert [(n["id"], n["cited"]) for n in graph["nodes"]] == [("akte-2", True), ("p-3", True), ("ma-1", False),
+                                                                ("re-1", False)]
+    assert by_id(graph)["ma-1"]["name"] == "Dr. Markus Baer"
+    assert edge_set(graph) == {("akte-2", "mandant", "p-3"), ("akte-2", "verantwortlich", "ma-1"),
+                               ("re-1", "rechnung_von", "akte-2")}
+
+
+def test_a_matter_cited_alone_draws_the_people_its_passage_names():
+    session = session_for(FakeCore())
+    session.read_node("akte-3")                                      # 1: "verantwortlich -> ...: Dr. Markus Baer"
+    graph = ag.build_graph(session, cite(session, 1))
+    assert graph == {"nodes": [{"id": "akte-3", "name": "2023-090 Moser Mietrecht", "type": "Akte", "cited": True,
+                                "passage": 1},
+                               {"id": "ma-1", "name": "Dr. Markus Baer", "type": "Mitarbeiter", "cited": False}],
+                     "edges": [{"from": "akte-3", "to": "ma-1", "relation": "verantwortlich"}]}
+
+
+def _topology(names, edges):
+    """A topology of ``names`` (id -> name) and ``edges`` ((from, relation, to)), as GraphSession reads it."""
+    out, inc = {}, {}
+    for source, relation, target in edges:
+        out.setdefault(source, []).append((relation, target))
+        inc.setdefault(target, []).append((relation, source))
+    return SimpleNamespace(nodes={k: SimpleNamespace(name=v) for k, v in names.items()}, out=out, inc=inc)
+
+
+def test_named_neighbours_in_the_order_the_passages_name_them_never_a_cited_one_or_a_short_name():
+    topo = _topology({"akte": "2024-017 Meierhans ./. Rueegg", "rueegg": "Rueegg Haustechnik",
+                      "meier": "Meierhans Bau AG", "baer": "Dr. iur. Markus Baer", "marti": "MLaw Nadia Marti",
+                      "ab": "AB", "other": "Nicht genannt"},
+                     [("akte", "mandant", "meier"), ("akte", "gegenpartei", "rueegg"), ("akte", "ausgeschlossen", "marti"),
+                      ("akte", "verantwortlich", "baer"), ("ab", "x", "akte"), ("other", "y", "akte")])
+    texts = ["Partei: Rueegg Haustechnik",
+             "Akte: 2024-017\nmandant -> Partei (1): Meierhans Bau AG\ngegenpartei -> Partei (1): Rueegg Haustechnik\n"
+             "verantwortlich -> Mitarbeiter (1): Dr. iur. Markus Baer\nausgeschlossen -> Mitarbeiter (1): "
+             "MLaw Nadia Marti\nx <- T (1): AB"]
+    assert ag.named_neighbours(topo, ["rueegg", "akte"], texts) == ["meier", "baer", "marti"]
+    assert ag.named_neighbours(topo, ["akte"], texts) == ["rueegg", "meier", "baer", "marti"]
+    assert ag.named_neighbours(topo, ["akte"], []) == []
 
 
 class StarCore(FakeCore):
@@ -164,8 +209,8 @@ def test_at_most_thirty_nodes_and_sixty_edges_the_cited_first():
 def test_fewer_than_two_nodes_or_no_topology_is_no_graph():
     session = session_for(FakeCore())
     assert ag.build_graph(session, []) is None                       # nothing read
-    session.read_node("akte-3")
-    assert ag.build_graph(session, cite(session, 1)) is None         # one node, no count
+    session.find_nodes("Moser")
+    assert ag.build_graph(session, cite(session, 1)) is None         # one node, no count, no neighbour named
     document = Passage(number=1, pointer="Akten/x.docx", title="x.docx", page=None, text="Text")
     assert ag.build_graph(session, [document]) is None
 
@@ -363,28 +408,10 @@ def test_the_drawing_script_parses():
 
 
 
-# --- moving the nodes (the founder, 2026-11-28) ----------------------------------------------------------------------
+# --- the story look (2026-11-30): spine, bus, pills with step numbers, the steps played once ----------------------
 
 
-CSS = WEB / "static" / "css" / "ask.css"
-
-
-def test_the_script_moves_nodes_with_pointer_events_and_the_keyboard_and_resets_the_layout():
-    source = GRAPH_JS.read_text(encoding="ascii")
-    for handler in ("'pointerdown'", "'pointermove'", "'pointerup'", "'pointercancel'", "setPointerCapture",
-                    "'keydown'", "'dragstart'", "'click'"):
-        assert handler in source, handler
-    assert "Anordnung zur" + "\\" + "u00fccksetzen" in source                  # the script is ASCII: an escape
-    # a drag is no click: the click after a drag is stopped, and only then
-    assert re.search(r"if \(dragged\) \{ event\.preventDefault\(\); event\.stopPropagation\(\); \}", source)
-    # positions live in the page only
-    assert "localStorage" not in source and "sessionStorage" not in source and "document.cookie" not in source
-
-
-def test_the_svg_takes_the_touch_so_the_page_does_not_scroll_while_dragging():
-    css = CSS.read_text(encoding="utf-8")
-    rule = re.search(r"\.ask-graph-svg \{ touch-action: none;[^}]*\}", css)
-    assert rule and "user-select: none" in rule.group(0)
+GRAPH_CSS = WEB / "static" / "css" / "ask_graph.css"
 
 
 def _node(script):
@@ -392,101 +419,114 @@ def _node(script):
     program = ("globalThis.document = { querySelectorAll: function () { return []; } };\n"
                f"require({json.dumps(str(GRAPH_JS))});\n"
                "var g = globalThis.knovasAskGraph;\n" + script)
-    result = subprocess.run(["node", "-e", program], capture_output=True, text=True, timeout=60)
+    result = subprocess.run(["node", "-e", program], capture_output=True, encoding="utf-8", timeout=60)
     assert result.returncode == 0, result.stderr
     return json.loads(result.stdout)
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
-def test_a_press_under_four_pixels_is_a_click_and_more_is_a_drag():
-    seen = _node("console.log(JSON.stringify([g.DRAG_PX, g.isDrag(0, 0), g.isDrag(3, 0), g.isDrag(2, 2),"
-                 " g.isDrag(4, 0), g.isDrag(3, 3), g.isDrag(-5, 0)]));")
-    assert seen == [4, False, False, False, True, True, True]
+DEMO = {"nodes": [{"id": "rue", "label": "Rueegg Haustechnik", "type": "Partei", "cited": True, "passage": 1},
+                  {"id": "akte", "label": "2024-017 Meierhans Bau AG ./. Rueegg, Werklohn und Maengelruege Neubau",
+                   "type": "Akte", "cited": True, "passage": 2},
+                  {"id": "mei", "label": "Meierhans Bau AG", "type": "Partei", "cited": False},
+                  {"id": "bae", "label": "Dr. iur. Markus Baer", "type": "Mitarbeiter", "cited": False},
+                  {"id": "zim", "label": "MLaw Luca Zimmermann", "type": "Mitarbeiter", "cited": False},
+                  {"id": "mar", "label": "MLaw Nadia Marti", "type": "Mitarbeiter", "cited": False}],
+        "edges": [{"from": "akte", "to": "mei", "relation": "mandant"},
+                  {"from": "akte", "to": "rue", "relation": "gegenpartei"},
+                  {"from": "akte", "to": "bae", "relation": "verantwortlich"},
+                  {"from": "akte", "to": "zim", "relation": "sachbearbeitung"},
+                  {"from": "akte", "to": "mar", "relation": "ausgeschlossen"}],
+        "story": {"subject": "rue", "hub": "akte", "steps": [
+            {"n": 1, "title": "a", "flag": False, "nodes": ["rue"], "edges": [["akte", "rue", "gegenpartei"]]},
+            {"n": 2, "title": "b", "flag": False, "nodes": ["akte", "mei"], "edges": [["akte", "mei", "mandant"]]},
+            {"n": 3, "title": "c", "flag": False, "nodes": ["akte", "bae", "zim"],
+             "edges": [["akte", "bae", "verantwortlich"], ["akte", "zim", "sachbearbeitung"]]},
+            {"n": 4, "title": "d", "flag": True, "nodes": ["akte", "mar"],
+             "edges": [["akte", "mar", "ausgeschlossen"]]}]}}
+
+
+def _plan(graph, width=600):
+    return _node(f"var p = g.plan({json.dumps(graph)}, {width});\n"
+                 "console.log(JSON.stringify({rows: p.rows, height: p.height, subject: p.subject, hub: p.hub,"
+                 " nodes: p.nodes.map(function (n) { return [n.id, n.row, n.x, n.y, n.step, n.always]; }),"
+                 " edges: p.edges.map(function (e) { return [e.from, e.to, e.relation, e.kind, e.step, e.exclusion]; }),"
+                 " trunk: p.trunk}));")
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
-def test_the_arrow_keys_move_a_node_and_shift_moves_it_further():
-    seen = _node("console.log(JSON.stringify(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Enter', 'a']"
-                 ".map(function (k) { return [g.keyStep(k, false), g.keyStep(k, true)]; })));")
-    assert seen == [[[-8, 0], [-32, 0]], [[8, 0], [32, 0]], [[0, -8], [0, -32]], [[0, 8], [0, 32]],
-                    [None, None], [None, None]]
+def test_the_demo_story_runs_left_to_right_with_the_people_on_a_bus_below_the_matter():
+    seen = _plan(DEMO)
+    assert seen["subject"] == "rue" and seen["hub"] == "akte" and seen["rows"] == 2
+    rows = {}
+    for node_id, row, x, _y, step, always in seen["nodes"]:
+        rows.setdefault(row, []).append((x, node_id, step, always))
+    assert [n for _x, n, _s, _a in sorted(rows[1])] == ["rue", "akte", "mei"]           # the spine, left to right
+    assert [n for _x, n, _s, _a in sorted(rows[2])] == ["bae", "zim", "mar"]
+    assert {n: (s, a) for _x, n, s, a in rows[1] + rows[2]} == {
+        "rue": (1, True), "akte": (2, True), "mei": (2, False), "bae": (3, False), "zim": (3, False), "mar": (4, False)}
+    assert len({y for _n, row, _x, y, _s, _a in seen["nodes"] if row == 1}) == 1        # one horizontal row
+    kinds = {e[2]: (e[3], e[4], e[5]) for e in seen["edges"]}
+    assert kinds == {"gegenpartei": ("spine", 1, False), "mandant": ("spine", 2, False),
+                     "verantwortlich": ("drop", 3, False), "sachbearbeitung": ("drop", 3, False),
+                     "ausgeschlossen": ("drop", 4, True)}
+    assert seen["trunk"]["step"] == 3
+    assert _plan(DEMO) == seen                                                          # deterministic
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
-def test_a_dragged_node_stays_inside_the_box():
-    box = {"width": 600, "height": 320, "side": 15, "top": 15, "bottom": 31}
-    seen = _node(f"var box = {json.dumps(box)};\n"
-                 "console.log(JSON.stringify([g.keepInside(-50, -50, box), g.keepInside(900, 900, box),"
-                 " g.keepInside(300.4, 100.6, box)]));")
-    assert seen == [{"x": 15, "y": 15}, {"x": 585, "y": 289}, {"x": 300, "y": 101}]
+def test_an_older_answer_without_a_story_is_one_step_around_the_most_joined_node():
+    seen = _plan({"nodes": DEMO["nodes"], "edges": DEMO["edges"]})
+    assert seen["subject"] == "rue" and seen["hub"] == "akte"                            # first cited, most edges
+    assert {n[4] for n in seen["nodes"]} == {1} and {e[4] for e in seen["edges"]} == {1}
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
-def test_the_layout_stays_the_same_picture_for_the_same_graph():
-    graph = json.dumps(GRAPH)
-    seen = _node(f"var graph = {graph};\n"
-                 "var one = g.layout(graph.nodes, graph.edges, 640, 320);\n"
-                 "var two = g.layout(graph.nodes, graph.edges, 640, 320);\n"
-                 "console.log(JSON.stringify([one, two]));")
-    assert seen[0] == seen[1] and len(seen[0]) == 3
-
-
-# --- the labels where they cover nothing (the founder, 2026-11-28: "the texts and edges overlap") ----------------
-
-
-def _overlap(a, b):
-    w = min(a["x2"], b["x2"]) - max(a["x1"], b["x1"])
-    h = min(a["y2"], b["y2"]) - max(a["y1"], b["y1"])
-    return w > 0 and h > 0
+def test_a_subject_that_is_the_hub_stands_alone_centred_and_a_long_second_row_breaks_into_a_third():
+    nodes = [{"id": "hub", "label": "Mitte", "type": "T", "cited": True, "passage": 1}]
+    nodes += [{"id": f"n{i}", "label": f"Knoten {i}", "type": "U", "cited": False} for i in range(7)]
+    graph = {"nodes": nodes, "edges": [{"from": "hub", "to": f"n{i}", "relation": "r"} for i in range(7)],
+             "story": {"subject": "hub", "hub": "hub", "steps": [
+                 {"n": 1, "title": "", "flag": False, "nodes": ["hub", "n3"], "edges": [["hub", "n3", "r"]]}]}}
+    seen = _plan(graph, 600)
+    assert seen["rows"] == 3
+    assert [(n[0], n[2]) for n in seen["nodes"] if n[1] == 1] == [("hub", 300)]
+    second = [n[0] for n in seen["nodes"] if n[1] == 2]
+    assert len(second) == 5 and second[0] == "n3"                                       # the lit one first
+    assert sum(1 for n in seen["nodes"] if n[1] == 3) == 2
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
-def test_crowded_node_labels_move_to_free_sides_and_stay_inside_the_drawing():
-    geo = {"width": 400, "height": 300,
-           "nodes": [{"x": 150 + 40 * i, "y": 150, "r": 7, "half": 7, "w": 110, "hidden": False} for i in range(3)]
-           + [{"x": 8, "y": 292, "r": 7, "half": 7, "w": 120, "hidden": False}],
-           "edges": []}
-    placed = _node(f"console.log(JSON.stringify(g.placeLabels({json.dumps(geo)})));")
-    boxes = [spot["box"] for spot in placed["nodes"]]
-    assert [spot["side"] for spot in placed["nodes"]][:3] == ["below", "above", "right"]
-    assert not any(_overlap(a, b) for i, a in enumerate(boxes) for b in boxes[i + 1:])
-    assert all(b["x1"] >= 1 and b["y1"] >= 1 and b["x2"] <= 399 and b["y2"] <= 299 for b in boxes)
+def test_the_steps_show_cumulatively_while_playing_and_a_highlight_dims_the_rest():
+    seen = _node("var m = [{kind: 'play', upto: 2}, {kind: 'focus', n: 3}, {kind: 'rest'}];\n"
+                 "console.log(JSON.stringify(m.map(function (mode) { return [[1, false], [2, false], [3, false],"
+                 " [4, false], [0, false], [0, true]].map(function (c) { return g.visibility(c[0], c[1], mode); });"
+                 " })));")
+    assert seen == [["on", "on", "off", "off", "off", "on"],
+                    ["past", "past", "on", "dim", "dim", "on"],
+                    ["on", "on", "on", "on", "context", "on"]]
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
-def test_an_edge_label_avoids_node_labels_and_waits_for_hover_only_in_the_whole_graph():
-    node = {"x": 200, "y": 100, "r": 7, "half": 7, "w": 80, "hidden": False}
-    other = {"x": 200, "y": 200, "r": 7, "half": 7, "w": 80, "hidden": False}
-    edge = {"p": {"x": 200, "y": 100}, "c": {"x": 200, "y": 150}, "q": {"x": 200, "y": 200}, "w": 70, "hidden": False}
-    geo = {"width": 400, "height": 300, "nodes": [node, other], "edges": [dict(edge, keep=False)]}
-    placed = _node(f"console.log(JSON.stringify(g.placeLabels({json.dumps(geo)})));")
-    spot = placed["edges"][0]
-    assert spot["crowded"] is False
-    assert not any(_overlap(spot["box"], n["box"]) for n in placed["nodes"])
-    # no free spot at all: the whole graph waits for hover, the selection shows it where it covers least
-    tight = {"width": 60, "height": 60, "nodes": [], "edges": [dict(edge, p={"x": 5, "y": 30}, c={"x": 30, "y": 30},
-                                                                      q={"x": 55, "y": 30}, w=200, keep=False)]}
-    assert _node(f"console.log(JSON.stringify(g.placeLabels({json.dumps(tight)})));")["edges"][0]["crowded"] is True
-    tight["edges"][0]["keep"] = True
-    assert _node(f"console.log(JSON.stringify(g.placeLabels({json.dumps(tight)})));")["edges"][0]["crowded"] is False
+def test_exclusions_wrapped_names_and_type_colours():
+    seen = _node("console.log(JSON.stringify([g.isExclusion('ausgeschlossen'), g.isExclusion('Informationsschranke'),"
+                 " g.isExclusion('verantwortlich'), g.wrapWords('2024-017 Meierhans Bau AG ./. Rueegg, Werklohn', 20, 2),"
+                 " g.wrapWords('Kurz', 20, 2), g.colour('Akte') === g.colour('Akte')]));")
+    assert seen[:3] == [True, True, False]
+    assert seen[3][0] == "2024-017 Meierhans" and len(seen[3]) == 2 and len(seen[3][1]) == 19
+    assert seen[3][1].startswith("Bau AG ./. Rueegg,") and seen[4] == ["Kurz"] and seen[5] is True
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
-def test_the_geometry_helpers():
-    seen = _node("var box = {x1: 10, y1: 10, x2: 20, y2: 20};\n"
-                 "console.log(JSON.stringify([g.segmentHitsBox(0, 15, 30, 15, box), g.segmentHitsBox(0, 0, 5, 30, box),"
-                 " g.segmentHitsBox(12, 12, 13, 13, box), g.arcBend(0, 1), g.arcBend(0, 2), g.arcBend(1, 2),"
-                 " g.boxHeight(3), g.boxHeight(8), g.boxHeight(20), g.boxHeight(60),"
-                 " g.quadPoint({x: 0, y: 0}, {x: 10, y: 10}, {x: 20, y: 0}, 0.5),"
-                 " g.curveControl({x: 0, y: 0}, {x: 20, y: 0}, 0), g.curveControl({x: 0, y: 0}, {x: 20, y: 0}, 11)]));")
-    assert seen[:6] == [True, False, True, 0, -11, 11]
-    assert seen[6:10] == [320, 420, 760, 760]                         # taller for more nodes, capped
-    assert seen[10] == {"x": 10, "y": 5}
-    assert seen[11] == {"x": 10, "y": 0} and seen[12] == {"x": 10, "y": 22}
-
-
-def test_the_script_places_labels_again_after_a_drag_a_key_a_reset_and_a_toggle():
+def test_the_script_plays_once_honours_reduced_motion_and_hooks_into_the_answer():
     source = GRAPH_JS.read_text(encoding="ascii")
-    assert re.search(r"if \(dragged\) relabel\(\);", source)
-    assert source.count("relabel();") >= 4 and "state.scene.relabel();" in source
-    assert "' Q'" in source and "make('path', { 'class': 'ask-graph-line'" in source      # edges are curves now
+    for needle in ("prefers-reduced-motion: reduce", "Nochmals abspielen", "window.KnovasAskGraph",
+                   "'[data-graph-step]'", "'[data-step]'", "is-step-current", "'mouseenter'", "'focusin'",
+                   "'mouseleave'", "'focusout'", "aria-live", "IntersectionObserver"):
+        assert needle in source, needle
+    assert "localStorage" not in source and "sessionStorage" not in source and "document.cookie" not in source
+
+
+def test_the_graph_stylesheet_carries_the_look():
+    css = GRAPH_CSS.read_text(encoding="ascii")
+    for needle in ("#2C4AC2", "#D3DBF7", "#8C9BD6", "#B9C4EA", "#C2671B", "stroke-dasharray: 7 5", "#B45309",
+                   ".ask-graph-pill", ".ask-graph-bar", "prefers-reduced-motion", "[data-theme='dark'] .ask-graph"):
+        assert needle in css, needle

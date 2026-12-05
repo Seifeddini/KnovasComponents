@@ -1,0 +1,41 @@
+{
+  "actions": [
+    {
+      "grouping": "none",
+      "inverse": null,
+      "name": "set_front_matter",
+      "params": [
+        {
+          "kind": "string",
+          "name": "mapping",
+          "required": true
+        }
+      ],
+      "preview": "exact",
+      "staging": [
+        "direct",
+        "native_review"
+      ],
+      "target_kind": "file"
+    }
+  ],
+  "conformance": {
+    "passed": [
+      "exactly_once",
+      "no_credential_leaves_site",
+      "permit_refusals",
+      "preview_equals_receipt",
+      "review_outcome"
+    ],
+    "report_sha256": "954102206a3c5031fbdd88dd9db319fa32e8400c3f3670ce603f51102a25ef80",
+    "suite": "2.0.0"
+  },
+  "connector": {
+    "name": "github",
+    "version": "0.1.0"
+  },
+  "fetch": true,
+  "protocol": "2.0",
+  "source_kind": "github",
+  "streams": []
+}

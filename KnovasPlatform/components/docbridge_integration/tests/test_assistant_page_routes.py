@@ -310,23 +310,29 @@ def test_the_question_is_the_page_head(member_client, switch_on, service, ask_ur
 
 
 def test_each_statement_is_a_paragraph_with_its_reference(member_client, switch_on, service, ask_url):
+    """Redesign 2026-11-30: each finding holds its statement as a paragraph and, under it, the line with its
+    reference and the source's name."""
     main = _main(_ask(member_client, ask_url).data.decode("utf-8"))
-    statements = re.findall(r'<p class="ask-statement">(.*?)</p>', main, flags=re.S)
-    assert len(statements) == 2
-    for found, sentence in zip(statements, SENTENCES):
-        assert _flat(found) == sentence.text[:-1] + str(sentence.refs[0]) + "."
-        chips = re.findall(r"<button\b[^>]*\bk-ref\b[^>]*>(\d+)</button>", found)
+    findings = re.findall(r'<li class="ask-finding[ "][^>]*>(.*?)</li>', main, flags=re.S)
+    assert len(findings) == 2
+    for found, sentence in zip(findings, SENTENCES):
+        statement = re.search(r'<p class="ask-statement">(.*?)</p>', found, flags=re.S).group(1)
+        assert _flat(statement) == sentence.text
+        line = re.search(r'<p class="ask-source-line">(.*?)</p>', found, flags=re.S).group(1)
+        chips = re.findall(r"<button\b[^>]*\bk-ref\b[^>]*>(\d+)</button>", line)
         assert chips == [str(sentence.refs[0])]
 
 
-def test_the_reference_and_the_stop_stay_together_and_the_words_stay_out(member_client, switch_on, service,
+def test_the_reference_stands_on_the_source_line_and_the_words_stay_out(member_client, switch_on, service,
                                                                          ask_url):
-    """FU-35: the chip is glued to its full stop and to nothing else, so a long last word can wrap."""
+    """FU-35, redesign 2026-11-30: the chip stands on the source line under its statement, never among the words,
+    so a long last word wraps freely."""
     main = _main(_ask(member_client, ask_url).data.decode("utf-8"))
-    tails = re.findall(r'<span class="ask-tail">(.*?)</span>', main, flags=re.S)
-    assert [_flat(t) for t in tails] == ["2.", "1."]
-    statements = re.findall(r'<p class="ask-statement">(.*?)<span class="ask-tail">', main, flags=re.S)
-    assert [_flat(s) for s in statements] == [SENTENCES[0].text[:-1], SENTENCES[1].text[:-1]]
+    lines = re.findall(r'<p class="ask-source-line">(.*?)</p>', main, flags=re.S)
+    assert [re.findall(r">(\d+)</button>", line) for line in lines] == [["2"], ["1"]]
+    statements = re.findall(r'<p class="ask-statement">(.*?)</p>', main, flags=re.S)
+    assert [_flat(s) for s in statements] == [SENTENCES[0].text, SENTENCES[1].text]
+    assert all("k-ref" not in s for s in statements)
 
 
 @pytest.mark.parametrize("text, head, stop", [
@@ -367,10 +373,11 @@ def test_a_long_word_is_never_held_on_one_line_with_the_reference(workbench_app,
     fake = FakeService(answered(passages=[passage], sentences=sentences))
     workbench_app.extensions[assistant_routes.EXTENSION]["service"] = lambda: fake
     main = _main(_ask(member_client, ask_url).data.decode("utf-8"))
-    tails = re.findall(r'<span class="ask-tail">(.*?)</span>', main, flags=re.S)
-    assert [_flat(t) for t in tails] == ["1.", "1."]
-    for word in (LONG_WORD, LONG_COMPOUND, LONG_FILE):
-        assert all(word not in _flat(t) for t in tails)
+    lines = re.findall(r'<p class="ask-source-line">(.*?)</p>', main, flags=re.S)
+    assert [re.findall(r">(\d+)</button>", line) for line in lines] == [["1"], ["1"]]
+    # The statement's words are never on the reference's line (the source's name is, two lines at most).
+    for word in (LONG_WORD, LONG_COMPOUND):
+        assert all(word not in _flat(line) for line in lines)
 
 
 # --- right-to-left isolation --------------------------------------------------------------------------------
@@ -387,9 +394,10 @@ def test_titles_and_quotes_are_isolated_runs(workbench_app, member_client, switc
     fake = FakeService(answered(passages=[passage], sentences=[Sentence(text="Ein Satz.", refs=(1,), quote=quote)]))
     workbench_app.extensions[assistant_routes.EXTENSION]["service"] = lambda: fake
     main = _main(_ask(member_client, ask_url).data.decode("utf-8"))
-    isolated = re.findall(r'<(a|span)\b[^>]*\bdir="auto"[^>]*>([^<]*)</\1>', main)
+    isolated = re.findall(r'<(a|span|h3)\b[^>]*\bdir="auto"[^>]*>([^<]*)</\1>', main)
     texts = [html_lib.unescape(text) for _, text in isolated]
-    assert texts.count(title) == 2  # the quote card's head and the list of passages
+    assert texts.count(title) == 3  # the source panel's head, its window onto the passage, the list of passages
+    assert texts.count(title + " \u00b7 S.\u00a02") == 1  # the finding's source line
     assert texts.count(quote) == 1
     # Nowhere else: every occurrence of the override sits inside one of those elements.
     assert main.count(RLO) == len([t for t in texts if RLO in t])
@@ -402,16 +410,20 @@ def test_each_reference_controls_its_own_quote(member_client, switch_on, service
     chips = re.findall(r'<button type="button" class="k-ref[^"]*"[^>]*aria-controls="([^"]+)"', main)
     assert len(chips) == 2 and len(set(chips)) == 2
     for quote_id, sentence in zip(chips, SENTENCES):
-        block = re.search(rf'<div class="ask-quote" id="{re.escape(quote_id)}">(.*?)</div>\s*</div>', main,
+        block = re.search(rf'<section class="ask-quote[^"]*" id="{re.escape(quote_id)}">(.*?)</section>', main,
                           flags=re.S)
         assert block, quote_id
-        assert "\u00ab" + sentence.quote + "\u00bb" in _flat(block.group(1))
+        assert sentence.quote in _flat(block.group(1))      # marked in its passage, or as the quote itself
 
 
-def test_the_quote_stands_right_under_its_statement(member_client, switch_on, service, ask_url):
+def test_the_quotes_stand_beside_the_statements_in_their_order(member_client, switch_on, service, ask_url):
+    """Redesign 2026-11-30 (the founder: the document beside the answer): one quote per statement, in the source
+    panel beside the findings, in the statements' order."""
     main = _main(_ask(member_client, ask_url).data.decode("utf-8"))
-    order = [m.group(0) for m in re.finditer(r'class="ask-statement"|class="ask-quote"', main)]
-    assert order == ['class="ask-statement"', 'class="ask-quote"'] * 2
+    split = main.index('<aside class="ask-panel"')
+    assert len(re.findall(r'class="ask-statement"', main[:split])) == 2
+    quotes = re.findall(r'<section class="ask-quote[^"]*" id="([^"]+)"', main[split:])
+    assert quotes == re.findall(r'aria-controls="([^"]+)"', main[:split]) and len(quotes) == 2
 
 
 def test_without_javascript_every_quote_is_open(member_client, switch_on, service, ask_url):
@@ -422,8 +434,8 @@ def test_without_javascript_every_quote_is_open(member_client, switch_on, servic
 
 def test_the_quote_card_names_the_document_and_the_page(member_client, switch_on, service, ask_url):
     main = _main(_ask(member_client, ask_url).data.decode("utf-8"))
-    first = re.search(r'<div class="ask-quote" id="zitat-1-1">(.*?)Im Dokument zeigen', main, flags=re.S).group(1)
-    assert "k-card" in first
+    first = re.search(r'<section class="ask-quote[^"]*" id="zitat-1-1">(.*?)Im Dokument zeigen', main,
+                      flags=re.S).group(1)
     assert "Nachtrag_2_2023-03-14.pdf" in first
     assert "Seite 1" in _text(first)
 
@@ -441,7 +453,7 @@ def test_the_link_opens_the_pdf_as_a_search_hit_opens_it(workbench_app, member_c
     with workbench_app.test_request_context():
         pdf = url_for("preview_document", doc_id=PDF, path=PDF, s="3", _anchor="page=1")
         docx = url_for("download_document", doc_id=DOCX, path=DOCX)
-    links = re.findall(r'<a class="k-link k-small" href="([^"]+)"[^>]*>Im Dokument zeigen', main)
+    links = re.findall(r'<a class="k-link k-small ask-doc-open" href="([^"]+)"[^>]*>Im Dokument zeigen', main)
     assert [_opened(member_client, html_lib.unescape(h)) for h in links] == [pdf, docx]
     assert pdf.endswith("#page=1") and "s=3" in pdf
 
@@ -591,7 +603,7 @@ def test_statement_quote_and_title_come_out_as_their_characters(workbench_app, m
     assert "<script>alert" not in page and "<b>B</b>" not in main and "<strong>" not in main and "<em>" not in main
     assert 'href="http://evil.test"' not in main
     assert _flat(re.search(r'<p class="ask-statement">.*?</p>', main, flags=re.S).group(0)) == \
-        "<script>alert(1)</script> **fett** [x](http://evil.test) &amp; <b>B</b>1."
+        "<script>alert(1)</script> **fett** [x](http://evil.test) &amp; <b>B</b>."
 
 
 # --- grants and logs ----------------------------------------------------------------------------------------

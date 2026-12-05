@@ -96,7 +96,7 @@ def test_every_secured_query_row_carries_its_server_rank():
     fake = types.SimpleNamespace(
         endpoints={},
         _make_request=lambda **kwargs: _Resp(payload),
-        _secured_query_request_body=lambda query, limit=None, filters=None: {"Input": query},
+        _secured_query_request_body=lambda query, limit=None, filters=None, **_: {"Input": query},
     )
     out = KnovasAPIClient._search_documents_secured(fake, "bilanz", 20)
     rows = out["results"]

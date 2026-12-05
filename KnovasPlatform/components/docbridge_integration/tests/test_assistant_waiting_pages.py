@@ -120,7 +120,7 @@ def test_a_follow_up_whose_generation_times_out_is_busy_and_stores_nothing(alice
     assert response.status_code == 200 and _rows(platform_db) == before
     main = _main(response.get_data(as_text=True))
     # the chat as it was (one answer, one quote), then the message under it, the follow-up back in the box
-    assert main.count('class="ask-statement"') == 1 and main.count('class="ask-quote"') == 1
+    assert main.count('class="ask-statement"') == 1 and len(re.findall(r'class="ask-quote[ "]', main)) == 1
     assert main.index("ask-statement") < main.index(html_lib.escape(BUSY_TEXT))
     box = re.search(r'<textarea class="ask-again-input"[^>]*>([^<]*)</textarea>', main, flags=re.S)
     assert box and html_lib.unescape(box.group(1)) == FOLLOW

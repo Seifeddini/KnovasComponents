@@ -43,6 +43,7 @@
     <link rel="icon" href="{{ url_for('static', filename='img/favicon.svg') }}" type="image/svg+xml">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v={{ asset_version }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/ask.css') }}?v={{ asset_version }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/ask_graph.css') }}?v={{ asset_version }}">
 </head>
 <body>
 {% import "_parts.html" as parts %}
@@ -97,44 +98,73 @@
 {% macro answer(t) %}
 {% if t.status == 'answered' %}
 {% if t.reply %}{{ said(t.reply) }}{% endif %}
+<div class="ask-split">
+<div class="ask-split-main">
+{% if t.summary %}<div class="ask-summary"><p class="ask-eyebrow">Kurz gesagt · Zusammenfassung des Assistenten</p><p class="ask-summary-text" dir="auto">{{ t.summary }}</p></div>{% endif %}
 <div class="ask-answer">
+    <ol class="ask-findings">
     {% for s in t.statements %}
-    {% if t.inline %}{{ inline_items(t.inline[loop.index0]) }}{% endif %}<p class="ask-statement">{{ s.head }}<span class="ask-tail">{{ parts.ref_chip(s.number, active=True, controls=s.quote_id) }}{{ s.stop }}</span>{% if s.draft %} <span class="ask-draft">Entwurf</span>{% endif %}</p>
-    <div class="ask-quote" id="{{ s.quote_id }}">
-    {% if t.inline %}{{ inline_items(t.inline[loop.index0]) }}{% endif %}<p class="ask-statement">{{ s.head }}<span class="ask-tail">{{ parts.ref_chip(s.number, active=True, controls=s.quote_id) }}{{ s.stop }}</span></p>
-    {# A quoted passage is the source that matters for this section (no separate impact score). #}
-    <div class="ask-quote{% if s.passage and s.quote %} ask-source-box{% endif %}" id="{{ s.quote_id }}">
-        {% call parts.card() %}
-        {% if s.passage %}
-        <div class="ask-quote-head">
-            <span class="ask-quote-doc" dir="auto">{{ s.passage.title }}</span>
-            {%- if s.draft %} <span class="ask-draft">Entwurf</span>{% endif %}
-            {%- if s.passage.page %}<span class="k-muted">Seite {{ s.passage.page }}</span>{% endif %}
+    {% if t.inline and t.inline[loop.index0] %}<li class="ask-finding-unchecked">{{ inline_items(t.inline[loop.index0]) }}</li>{% endif %}
+    <li class="ask-finding{% if s.attention %} is-attention{% endif %}" data-step="{{ loop.index }}">
+        <span class="ask-finding-icon" aria-hidden="true">{% if s.attention %}!{% else %}<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5l3 3 6-7"/></svg>{% endif %}</span>
+        <div class="ask-finding-body">
+            {% if s.title %}<h3 class="ask-finding-title" dir="auto">{% if s.attention %}<span class="ask-sr">Achtung: </span>{% endif %}{{ s.title }}</h3>{% endif %}
+            <p class="ask-statement">{% if s.attention and not s.title %}<span class="ask-sr">Achtung: </span>{% endif %}{{ s.head }}{{ s.stop }}</p>
+            <p class="ask-source-line">{{ parts.ref_chip(s.number, active=True, controls=s.quote_id) }}<span class="ask-source-name" dir="auto">{% if s.passage %}{{ s.passage.title }}{% if s.passage.page %} · S.&nbsp;{{ s.passage.page }}{% endif %}{% else %}Quelle {{ s.number }}{% endif %}</span>{% if s.draft %} <span class="ask-draft">Entwurf</span>{% endif %}</p>
         </div>
-        {% endif %}
-        <p class="ask-quote-text">«<span dir="auto">{{ s.quote }}</span>»</p>
+    </li>
+    {% endfor %}
+    {% if t.inline and t.inline[-1] %}<li class="ask-finding-unchecked">{{ inline_items(t.inline[-1]) }}</li>{% endif %}
+    </ol>
+</div>
+{% if t.removed %}<p class="ask-removed k-muted k-small">{{ t.removed }}</p>{% endif %}
+{%- if t.unchecked %}{{ unchecked_block(t.unchecked) }}{% endif %}
+</div>
+<aside class="ask-panel" aria-label="Quelle{% if t.graph %} und Wissensgraph{% endif %}">
+    {% if t.graph %}
+    <div class="ask-tabs" role="tablist" aria-label="Ansicht">
+        <button type="button" class="ask-tab" role="tab" data-tab="quelle" aria-selected="false">Quelle</button>
+        <button type="button" class="ask-tab" role="tab" data-tab="graph" aria-selected="true">Wissensgraph</button>
+    </div>
+    {% endif %}
+    <div class="ask-pane" data-pane="quelle">
+    {% for s in t.statements %}
+    <section class="ask-quote{% if s.attention %} is-attention{% endif %}{% if s.passage and s.quote %} ask-source-box{% endif %}" id="{{ s.quote_id }}">
+        <p class="ask-eyebrow">Quelle {{ s.number }}{% if s.passage and s.passage.page %} · Seite {{ s.passage.page }}{% endif %}</p>
+        {% if s.passage %}<h3 class="ask-quote-doc" dir="auto">{{ s.passage.title }}</h3>{% endif %}
+        {%- if s.draft %}<span class="ask-draft">Entwurf</span>{% endif %}
+        <div class="ask-doc">
+            {% if s.view and s.view.rows %}
+            <dl class="ask-doc-rows">
+                {% for r in s.view.rows %}<div class="ask-doc-row{% if r.hit %} is-hit{% endif %}"><dt dir="auto">{{ r.label }}</dt><dd dir="auto">{{ r.value }}</dd></div>{% endfor %}
+            </dl>
+            {% elif s.view and (s.view.before or s.view.hit) %}
+            <p class="ask-doc-text" dir="auto">{{ s.view.before }}{% if s.view.hit %}<mark>{{ s.view.hit }}</mark>{% endif %}{{ s.view.after }}</p>
+            {% elif s.quote %}
+            <p class="ask-quote-text">«<span dir="auto">{{ s.quote }}</span>»</p>
+            {% endif %}
+        </div>
         {% if s.passage and s.passage.href %}
-        <a class="k-link k-small" href="{{ s.passage.href }}" target="_blank" rel="noopener">{% if s.passage.node %}Im Knoten zeigen{% else %}Im Dokument zeigen{% endif %} <span aria-hidden="true">→</span></a>
+        <a class="k-link k-small ask-doc-open" href="{{ s.passage.href }}" target="_blank" rel="noopener">{% if '/dossier/' in s.passage.href %}Dossier öffnen{% elif s.passage.node %}Im Knoten zeigen{% else %}Im Dokument zeigen{% endif %} <span aria-hidden="true">→</span></a>
         {% endif %}
         {% if s.passage and s.quote %}
         <div class="ask-preview" hidden role="dialog" aria-label="Stelle im Dokument">
             <button type="button" class="ask-preview-backdrop" aria-label="Schliessen"></button>
             <div class="ask-preview-window">
                 <button type="button" class="ask-preview-close" aria-label="Schliessen">×</button>
-                <p class="ask-preview-doc" dir="auto">{{ s.passage.title }}{% if s.passage.page %} <span class="k-muted">· Seite {{ s.passage.page }}</span>{% endif %}</p>
+                <p class="ask-preview-doc"><span dir="auto">{{ s.passage.title }}</span>{% if s.passage.page %} <span class="k-muted">· Seite {{ s.passage.page }}</span>{% endif %}</p>
                 <div class="ask-preview-sheet">
-                    <p class="ask-preview-text">{% if s.context_before or s.context_after %}{{ s.context_before }}<mark class="ask-preview-mark">{{ s.quote }}</mark>{{ s.context_after }}{% else %}{{ s.passage.context or s.quote }}{% endif %}</p>
+                    <p class="ask-preview-text">{% if s.context_before or s.context_after %}<span dir="auto">{{ s.context_before }}</span><mark class="ask-preview-mark"><span dir="auto">{{ s.quote }}</span></mark><span dir="auto">{{ s.context_after }}</span>{% else %}<span dir="auto">{{ s.passage.context or s.quote }}</span>{% endif %}</p>
                 </div>
             </div>
         </div>
         {% endif %}
-        {% endcall %}
-    </div>
+    </section>
     {% endfor %}
-{% if t.inline %}{{ inline_items(t.inline[-1]) }}{% endif %}</div>
-{% if t.removed %}<p class="ask-removed k-muted k-small">{{ t.removed }}</p>{% endif %}
-{%- if t.unchecked %}{{ unchecked_block(t.unchecked) }}{% endif %}
-{% if t.graph %}{{ graph_block(t) }}{% endif %}
+    </div>
+    {% if t.graph %}<div class="ask-pane" data-pane="graph">{{ graph_block(t) }}</div>{% endif %}
+</aside>
+</div>
 {% if t.passages %}
 {% call parts.section('Quellen') %}{{ sources(t.passages) }}{% endcall %}
 {% endif %}
@@ -157,7 +187,7 @@
     {% include '_sidebar.html' %}
 
     <div class="app-content">
-        <div class="container">
+        <div class="container{% if view != 'verlauf' %} ask-wide{% endif %}">
             <main class="ask-main{% if view != 'verlauf' %} is-chat{% endif %}" data-status="{{ status }}">
             {% call parts.page() %}
             {% if view == 'verlauf' %}

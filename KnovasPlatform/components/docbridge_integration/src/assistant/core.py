@@ -407,6 +407,12 @@ def _openai_generate(settings: Any, deadline: Optional[Deadline],
     )
 
 
+#: The live assistant's check (the founder, 2026-11-30: "Everything that has some source should show as if there is a
+#: source"): False shows every statement that names a passage of the answer, with the passage's closest piece as its
+#: quote (``check.check_answer``); True would be the strict check (quote, numbers, length) the services default to.
+LIVE_WORD_FOR_WORD = False
+
+
 def make_service(settings: Any, client: Any, *, split: SplitFn, user_key: UserKey = None,
                  anthropic_client: Optional[Callable[..., Any]] = None,
                  deadline: Optional[Deadline] = None,
@@ -468,7 +474,7 @@ def make_service(settings: Any, client: Any, *, split: SplitFn, user_key: UserKe
     return AssistantService(search=make_search(client, split=split, user_key=user_key, deadline=deadline,
                                                include_nodes=node_passages),
                             generate=generate, read_text=make_read_text(client),
-                            node_passages=node_passages)
+                            node_passages=node_passages, word_for_word=LIVE_WORD_FOR_WORD)
 
 
 def _brain_tools_service(settings: Any, provider: Optional[str], mode: Optional[str],
@@ -492,7 +498,7 @@ def _brain_tools_service(settings: Any, provider: Optional[str], mode: Optional[
             gateway_key=lambda: settings.secret(providers.SETTING_BRAIN_MCP_KEY),
             client_factory=anthropic_client,
         )
-    return BrainToolsService(ask=ask, deadline=deadline)
+    return BrainToolsService(ask=ask, deadline=deadline, word_for_word=LIVE_WORD_FOR_WORD)
 
 
 def _brain_graph_service(settings: Any, client: Any, provider: Optional[str], *, split: SplitFn,
@@ -518,7 +524,7 @@ def _brain_graph_service(settings: Any, client: Any, provider: Optional[str], *,
         )
     return BrainGraphService(turn=turn, client=client,
                              search=make_search(client, split=split, user_key=user_key, deadline=deadline),
-                             deadline=deadline)
+                             deadline=deadline, word_for_word=LIVE_WORD_FOR_WORD, topology_key=user_key)
 
 
 def _secured(client: Any) -> bool:

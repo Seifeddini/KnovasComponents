@@ -91,6 +91,16 @@ operations:
 contract:
   '*':
     always:
+    - id: L3-JIRA-CONNECTOR/*/A-5
+      statement: The declaration committed beside its code (declaration.json) is the running declaration without the
+        package's digest, so a reader without the package (the backend sheet check, SS-959) reads what it declares.
+      risk_class: standard
+      evidence:
+      - kind: test
+        ref: KnovasConnectorJira/tests/test_declaration_file.py
+        checks:
+        - test_the_committed_declaration_is_the_running_one
+        - test_the_running_declaration_is_valid_and_the_file_only_drops_the_package_digest
     - id: L3-JIRA-CONNECTOR/*/A-4
       statement: Its declaration names the conformance report committed beside its code
         (conformance-report.json) and the package's digest, never a zero hash; the committed report equals a fresh

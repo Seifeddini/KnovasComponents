@@ -568,15 +568,52 @@ class _Topology:
     relations: Dict[str, Dict[Tuple[str, str], int]]
 
 
+#: How long one person's topology is kept between answers (the founder, 2026-11-30: answers too slow; reading the
+#: demo tenant's nodes and edges took about 5 s of every answer). Kept per person (``cache_key``: the reads are that
+#: person's), never shared between people; a change in the graph shows after at most this long.
+TOPOLOGY_CACHE_SECONDS = 600.0
+#: The most people whose topology is kept at once.
+TOPOLOGY_CACHE_PEOPLE = 32
+_topology_cache: Dict[str, Tuple[float, "_Topology"]] = {}
+_topology_lock = threading.Lock()
+
+
+def _cached_topology(key: Optional[str], now: float) -> Optional["_Topology"]:
+    if not key:
+        return None
+    with _topology_lock:
+        held = _topology_cache.get(key)
+        if held is None or held[0] <= now:
+            _topology_cache.pop(key, None)
+            return None
+        return held[1]
+
+
+def _keep_topology(key: Optional[str], topology: "_Topology", now: float) -> None:
+    if not key:
+        return
+    with _topology_lock:
+        for stale in [k for k, (until, _t) in _topology_cache.items() if until <= now]:
+            del _topology_cache[stale]
+        while len(_topology_cache) >= TOPOLOGY_CACHE_PEOPLE:
+            del _topology_cache[min(_topology_cache, key=lambda k: _topology_cache[k][0])]
+        _topology_cache[key] = (now + TOPOLOGY_CACHE_SECONDS, topology)
+
+
 class GraphSession:
-    """One answer's reads of the graph and the tools over them. ``book`` collects the passages."""
+    """One answer's reads of the graph and the tools over them. ``book`` collects the passages. ``cache_key``: the
+    asking person's key; with one, the topology is kept for that person for ``TOPOLOGY_CACHE_SECONDS`` (read only,
+    the same object for every answer of that person); without one, it is read for this answer alone."""
 
     def __init__(self, port: GraphPort, book: Optional[PassageBook] = None, *, max_fact_nodes: int = MAX_FACT_NODES,
-                 today: Optional[str] = None) -> None:
+                 today: Optional[str] = None, cache_key: Optional[str] = None,
+                 clock: Callable[[], float] = time.monotonic) -> None:
         self.port = port
         self.book = book if book is not None else PassageBook()
         self.max_fact_nodes = int(max_fact_nodes)
         self.today = today
+        self.cache_key = cache_key if isinstance(cache_key, str) and cache_key else None
+        self._clock = clock
         self._topology: Optional[_Topology] = None
         self._facts: Dict[str, Optional[Dict[str, List[str]]]] = {}
         #: Each numbered count passage's query (its passage number -> ``CountRead``).
@@ -591,6 +628,15 @@ class GraphSession:
     def topology(self) -> _Topology:
         if self._topology is not None:
             return self._topology
+        cached = _cached_topology(self.cache_key, self._clock())
+        if cached is not None:
+            self._topology = cached
+            return cached
+        topology = self._read_topology()
+        _keep_topology(self.cache_key, topology, self._clock())
+        return topology
+
+    def _read_topology(self) -> _Topology:
         types = self.port.get("/node-types")
         if types is None:
             raise GraphUnavailable("Der Wissensgraph ist f\u00fcr dieses Unternehmen nicht eingeschaltet.", "graph_off")

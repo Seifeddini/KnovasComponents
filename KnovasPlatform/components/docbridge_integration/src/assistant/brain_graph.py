@@ -192,7 +192,10 @@ GRAPH_SYSTEM_INSTRUCTION = (
     "list_nodes with without_relation. Join along relations with via.\n"
     "7. A 'no' is a statement too: a count passage with 'Anzahl der Treffer: 0' for exactly the question proves it. "
     "Before you say no, try the reasonable ways the thing could be recorded (other types, a contains filter).\n"
-    "8. Use search_documents for the wording of documents, which the graph does not hold.\n"
+    "8. The company's documents are the best sources: people want to see the document that says it. Once the "
+    "graph has shown you the matter, party or person, call search_documents with their names or key and the "
+    "subject of the question, and cite a document's passage for every fact a document states. Cite a graph "
+    "passage only for a count, a list of things, or a fact no document you found states.\n"
     "9. At most " + str(MAX_TOOL_CALLS) + " tool calls. Write nothing before or between your tool calls. If a tool "
     "says the time is up, answer with what you have.\n"
     "\n"
@@ -201,16 +204,27 @@ GRAPH_SYSTEM_INSTRUCTION = (
     "number of the statement in that passage; it discards everything else. So answer with lines of this form and "
     "nothing else, one JSON object per line:\n"
     "\n"
-    '{"statement": "...", "source": <passage number>, "quote": "..."}\n'
+    '{"title": "...", "statement": "...", "source": <passage number>, "quote": "..."}\n'
     "\n"
-    '"statement": one fact that answers the question, as one short sentence in the language of the question. A '
-    "count, a list of names or a no is one fact.\n"
+    '"title": the finding at a glance, 2 to 7 words in the language of the question, shown in bold above the '
+    'statement ("Nie Mandantin, einmal Gegenpartei", "Verantwortlich: Dr. iur. Markus B\u00e4r", "6 Akten als '
+    'Mandantin"). Names and numbers in it must stand in the same passage.\n'
+    '"statement": one fact that answers the question, as one short sentence in the language of the question, '
+    "that adds the detail to the title without repeating it. A count, a list of names or a no is one fact.\n"
+    'Add "flag": "attention" to a line only when the person must not miss it: an exclusion or information barrier, '
+    "a conflict of interest, a deadline that is missed or close, a required step that is missing. Never on more "
+    "than two lines.\n"
     '"source": the number of the one passage that states this fact. A count or a list cites its count passage.\n'
     '"quote": ' + str(check.MIN_QUOTE_WORDS) + " to " + str(MAX_QUOTE_WORDS) + " consecutive whole words copied "
     "from that passage's text, character for character, that prove the statement. A passage's lines count as one "
     "text, so a quote may run from one line into the next (for example the line 'Anzahl der Treffer: 3' with the "
     "start of the next line). Change, correct or translate nothing, add nothing (not even a full stop), and never "
     "mark left-out words with dots.\n"
+    "\n"
+    "Start your answer with one line {\"summary\": \"...\"}: two to four plain sentences that answer the "
+    "question directly, the way a knowledgeable colleague would, using only what your statements below say "
+    "(no fact, name or number they do not hold). It is shown above the statements as your summary; it needs "
+    "no source and no quote.\n"
     "\n"
     "Or a reply, your own words to the person, shown without a source:\n"
     '{"reply": "...", "kind": "chat"}\n'
@@ -248,8 +262,10 @@ GRAPH_SYSTEM_INSTRUCTION = (
                                           "documents searched through Knovas") + "\n"
     "\n"
     "Examples:\n"
-    '{"statement": "Es gibt drei offene Eintr\u00e4ge dieser Art.", "source": 4, '
-    '"quote": "Anzahl der Treffer: 3"}\n'
+    '{"title": "Drei offene Eintr\u00e4ge", "statement": "Es gibt drei offene Eintr\u00e4ge dieser Art.", '
+    '"source": 4, "quote": "Anzahl der Treffer: 3"}\n'
+    '{"title": "Informationsschranke: Max Muster", "statement": "Max Muster ist von dieser Akte ausgeschlossen.", '
+    '"source": 2, "quote": "ausgeschlossen -> Mitarbeiter (1): Max Muster", "flag": "attention"}\n'
     '{"reply": "Gern helfe ich Ihnen. Um welchen Vorgang geht es?", "kind": "clarify"}\n'
     "\n"
     "Nothing to say:\n"
@@ -290,9 +306,15 @@ class BrainGraphService:
                  open_graph: Optional[Callable[[Callable[[], float]], gr.GraphSession]] = None,
                  clock: Callable[[], float] = time.monotonic, deadline_seconds: float = ANSWER_DEADLINE_SECONDS,
                  min_seconds: float = MIN_GENERATE_SECONDS, max_tokens: int = DEFAULT_MAX_TOKENS,
-                 deadline: Any = None, max_rounds: int = MAX_ROUNDS) -> None:
+                 deadline: Any = None, max_rounds: int = MAX_ROUNDS, word_for_word: bool = True,
+                 topology_key: Any = None) -> None:
         if not callable(turn):
             raise TypeError("turn must be a callable")
+        # The asking person's key (a string, or a callable giving it): with one, that person's topology is kept
+        # between answers (graph_reads.TOPOLOGY_CACHE_SECONDS); without, it is read for every answer.
+        self._topology_key = topology_key
+        # The strict check unless the Platform asks otherwise (core.make_service, the founder, 2026-11-30).
+        self.word_for_word = bool(word_for_word)
         self._turn = turn
         self._client = client
         self._search = search
@@ -322,7 +344,12 @@ class BrainGraphService:
             return self._open_graph(time_left)
         port = gr.GraphPort(self._client, time_left=time_left,
                             reserve_seconds=self.min_seconds + TOOL_RESERVE_SECONDS)
-        return gr.GraphSession(port)
+        key = self._topology_key
+        try:
+            key = key() if callable(key) else key
+        except Exception:  # noqa: BLE001 - no key, no cache: the topology is read for this answer
+            key = None
+        return gr.GraphSession(port, cache_key=key if isinstance(key, str) else None)
 
     def _answer(self, question: str, history: Sequence[Any], stats: "_Stats") -> Reply:
         if not isinstance(question, str):
@@ -389,14 +416,18 @@ class BrainGraphService:
             if said is None and run.busy:
                 return _busy()
             return finished([], removed_by, said, answered_passages=(), nearest_passages=(), make=GraphReply)
-        statements, removed_by = check.check_answer(text, book.numbered())
+        statements, removed_by = check.check_answer(text, book.numbered(), word_for_word=self.word_for_word)
         sentences, passages = cited(statements, book.passages)
         said, dropped = check_replies(text, list(book.passages) + book.seen, statements_shown=len(sentences))
         removed_by[check.REPLY_DROPPED] += dropped
         stats.reply = (said.kind or "lead_in") if said is not None else "-"
         reply = finished(sentences, removed_by, said, answered_passages=passages,
                          nearest_passages=closest(book.passages)[:CLOSEST_PASSAGES], make=GraphReply)
-        reply = with_unchecked(reply, text, book.passages)
+        reply = with_unchecked(reply, text, book.passages, word_for_word=self.word_for_word)
+        if reply.status == "answered":
+            summary = check.summary_of(text, book.numbered())
+            if summary:
+                reply = replace(reply, summary=summary)
         specs = answer_graph.graph_specs(text)
         if reply.status != "answered":
             stats.graph_spec_dropped = len(specs)

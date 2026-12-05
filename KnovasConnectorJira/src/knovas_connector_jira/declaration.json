@@ -1,0 +1,82 @@
+{
+  "actions": [
+    {
+      "grouping": "item",
+      "inverse": null,
+      "name": "set_assignee",
+      "params": [
+        {
+          "kind": "reference",
+          "max_length": 128,
+          "name": "assignee",
+          "required": true
+        }
+      ],
+      "preview": "exact",
+      "staging": [
+        "direct"
+      ],
+      "target_kind": "issue"
+    },
+    {
+      "grouping": "none",
+      "inverse": null,
+      "name": "transition_issue",
+      "params": [
+        {
+          "kind": "string",
+          "max_length": 255,
+          "name": "status",
+          "required": true
+        }
+      ],
+      "preview": "exact",
+      "staging": [
+        "direct"
+      ],
+      "target_kind": "issue"
+    },
+    {
+      "grouping": "item",
+      "inverse": null,
+      "name": "set_due_date",
+      "params": [
+        {
+          "kind": "date",
+          "name": "due_date",
+          "required": true
+        }
+      ],
+      "preview": "exact",
+      "staging": [
+        "direct"
+      ],
+      "target_kind": "issue"
+    }
+  ],
+  "conformance": {
+    "passed": [
+      "deletion_guard",
+      "exactly_once",
+      "no_credential_leaves_site",
+      "permit_refusals",
+      "preview_equals_receipt",
+      "replay_changes_nothing"
+    ],
+    "report_sha256": "9270dc12e787d0a0696ac987207648423b85340c453ff6640e176412b7baaa50",
+    "suite": "2.0.0"
+  },
+  "connector": {
+    "name": "jira",
+    "version": "0.1.0"
+  },
+  "fetch": false,
+  "protocol": "2.0",
+  "source_kind": "jira",
+  "streams": [
+    "record",
+    "tombstone",
+    "generation",
+    "state"
+  ]
+}

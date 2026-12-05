@@ -69,6 +69,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
@@ -236,6 +237,11 @@ class ShownStatement:
     #: quoted line in place. Empty when the quote is not found inside that text.
     context_before: str = ""
     context_after: str = ""
+    #: The founder, 2026-11-30 (answers as findings): the headline, whether it is an exception to notice, and the
+    #: cited passage as the source panel shows it (``quote_view``: its lines as rows, the quoted ones marked).
+    title: str = ""
+    attention: bool = False
+    view: Optional[Dict[str, Any]] = None
 
 
 @dataclass(frozen=True)
@@ -278,6 +284,8 @@ class ShownTurn:
     #: none has a place), ``unchecked`` those stored without a place (older answers), listed after the statements.
     unchecked: List[ShownUnchecked] = field(default_factory=list)
     inline: List[List[ShownUnchecked]] = field(default_factory=list)
+    #: The assistant's summary above the findings (the founder, 2026-11-30), plain text.
+    summary: str = ""
 
 
 def _open_href(passage: Passage, pdf_preview: bool) -> str:
@@ -369,8 +377,63 @@ def _around_quote(quote: str, context: str) -> tuple:
     return context[:at], context[at + len(quote):]
 
 
+#: The most rows of a passage the source panel shows; the quoted rows always among them.
+QUOTE_VIEW_ROWS = 14
+#: Characters of running text the panel shows before and after the quote of a passage that is prose.
+QUOTE_VIEW_CONTEXT = 240
+_ROW_LABEL = re.compile(r"^\s*([^:\n]{1,60}?)\s*:\s*(.*)$")
+
+
+def _row_label(raw: str) -> str:
+    """A passage row's label as the panel shows it: "gegenpartei -> Partei (1)" reads "Gegenpartei"."""
+    label = raw.split("->", 1)[0].strip().replace("_", " ")
+    return label[:1].upper() + label[1:]
+
+
+def quote_view(text: str, quote: str) -> Dict[str, Any]:
+    """The cited passage as the source panel shows it (the founder, 2026-11-30: the document beside the answer,
+    the cited line marked). A passage of rows ("label: value", as the knowledge graph's are) is ``{"rows": [{label,
+    value, hit}]}``, at most ``QUOTE_VIEW_ROWS``, the rows the quote touches marked ``hit`` and always shown;
+    running text is ``{"before", "hit", "after"}`` around the quote, cut to ``QUOTE_VIEW_CONTEXT`` characters a
+    side. A quote the text does not hold as written gives ``{}``: the panel then shows the quote itself. Plain text
+    only: the template escapes it."""
+    text = text or ""
+    quote = quote or ""
+    start = text.find(quote) if quote else -1
+    end = start + len(quote) if start >= 0 else -1
+    if quote and start < 0:     # the quote is not in the text as written: the quote itself is shown, never lost
+        return {}
+    lines = []
+    position = 0
+    for raw in text.split("\n"):
+        line_start = position
+        position += len(raw) + 1
+        if raw.strip():
+            lines.append((raw.strip(), line_start, line_start + len(raw)))
+    labelled = [_ROW_LABEL.match(line) for line, _s, _e in lines]
+    if len(lines) >= 2 and sum(1 for match in labelled if match) * 2 >= len(lines):
+        rows = []
+        for (line, line_start, line_end), match in zip(lines, labelled):
+            hit = start >= 0 and line_start < end and line_end > start
+            if match:
+                rows.append({"label": _row_label(match.group(1)), "value": match.group(2), "hit": hit})
+            else:
+                rows.append({"label": "", "value": line, "hit": hit})
+        hits = [i for i, row in enumerate(rows) if row["hit"]]
+        first = max(0, min(hits[0] - 3, len(rows) - QUOTE_VIEW_ROWS)) if hits else 0
+        return {"rows": rows[first:first + QUOTE_VIEW_ROWS]}
+    if start < 0:
+        cut = text[:2 * QUOTE_VIEW_CONTEXT]
+        return {"before": cut + ("\u2026" if len(text) > len(cut) else ""), "hit": "", "after": ""}
+    before = text[max(0, start - QUOTE_VIEW_CONTEXT):start]
+    after = text[end:end + QUOTE_VIEW_CONTEXT]
+    return {"before": ("\u2026" if start > QUOTE_VIEW_CONTEXT else "") + before, "hit": text[start:end],
+            "after": after + ("\u2026" if end + QUOTE_VIEW_CONTEXT < len(text) else "")}
+
+
 def shown_reply(reply: Reply, pdf_preview: bool, *, turn: Optional[int] = None,
-                href: Optional[Callable[[Passage], str]] = None, unchecked: bool = False) -> Dict[str, Any]:
+                href: Optional[Callable[[Passage], str]] = None, unchecked: bool = False,
+                question: str = "") -> Dict[str, Any]:
     """What ``ask.html`` draws of a reply: plain values, the addresses built here.
 
     ``turn``: the answer's place in its chat (1 is the first); the quote ids are then ``zitat-<turn>-<i>``, unique
@@ -403,11 +466,11 @@ def shown_reply(reply: Reply, pdf_preview: bool, *, turn: Optional[int] = None,
     draft_sources = {sentence.refs[0] for sentence in reply.sentences
                      if getattr(sentence, "draft", False) and sentence.refs}
     passages = [ShownPassage(number=p.number, title=clean_title(p.title), page=p.page, href=open_href(p),
-                             draft=p.number in draft_sources, node=node_id_of_pointer(p.pointer) is not None)
-    passages = [ShownPassage(number=p.number, title=clean_title(p.title), page=p.page, href=open_href(p),
+                             draft=p.number in draft_sources, node=node_id_of_pointer(p.pointer) is not None,
                              context=p.text or "")
                 for p in listed]
     by_number = {p.number: p for p in passages}
+    text_of = {p.number: (p.text or "") for p in reply.passages}
     statements: List[ShownStatement] = []
     for index, sentence in enumerate(reply.sentences, start=1):
         number = sentence.refs[0] if sentence.refs else 0
@@ -416,13 +479,25 @@ def shown_reply(reply: Reply, pdf_preview: bool, *, turn: Optional[int] = None,
         passage = by_number.get(number)
         before, after = _around_quote(sentence.quote, passage.context if passage is not None else "")
         statements.append(ShownStatement(head=head, stop=stop, number=number, quote=sentence.quote,
-                                         quote_id=quote_id, passage=by_number.get(number),
-                                         draft=bool(getattr(sentence, "draft", False))))
                                          quote_id=quote_id, passage=passage,
-                                         context_before=before, context_after=after))
+                                         draft=bool(getattr(sentence, "draft", False)),
+                                         context_before=before, context_after=after,
+                                         title=getattr(sentence, "title", "") or "",
+                                         attention=bool(getattr(sentence, "attention", False)),
+                                         view=quote_view(text_of.get(number, ""), sentence.quote)))
     graph, graph_json = shown_graph(getattr(reply, "graph", None)) if reply.status == "answered" else (None, "")
+    if graph is not None:
+        # The graph as a story (the founder, 2026-11-30): which nodes and edges each finding stands on, the subject
+        # asked about and the hub; computed when drawn, never stored (assistant.graph_steps).
+        from assistant.graph_steps import steps_for
+
+        story = steps_for(graph, [{"n": i, "title": s.title, "text": s.head + s.stop, "ref": s.number,
+                                   "flag": s.attention} for i, s in enumerate(statements, start=1)], question)
+        graph = {**graph, "story": story}
+        graph_json = json.dumps(graph, ensure_ascii=False, separators=(",", ":"))
     shown = {"statements": statements, "passages": passages, "removed": removed_line(reply.removed),
-             "reply": getattr(reply, "reply_text", "") or "", "graph": graph, "graph_json": graph_json}
+             "reply": getattr(reply, "reply_text", "") or "", "graph": graph, "graph_json": graph_json,
+             "summary": getattr(reply, "summary", "") or "" if reply.status == "answered" else ""}
     if unchecked:
         kept = clean_unchecked([_unchecked_item(u) for u in getattr(reply, "unchecked", ()) or ()])
         inline: List[List[ShownUnchecked]] = [[] for _ in range(len(statements) + 1)]
@@ -490,13 +565,11 @@ def stored_answer(reply: Reply, *, keep_unchecked: bool = False) -> Tuple[str, L
     passages: number, pointer, page, title and the passage text as search returned it (D2). Cleaned first (FU-01):
     no NUL anywhere, a page outside 1 to 2^31-1 as no page, a reference without a pointer left out.
     """
-    statements = []
-    for sentence in reply.sentences:
-        item = {"text": _clean(sentence.text), "source": (sentence.refs[0] if sentence.refs else 0),
-                "quote": _clean(sentence.quote)}
-        if getattr(sentence, "draft", False):
-            item["draft"] = True
-        statements.append(item)
+    statements = [{"text": _clean(s.text), "source": (s.refs[0] if s.refs else 0), "quote": _clean(s.quote),
+                   **({"title": _clean(s.title)} if getattr(s, "title", "") else {}),
+                   **({"flag": "attention"} if getattr(s, "attention", False) else {}),
+                   **({"draft": True} if getattr(s, "draft", False) else {})}
+                  for s in reply.sentences]
     references: List[Dict[str, Any]] = []
     sentences: Dict[str, int] = {}
     for passage in reply.passages:
@@ -520,6 +593,9 @@ def stored_answer(reply: Reply, *, keep_unchecked: bool = False) -> Tuple[str, L
         graph = clean_graph(reply.graph)
         if graph is not None:
             stored["graph"] = graph
+    summary = _clean(getattr(reply, "summary", "") or "")
+    if reply.status == "answered" and summary:
+        stored["summary"] = summary
     if keep_unchecked:
         kept = clean_unchecked([_unchecked_item(u) for u in getattr(reply, "unchecked", ()) or ()])
         if kept:
@@ -548,7 +624,10 @@ def stored_reply(message: Any) -> Reply:
     for item in statements:
         if not isinstance(item, dict) or not isinstance(item["text"], str) or not isinstance(item["quote"], str):
             raise TypeError("not a statement")
+        title = item.get("title", "")
         sentences.append(Sentence(text=item["text"], refs=(_int_value(item["source"]),), quote=item["quote"],
+                                  title=" ".join(title.split()) if isinstance(title, str) else "",
+                                  attention=item.get("flag") == "attention",
                                   draft=item.get("draft") is True))
     numbers = {int(key): _int_value(value) for key, value in sentence_of.items()}
     passages = [Passage(number=ref["number"], pointer=ref["pointer"], title=ref.get("title") or "",
@@ -570,10 +649,12 @@ def stored_reply(message: Any) -> Reply:
         graph = clean_graph(data["graph"])  # a graph not in the stored shape draws nothing; the answer stands
     # <<Ohne Beleg>>: an older answer has none; one not in the stored shape is left out, the answer stands.
     unchecked = clean_unchecked(data.get("unchecked"))
+    summary = data.get("summary", "")
+    summary = " ".join(summary.split()) if isinstance(summary, str) and status == "answered" else ""
     return Reply(status=status, sentences=sentences if status == "answered" else [], passages=passages,
                  removed=max(0, _int_value(data.get("removed", 0))), message=message_text,
                  reply_text=said, reply_kind=kind if said and kind in KINDS else "", graph=graph,
-                 unchecked=unchecked)
+                 unchecked=unchecked, summary=summary)
 
 
 def _read_stored(message: Any) -> Optional[Reply]:
@@ -771,7 +852,8 @@ def create_assistant_blueprint(*, csrf_valid: Callable[[str], bool], grant: Call
     def shown_turn(question: str, reply: Reply, *, turn: int, href: Optional[Callable[[Passage], str]] = None,
                    anchor: str = "", notice: str = "") -> ShownTurn:
         if reply.status in STORED_STATUSES:
-            shown = shown_reply(reply, bool(pdf_preview()), turn=turn, href=href, unchecked=show_unchecked())
+            shown = shown_reply(reply, bool(pdf_preview()), turn=turn, href=href, unchecked=show_unchecked(),
+                                question=question)
         else:
             shown = {}
         return ShownTurn(question=question, status=reply.status, message=reply.message, anchor=anchor,
