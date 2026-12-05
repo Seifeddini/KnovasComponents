@@ -8,6 +8,7 @@ parent: L1-WORKSPACE
 source_paths:
 - KnovasPlatform/components/docbridge_integration/src/web_interface/admin_roles.py
 - KnovasPlatform/components/docbridge_integration/src/web_interface/templates/admin_roles.html
+- KnovasPlatform/components/docbridge_integration/src/web_interface/people_export_routes.py
 purpose: The role builder's Rollen page in the Platform's console, where an administrator gives each role its functions and
   its people and links it to a Core group of its own.
 responsible_for:
@@ -23,6 +24,13 @@ responsible_for:
   code:
   - KnovasPlatform/components/docbridge_integration/src/web_interface/admin_roles.py
   - KnovasPlatform/components/docbridge_integration/src/web_interface/templates/admin_roles.html
+- id: L2-PLATFORM-ROLES/R-2
+  statement: 'The Brain follows the roles (DEC-0094): the export GET /api/platform-people/v1/stream gives the Brain''s
+    sync every role, account, agent and membership as a record stream, by id and without a name or an address of a person.
+    After a change of a role, a role''s people or agents, a person or an agent commits, the Platform asks GitHub for one
+    repository_dispatch platform-people-changed (identity/people_dispatch.py, no card).'
+  code:
+  - KnovasPlatform/components/docbridge_integration/src/web_interface/people_export_routes.py
 not_responsible_for:
 - The console's blueprint, its role gates and the people page, where a person's roles are checked (L2-PLATFORM-ADMIN); the
   routes here are attached to that blueprint with its require_admin.
@@ -71,6 +79,15 @@ operations:
   name: 'POST /admin/roles/connect - link Administration and Mitglied to their Core groups'
   entrance: http
   ref: POST /admin/roles/connect
+- id: http.GET.api.platform-people.v1.stream
+  name: 'GET /api/platform-people/v1/stream - the roles, accounts, agents and memberships for the Brain''s sync, as JSON
+    Lines'
+  entrance: http
+  ref: GET /api/platform-people/v1/stream
+- id: call.web_interface.people_export_routes.install_people_export
+  name: install_people_export - registers the export and lets it past the session gate; the app calls it once
+  entrance: call
+  ref: KnovasPlatform/components/docbridge_integration/src/web_interface/people_export_routes.py#install_people_export
 - id: call.web_interface.admin_roles.attach_role_routes
   name: attach_role_routes - attaches the Rollen routes to the console's blueprint, behind the gate it is given; returns
     the page function the agents' role forms answer with
@@ -390,6 +407,53 @@ contract:
         ref: KnovasPlatform/components/docbridge_integration/tests/test_web_admin_roles_rules.py
         checks:
         - test_linking_refused_by_the_cap_links_nothing_and_deletes_mitglieds_new_group
+  http.GET.api.platform-people.v1.stream:
+    needs:
+    - id: L2-PLATFORM-ROLES/http.GET.api.platform-people.v1.stream/N-1
+      statement: 'PLATFORM_PEOPLE_EXPORT_TOKEN is set (else 404, as if there were no route) and the caller sends it as
+        Authorization: Bearer, compared in constant time; anything else is 401. The session cookie is neither read nor
+        set, so a browser''s sign-in never opens it.'
+      risk_class: standard
+      evidence:
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_platform_people_brain.py
+        checks:
+        - test_the_export_is_404_unless_its_token_is_set
+        - test_the_export_refuses_a_missing_or_wrong_token
+        - test_the_token_is_compared_in_constant_time
+        - test_a_browser_session_is_never_what_opens_the_export
+    promises:
+    - id: L2-PLATFORM-ROLES/http.GET.api.platform-people.v1.stream/P-1
+      statement: 'Connector protocol 2.0 messages, one snapshot, nothing written: a record per role (name, description,
+        kind, functions), account and agent (status only) and membership (role and member ids), then generation and state.
+        The version is the row''s updated_at (an agent''s revoked_at or created_at). No e-mail address, display name or
+        agent name.'
+      risk_class: standard
+      evidence:
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_platform_people_brain.py
+        checks:
+        - test_the_export_is_the_people_and_roles_as_a_record_stream
+        - test_the_export_follows_the_schema_the_runner_checks
+        - test_the_export_carries_the_source_key_asked_for
+        - test_the_export_reads_one_snapshot_and_writes_nothing
+  call.web_interface.people_export_routes.install_people_export:
+    promises:
+    - id: L2-PLATFORM-ROLES/call.web_interface.people_export_routes.install_people_export/P-1
+      statement: 'After a change the export shows commits, one repository_dispatch platform-people-changed goes to
+        PLATFORM_PEOPLE_DISPATCH_REPO, a few seconds later and once for a burst, in the background; nothing when the
+        change is rolled back or either variable is unset, and the request never fails or waits on it.'
+      risk_class: standard
+      evidence:
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_platform_people_brain.py
+        checks:
+        - test_off_when_the_repository_or_the_token_is_unset
+        - test_a_committed_change_sends_one_event_after_its_commit
+        - test_a_change_rolled_back_sends_nothing
+        - test_a_burst_sends_one_event
+        - test_the_request_never_fails_on_the_hook
+        - test_a_change_through_the_pages_reaches_github_once_committed
 uses:
 - component: L2-PLATFORM-ROLE-DATA
   operations:
@@ -408,6 +472,14 @@ uses:
   method: 'imported: the page asks role_agents for the agent rows under «Mitglieder» and the agents «+ Agent hinzufügen»
     offers'
   protocol: in-process call
+- component: EXT-GITHUB-API
+  operations:
+  - dispatches
+  expects:
+  - EXT-GITHUB-API/dispatches/P-1
+  method: 'identity/people_dispatch.py (no card), started by the app: POST /repos/{owner}/{repo}/dispatches with
+    event_type platform-people-changed and the number of changes, on PLATFORM_PEOPLE_DISPATCH_TOKEN'
+  protocol: HTTPS
 - component: EXT-BRAIN-API
   operations:
   - access-routes
@@ -437,6 +509,12 @@ review:
     again and the audit log names it (role.core_group_abandoned); a Core group id is never logged (a tenant may choose a
     speaking one). Rule 1 (no role gives more than its creator holds) is identity/roles.py grantable, which refuses nobody
     while admin is one coarse function (RB-10 narrows it there).'
+- at: L2-PLATFORM-ROLES/R-2
+  why: 'DEC-0094 WS6 (2026-12-05). The route is here because the brief names the roles card; what it reads
+    (identity/people_export.py) and the hook (identity/people_dispatch.py) are in the identity package, which has no
+    card. The hook listens to the audit rows (identity/audit.py, identity/agents.py), so every page that changes a role,
+    a person or an agent reaches it; install_people_export''s promise names the hook because the app starts both
+    together. Person nodes in the Brain are not matched to accounts yet (a decision for the founders).'
 - at: /operations
   why: The routes are attached to the blueprint admin.py passes in, so the code reader shows them without the prefix /admin
     (e.g. GET /roles @web_interface.admin_roles.bp); the operation ids follow it, the refs name the served path. Backlog

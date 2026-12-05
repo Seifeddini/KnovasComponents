@@ -349,6 +349,35 @@ The two limits can also be set on the settings page.
 - **Group grants** with an end date (migration 0018) stop counting the day after they end. The principal assertion
   reads only grants that still run.
 
+### Roles and people reach the Brain (DEC-0094)
+
+The Brain follows the Platform's roles. Two parts, both off until their variables are set in `knovas.env`:
+
+| Part | Variables | What it does |
+|---|---|---|
+| The hook | `PLATFORM_PEOPLE_DISPATCH_REPO` (`Seifeddini/KnowledgeBase`), `PLATFORM_PEOPLE_DISPATCH_TOKEN` | After a change commits, the Platform sends GitHub one `repository_dispatch` of type `platform-people-changed` to that repository. |
+| The export | `PLATFORM_PEOPLE_EXPORT_TOKEN` | `GET /api/platform-people/v1/stream` with `Authorization: Bearer <token>` answers the record stream the sync reads. Without the variable the route is 404. |
+
+What counts as a change: a role created, renamed, deleted or given other functions; a person or an agent put into a
+role or taken out; a person created, deactivated or activated again; an agent created or revoked; the first
+administrator. Each of these writes an audit row in its own transaction. The hook listens to those rows and sends only
+after the transaction committed. A change that is rolled back sends nothing.
+
+- **Coalesced.** The first change arms a timer of 3 seconds. Everything until then is one event.
+- **Never in the way.** The request does not wait for GitHub. A failure is logged and asked again after 10 and 60
+  seconds (5xx, 429, no answer). Any other 4xx is not asked again. Each worker process has its own timer, so two
+  workers may send two events for one burst; the workflow queues them.
+- **The token.** A fine-grained token on `Seifeddini/KnowledgeBase` with Contents: write and nothing else.
+
+The export carries ids, not people. Per role: name, description, kind (`administration`, `mitglied`, `custom`) and
+functions. Per account and per agent: its status only. Per membership: the role and the member. No e-mail address,
+display name or agent name leaves the Platform. The version of each record is the row's `updated_at` (an agent's
+`revoked_at` or `created_at`). A locked account counts as active.
+
+The sync that reads the export runs on GitHub's runner (KnowledgeBase, `Brain_Mapping_From_CI.md`, "Platform roles").
+It must reach this Platform over HTTPS. The export token is stored there too, in the GitHub environment
+`brain-mapping`.
+
 ### Start
 
 ```bash
