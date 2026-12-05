@@ -30,13 +30,58 @@ def _now() -> str:
     return dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
 
 
+#: How long an observation of a Knovas Connector stands before the Platform asks it again (P-5 of the TOM v2.1
+#: check log, accepted 2026-12-05): every page that lists components used to call each connector's /sync/status;
+#: now at most once per interval per address. Pause, resume and a started run ask again at once.
+OBSERVE_SECONDS_DEFAULT = 60.0
+
+
+class ObservationCache:
+    """The last observation per connector address, for ``seconds``; shared by the adapters of one Platform process."""
+
+    def __init__(self, seconds: float = OBSERVE_SECONDS_DEFAULT, clock: Any = None):
+        import time
+
+        self.seconds = max(0.0, float(seconds))
+        self._clock = clock or time.monotonic
+        self._seen: dict[str, tuple[float, dict]] = {}
+
+    def get(self, key: str) -> Optional[dict]:
+        hit = self._seen.get(key)
+        if hit is None or self._clock() - hit[0] >= self.seconds:
+            return None
+        return dict(hit[1])
+
+    def put(self, key: str, value: dict) -> None:
+        if self.seconds > 0:
+            self._seen[key] = (self._clock(), dict(value))
+
+    def forget(self, key: str) -> None:
+        self._seen.pop(key, None)
+
+
 class KnovasConnectorAdapter:
     """The KnovasConnector through its HTTP API (knovas_connector_client.KnovasConnectorClient)."""
 
-    def __init__(self, client: Any):
+    def __init__(self, client: Any, cache: Optional[ObservationCache] = None, key: str = ""):
         self.client = client
+        self.cache, self.key = cache, key or str(getattr(client, "base_url", "") or "")
 
     def observe(self) -> dict:
+        if self.cache is not None:
+            seen = self.cache.get(self.key)
+            if seen is not None:
+                return seen
+        seen = self._observe()
+        if self.cache is not None:
+            self.cache.put(self.key, seen)
+        return seen
+
+    def _forget(self) -> None:
+        if self.cache is not None:
+            self.cache.forget(self.key)
+
+    def _observe(self) -> dict:
         try:
             status = self.client.status() or {}
         except Exception as exc:  # noqa: BLE001 - unreachable is a state, not an error page
@@ -56,13 +101,16 @@ class KnovasConnectorAdapter:
     def run(self, kind: str, user: Any) -> str:
         if kind != "apply":
             raise AdapterError("Einen Probelauf kann der KnovasConnector erst mit dem Connector-Protokoll v1.")
+        self._forget()
         self.client.start()
         return "gestartet"
 
     def pause(self, user: Any) -> None:
+        self._forget()
         self.client.stop()
 
     def resume(self, user: Any) -> None:
+        self._forget()
         self.client.start()
 
     def runs(self, limit: int = 30) -> list[dict]:
