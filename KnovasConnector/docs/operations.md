@@ -88,6 +88,32 @@ To prevent sync from auto-starting after a container restart, set `"enabled": fa
 
 **Do not confuse** `POST /sync/stop` with `docker compose down` — the latter kills the container and may interrupt an in-flight upload. Stop the worker first, then restart or upgrade the image.
 
+## Re-send what Knovas does not hold (reconcile)
+
+Since SS-875. Between 29 October and 4 November 2026 Knovas answered uploads `200` and could not store them; the Knovas Connector recorded them as synced and never sent them again, so they are missing from search. `POST /sync/reconcile` finds such documents and re-sends only those, instead of resetting the whole sync state (which re-sends, and bills, everything).
+
+It walks Knovas's document inventory (`GET /secured/documents`, every active document this connector's certificate may read, with all of its pointers), maps each tracked document to its identifier (`<identifier_prefix>/<relative path>`, as the upload does) and counts those Knovas does not hold. `since` / `until` (ISO 8601; a date alone is midnight UTC) limit it to documents uploaded in that window. Never uploaded documents (`skip:…`) are not counted.
+
+1. **Dry run** — counts only, nothing changes:
+   ```bash
+   curl -sS -X POST "$RC_BASE/sync/reconcile" \
+     -H "Authorization: Bearer $EMPLOYEE_JWT" -H "Content-Type: application/json" \
+     -d '{"since": "2026-10-29", "until": "2026-11-05"}'
+   # {"tracked": 51234, "in_window": 3120, "held_by_knovas": 410, "missing": 2710, "pages": 52}
+   ```
+2. **Apply** — repeat with the dry run's `missing` as `count`. Those documents are forgotten in the sync state (their OCR cache stays) and the worker wakes; the next cycles send them again within `max_files_per_cycle`. **Each is a billed upload.**
+   ```bash
+   curl -sS -X POST "$RC_BASE/sync/reconcile" \
+     -H "Authorization: Bearer $EMPLOYEE_JWT" -H "Content-Type: application/json" \
+     -d '{"since": "2026-10-29", "until": "2026-11-05", "count": 2710}'
+   # {..., "missing": 2710, "requeued": 2710}
+   ```
+3. A second dry run after the cycles finished answers `"missing": 0`.
+
+Refusals change nothing: `409 count_mismatch` (the count changed since the dry run: run it again), `409 no_sync_body` (no sync has run yet), `502 inventory_unreadable` (a page of the inventory failed: Knovas busy or unreachable; retry later). The inventory reads a bounded number of documents per request, so a large tenant takes many requests: run it outside business hours. Answers and logs carry counts only, never a path.
+
+When `missing` is close to `in_window` although Knovas was healthy for most of the window, check the certificate's view first (a certificate that may not read every document sees fewer): the re-sent documents are billed.
+
 ## Document fields
 
 Configuration and costs: [configuration.md](configuration.md#per-source-document-fields-dokumentfelder). Since Knovas 1.5.0, document fields are on for every account; where Knovas has them off (or the server is older), the Knovas Connector still sends them where configured, the server ignores them, and nothing else changes.

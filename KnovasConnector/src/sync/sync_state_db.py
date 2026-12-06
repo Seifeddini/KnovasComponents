@@ -587,6 +587,31 @@ class SyncStateDatabase:
         conn.commit()
         return left
 
+    def list_uploads(self) -> list[tuple[str, Optional[str], Optional[str]]]:
+        """Every tracked document as ``(relative_path, last_uploaded_at,
+        transmission_key_id)``: the reconcile with Knovas (SS-875) reads it."""
+        conn = self._connect()
+        cur = conn.execute(
+            "SELECT relative_path, last_uploaded_at, transmission_key_id FROM documents "
+            "ORDER BY relative_path"
+        )
+        return [(row[0], row[1], row[2]) for row in cur]
+
+    def forget_uploads(self, relative_paths: Collection[str]) -> int:
+        """Forget that these documents were uploaded, so the next cycle finds
+        them new and sends them again (the reconcile with Knovas, SS-875).
+        Their partial notes and retry counters go too; the OCR cache stays,
+        so the re-upload does not OCR again. Returns how many rows went."""
+        conn = self._connect()
+        gone = 0
+        for rel in relative_paths:
+            cur = conn.execute("DELETE FROM documents WHERE relative_path = ?", (rel,))
+            gone += cur.rowcount or 0
+            conn.execute("DELETE FROM partial_documents WHERE relative_path = ?", (rel,))
+            conn.execute("DELETE FROM extract_retries WHERE relative_path = ?", (rel,))
+        conn.commit()
+        return gone
+
     def list_tracked_paths(self) -> list[str]:
         conn = self._connect()
         cur = conn.execute("SELECT relative_path FROM documents ORDER BY relative_path")
