@@ -182,6 +182,16 @@ contract:
         - TestRefused::test_every_role_but_the_administrator_is_refused_a_form_and_nothing_runs
         - TestTheGate::test_the_route_lets_in_the_administrator_alone
         - TestAdministrator::test_an_administrator_gets_through_the_form
+    promises:
+    - id: L2-PLATFORM-ADMIN/http.POST.admin.people.create/P-1
+      statement: 'The account, its role Mitglied and its audit row user.created are one transaction (DEC-0094): a row that
+        cannot be written keeps no account (500).'
+      risk_class: standard
+      evidence:
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_platform_people_brain.py
+        checks:
+        - test_creating_a_person_whose_row_cannot_be_written_keeps_no_account
   http.POST.admin.people.disable:
     needs:
     - id: L2-PLATFORM-ADMIN/http.POST.admin.people.disable/N-1
@@ -195,12 +205,32 @@ contract:
         - TestRefused::test_every_role_but_the_administrator_is_refused_a_form_and_nothing_runs
         - TestTheGate::test_the_route_lets_in_the_administrator_alone
         - TestAdministrator::test_an_administrator_gets_through_the_form
+    promises:
+    - id: L2-PLATFORM-ADMIN/http.POST.admin.people.disable/P-1
+      statement: 'Deactivating, ending the person''s sessions and the audit row user.disabled are one transaction (DEC-0094):
+        a row that cannot be written keeps the account and its sessions (500).'
+      risk_class: standard
+      evidence:
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_platform_people_brain.py
+        checks:
+        - test_deactivating_a_person_whose_row_cannot_be_written_keeps_the_account_and_its_sessions
   http.POST.admin.people.enable:
     needs:
     - id: L2-PLATFORM-ADMIN/http.POST.admin.people.enable/N-1
       statement: *admin-gate
       risk_class: standard
       evidence: *gates-form
+    promises:
+    - id: L2-PLATFORM-ADMIN/http.POST.admin.people.enable/P-1
+      statement: 'Activating and the audit row user.enabled are one transaction (DEC-0094): a row that cannot be written
+        keeps the account disabled (500).'
+      risk_class: standard
+      evidence:
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_platform_people_brain.py
+        checks:
+        - test_re_activating_a_person_whose_row_cannot_be_written_keeps_the_account_disabled
   http.POST.admin.people.roles:
     needs:
     - id: L2-PLATFORM-ADMIN/http.POST.admin.people.roles/N-1

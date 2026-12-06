@@ -4,9 +4,11 @@ name: GitHub's REST API (external)
 kind: external
 owner: ROLE-ENGINE-OWNER
 purpose: GitHub's REST API (BRAIN_GITHUB_API, by default api.github.com), as far as this repository reads a source
-  repository through it and proposes changes to it, always with the source's own credential.
+  repository through it and proposes changes to it, always with the source's own credential, and starts a workflow
+  there by repository_dispatch (the Platform's people hook, DEC-0094).
 not_responsible_for:
-- Holding a credential; each call carries the source's token from the caller's environment.
+- Holding a credential; each call carries the source's token (or, for the people hook, PLATFORM_PEOPLE_DISPATCH_TOKEN)
+  from the caller's environment.
 operations:
 - id: repo-contents
   name: GET and PUT /repos/{owner}/{repo}/contents/{path}, GET /repos/{owner}/{repo} and
@@ -28,6 +30,10 @@ operations:
     /compare/{base}...{head} - the head commit a ref names, and what changed since a commit (diff polling, KG-2)
   entrance: http
   ref: /repos/{owner}/{repo}/commits/{ref}
+- id: dispatches
+  name: POST /repos/{owner}/{repo}/dispatches - start the workflows that listen on an event type (repository_dispatch)
+  entrance: http
+  ref: /repos/{owner}/{repo}/dispatches
 contract:
   repo-contents:
     promises:
@@ -76,6 +82,18 @@ contract:
         - TestTheHead::test_one_request_with_the_token_and_the_etag
         - TestTheHead::test_unchanged_is_a_304_and_names_no_commit
         - TestTheRealRunner::test_a_commit_to_a_file_a_mapping_reads_names_that_mapping
+  dispatches:
+    promises:
+    - id: EXT-GITHUB-API/dispatches/P-1
+      statement: 'A dispatch with an event_type and a client_payload answers 204 and starts, on the default branch, the
+        workflows whose on: repository_dispatch lists that type; a 5xx or 429 may be asked again, any other 4xx is
+        final.'
+      risk_class: standard
+      evidence:
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_platform_people_brain.py
+        checks:
+        - test_github_is_asked_again_after_a_5xx_or_no_answer_and_never_after_a_4xx
 review:
 - at: /contract
   why: The evidence runs against an in-process stand-in of GitHub's REST API (tests/fake_github_rest.py), written from

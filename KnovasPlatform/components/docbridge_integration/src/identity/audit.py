@@ -9,6 +9,10 @@ only their id. An audit entry has to stay legible after the account is deleted,
 and a dangling uuid is not an answer to "who did this?". The id is kept too, so
 a live account can still be joined.
 
+A written row of a change of people or roles (``people_dispatch.ACTIONS``) is also handed to
+``people_dispatch.note``: once its transaction commits, the Brain's sync is asked for (DEC-0094 WS6). Off unless
+configured; it never raises and never changes what is written here.
+
 Plan: docs/superpowers/plans/2026-08-14-section-b-buildout.md (KC-F2, KC-B5-1)
 """
 from __future__ import annotations
@@ -64,6 +68,8 @@ def record(
     except Exception as exc:  # noqa: BLE001
         logger.error("AUDIT WRITE FAILED action=%s target_type=%s %s",
                      action, target_type, _error_code(exc))
+        return
+    _people_changed(conn, action, outcome)
 
 
 def record_or_raise(
@@ -101,6 +107,16 @@ def record_or_raise(
             json.dumps(dict(detail or {})),
         ),
     )
+    _people_changed(conn, action, outcome)
+
+
+def _people_changed(conn: Any, action: str, outcome: str) -> None:
+    """The row is written: a change of people or roles reaches the Brain once its transaction commits (DEC-0094
+    WS6, ``identity.people_dispatch``; off unless configured, and it never raises)."""
+    from identity import people_dispatch
+
+    people_dispatch.note(conn, action, outcome)
+
 
 def _error_code(exc: BaseException) -> str:
     """The exception's type and, from psycopg, the SQLSTATE and the constraint's

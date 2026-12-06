@@ -538,6 +538,9 @@ def create_app(config_path: Optional[str] = None):
     identity_enabled = config.get_bool('identity.enabled', True)
     identity_gate = None
     rc_client = None
+    from identity import people_dispatch as _people_dispatch
+
+    _people_dispatch.install(None)  # no accounts, no people to report (DEC-0094 WS6); set below when identity is on
     if identity_enabled:
         from identity.webauth import IdentityGate
 
@@ -549,6 +552,10 @@ def create_app(config_path: Optional[str] = None):
             )
         identity_gate = IdentityGate()
         app.teardown_request(identity_gate.close)
+
+        # Platform users and roles reach the Brain when they change (DEC-0094 WS6): once a change of people or roles
+        # commits, one repository_dispatch to PLATFORM_PEOPLE_DISPATCH_REPO; off unless both variables are set.
+        _people_dispatch.install(_people_dispatch.from_env(connect=identity_gate.open_connection))
 
         # Schema and first administrator, before anything serves a request.
         # Gunicorn loads this module in every worker, so prepare_identity takes
@@ -2734,6 +2741,12 @@ def create_app(config_path: Optional[str] = None):
 
         install_agent_delivery(app, gate=identity_gate, client=api_client, signer=broker_signer,
                                tenant_id=str(api_client.customer_id), settings=settings_resolver)
+
+        # The people and roles as a record stream for the Brain's sync (DEC-0094 WS6): 404 unless
+        # PLATFORM_PEOPLE_EXPORT_TOKEN is set; its own bearer token, never the session.
+        from web_interface.people_export_routes import install_people_export
+
+        install_people_export(app, identity_gate)
 
     # Sync from GitHub (KC-0.2): the tenant's Brain from its knowledge base through the installed brain-runner
     # package, read-only token from the settings, written with the tenant's certificate. Per tenant storage under
