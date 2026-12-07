@@ -112,8 +112,10 @@ class PrincipalBroker:
     def assertion_for(self, user: Any) -> str:
         """Sign the principal for one outbound request.
 
-        The subject is the local user id — opaque, and deliberately not an
-        address or a name. Knovas has no business learning who works here.
+        The subject is the local user id — opaque, never an address or a name.
+        A principal token says nothing more about the person; the thread view's
+        tokens name the Brain Person (``prs``) because Knovas may learn who
+        works here (Siran, 2026-12-07; DEC-0099, identity/agents_caller.py).
         For an ``AgentPrincipal`` (the assistant answering a person) it is the
         agent's claim instead (``agent_assertions``).
         """

@@ -1,0 +1,20 @@
+/* «KI-Threads» and «Meine KI-Zugänge» (SS-1243). Built on the shell's tokens (knovas-tokens.css). */
+.ki-main section { margin-block: 1.5rem; }
+.ki-start form, .ki-card form, [data-ki-endpoint-form] { display: grid; gap: .4rem; max-width: 40rem; }
+.ki-threads { list-style: none; padding: 0; display: grid; gap: .5rem; }
+.ki-thread-open { display: grid; width: 100%; text-align: start; gap: .2rem; padding: .6rem .8rem;
+                  border: 1px solid var(--k-border, #ddd); border-radius: 6px; background: var(--k-surface, #fff); cursor: pointer; }
+.ki-thread.ki-waiting .ki-thread-open { border-inline-start: 4px solid var(--k-accent, #c60); }
+.ki-thread-goal { font-weight: 600; overflow-wrap: anywhere; }
+.ki-badge { font-size: .8rem; padding: .1rem .5rem; border-radius: 999px; background: var(--k-accent, #c60); color: #fff; }
+.ki-drawer { border-top: 1px solid var(--k-border, #ddd); padding-top: 1rem; }
+.ki-checklist { padding-inline-start: 1.2rem; }
+.ki-step-done { text-decoration: line-through; color: var(--k-muted, #666); }
+.ki-step-current { font-weight: 600; }
+.ki-card { border: 1px solid var(--k-accent, #c60); border-radius: 6px; padding: .8rem; margin-block: 1rem; }
+.ki-card-question { font-weight: 600; white-space: pre-wrap; }
+.ki-option { margin: .2rem .4rem .2rem 0; }
+.ki-changes { border-collapse: collapse; margin-block: .5rem; }
+.ki-changes th, .ki-changes td { border: 1px solid var(--k-border, #ddd); padding: .2rem .4rem; text-align: start; }
+.ki-error { color: var(--k-danger, #b00020); }
+.ki-transcript p { white-space: pre-wrap; overflow-wrap: anywhere; }

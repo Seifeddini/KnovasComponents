@@ -48,6 +48,12 @@
     <nav class="app-nav" aria-label="Hauptnavigation">
         <a href="{{ url_for('index') }}" class="app-nav-item{% if active_nav is defined and active_nav == 'suche' %} active{% endif %}"
            {% if active_nav is defined and active_nav == 'suche' %}aria-current="page"{% endif %}>Suche</a>
+        {% if agents_view_nav is defined and agents_view_nav %}
+        <a href="{{ url_for('ki_threads') }}" class="app-nav-item{% if active_nav is defined and active_nav == 'ki_threads' %} active{% endif %}"
+           {% if active_nav is defined and active_nav == 'ki_threads' %}aria-current="page"{% endif %}>KI-Threads</a>
+        <a href="{{ url_for('ki_zugaenge') }}" class="app-nav-item{% if active_nav is defined and active_nav == 'ki_zugaenge' %} active{% endif %}"
+           {% if active_nav is defined and active_nav == 'ki_zugaenge' %}aria-current="page"{% endif %}>Meine KI-Zugänge</a>
+        {% endif %}
     </nav>
     {% endif %}
     {# Narrow windows: the entries stand in a row that scrolls in itself (shell.css). Move the current entry to

@@ -1482,6 +1482,9 @@ def create_app(config_path: Optional[str] = None):
             'experiments_nav': _experiments_nav(),
             'custom_views_nav': _custom_views_nav(),
             'builder_nav': _builder_nav(),
+            # «KI-Threads» (SS-1243): only while the pages are registered and somebody is signed in.
+            'agents_view_nav': bool(app.extensions.get('agents_view')) and identity_gate is not None
+            and identity_gate.current_user() is not None,
         }
 
     def _greeting() -> str:
@@ -2741,6 +2744,21 @@ def create_app(config_path: Optional[str] = None):
 
         install_agent_delivery(app, gate=identity_gate, client=api_client, signer=broker_signer,
                                tenant_id=str(api_client.customer_id), settings=settings_resolver)
+
+        # «KI-Threads» and «Meine KI-Zugänge» (SS-1243, E12): the person's threads at the Agents service, through
+        # the secured-gateway with a caller token per request; and the thread grants' renewal job. Nothing is
+        # registered unless AGENTS_VIEW_ENABLED is on.
+        from agents_view import view_enabled as _agents_view_enabled
+
+        if _agents_view_enabled():       # the tokens need the tenant's id: built only when the view is on
+            from identity.agents_caller import AgentsTokens
+            from web_interface.agents_view_routes import install_agents_view
+
+            install_agents_view(app, gate=identity_gate, api_client=api_client,
+                                tokens=AgentsTokens(broker_signer, tenant=str(api_client.customer_id)),
+                                connect=identity_gate.open_connection, page_context=lambda: {
+                                    **_sidebar_context(), 'app_title': web_app_title, 'brand': web_brand,
+                                    'csrf_token': _ensure_csrf_token(), 'asset_version': _static_asset_version()})
 
         # The people and roles as a record stream for the Brain's sync (DEC-0094 WS6): 404 unless
         # PLATFORM_PEOPLE_EXPORT_TOKEN is set; its own bearer token, never the session.

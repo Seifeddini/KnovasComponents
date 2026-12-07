@@ -166,8 +166,9 @@ class AssertionSigner:
     ) -> str:
         """Sign one request's principal.
 
-        ``subject`` is the opaque local user id, never an address or a name:
-        Knovas has no business learning who works at the firm.
+        ``subject`` is the opaque local user id, never an address or a name.
+        (The thread view's tokens add the Brain Person's key, ``prs``:
+        identity/agents_caller.py, DEC-0099.)
 
         Raises:
             ValueError: the requested lifetime exceeds MAX_LIFETIME_SECONDS.
