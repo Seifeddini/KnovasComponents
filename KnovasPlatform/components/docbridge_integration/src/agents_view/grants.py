@@ -3,9 +3,16 @@
 Every ``AGENTS_GRANT_RENEW_SECONDS`` (300) one gunicorn worker (the holder of the advisory lock ``LEADER_LOCK`` on
 its job connection) asks the Agents service which threads need a grant soon (``GET /v1/grants/due``, a service
 token) and puts a fresh one for each (``PUT /v1/threads/{id}/grant``): signed for the thread's person, with the
-groups and functions the account that started the thread holds *now* (the Agents service keeps that account's
-opaque id, the caller token's ``sub``; the Person was matched by e-mail when the thread was started). So a grant
-lives at most 900 s and follows the account:
+groups and functions the account that started the thread holds *now*. So a grant lives at most 900 s and follows
+the account.
+
+The due list is never trusted alone (review fix, 7 Dec 2026): the job signs only for a thread this Platform started
+itself, for exactly the account and Person it recorded at that start (``agents_view.starts``, table
+``agent_thread_starts``). A thread id, account or person the Agents service names otherwise gets nothing, so a
+compromised Agents service cannot make the Platform sign for anybody. The start and answer routes sign one at once
+(``sign_and_put``), so a new or answered thread need not wait for the next round.
+
+- a thread the Platform did not start, or whose account or person differs from the recorded pair, gets no grant;
 
 - an account that is disabled or gone gets no grant. Its threads' reads stop within 15 minutes (the broker answers
   ``no_grant`` and the thread waits);
@@ -18,7 +25,7 @@ from __future__ import annotations
 import logging
 import os
 import threading
-from typing import Any, Callable, Dict, Optional
+from typing import Any, Callable, Dict, Optional, Tuple
 
 from agents_view.client import AgentsClient, thread_path
 
@@ -38,8 +45,27 @@ def renew_seconds(environ=None) -> float:
     return min(max(value, 30.0), 600.0)      # a grant lives 900 s: renewing past 600 s would leave gaps
 
 
-def renew_once(*, agents: AgentsClient, tokens: Any, users: Callable[[], Any]) -> Dict[str, int]:
-    """One round: ``{"due", "sent", "skipped", "failed"}``."""
+def sign_and_put(*, agents: AgentsClient, tokens: Any, repo: Any, user: Any, person: str, thread_id: str) -> str:
+    """Sign a grant for ``user`` acting as ``person`` on ``thread_id`` and put it: "sent", "skipped" or "failed".
+    The caller has checked that the Platform started this thread for this account and person."""
+    if user is None or not getattr(user, "is_active", False):
+        return "skipped"
+    groups = repo.access_groups_of(user.id)
+    from identity.roles import MAX_CLAIM_GROUPS
+
+    if len(groups) > MAX_CLAIM_GROUPS:
+        return "skipped"
+    grant = tokens.grant(subject=str(user.id), person=person, thread_id=thread_id, groups=groups,
+                         roles=sorted(getattr(user, "roles", ()) or ()))
+    put_status, _, _ = agents.call("PUT", thread_path(thread_id, "/grant"), token=tokens.service(),
+                                   body={"grant": grant}, template="/threads/{id}/grant")
+    return "sent" if put_status in (200, 204) else "failed"
+
+
+def renew_once(*, agents: AgentsClient, tokens: Any, users: Callable[[], Any],
+               started: Callable[[str], Optional[Tuple[str, str]]]) -> Dict[str, int]:
+    """One round: ``{"due", "sent", "skipped", "failed"}``. ``started(thread_id)`` is the recorded
+    ``(account id, person key)`` of a thread this Platform started, or None."""
     counts = {"due": 0, "sent": 0, "skipped": 0, "failed": 0}
     status, payload, _ = agents.call("GET", "/grants/due", token=tokens.service(), template="/grants/due")
     if status != 200 or not isinstance(payload, dict):
@@ -51,25 +77,17 @@ def renew_once(*, agents: AgentsClient, tokens: Any, users: Callable[[], Any]) -
         counts["due"] += 1
         thread_id, person, account = (row or {}).get("id"), (row or {}).get("person"), (row or {}).get("account")
         try:
-            user = repo.get(account) if isinstance(account, str) and account and isinstance(person, str) else None
-            if user is None or not user.is_active:
-                counts["skipped"] += 1
+            recorded = started(thread_id) if isinstance(thread_id, str) else None
+            if recorded is None or recorded != (account, person):
+                counts["skipped"] += 1                      # not started here, or not for this account and person
                 continue
-            groups = repo.access_groups_of(user.id)
-            from identity.roles import MAX_CLAIM_GROUPS
-
-            if len(groups) > MAX_CLAIM_GROUPS:
-                counts["skipped"] += 1
-                continue
-            grant = tokens.grant(subject=str(user.id), person=person, thread_id=thread_id, groups=groups,
-                                 roles=sorted(getattr(user, "roles", ()) or ()))
+            outcome = sign_and_put(agents=agents, tokens=tokens, repo=repo, user=repo.get(account), person=person,
+                                   thread_id=thread_id)
         except Exception as exc:  # noqa: BLE001 - one thread's failure never stops the round
             logger.warning("Thread grants: not signed (%s)", type(exc).__name__)
             counts["failed"] += 1
             continue
-        put_status, _, _ = agents.call("PUT", thread_path(thread_id, "/grant"), token=tokens.service(),
-                                       body={"grant": grant}, template="/threads/{id}/grant")
-        counts["sent" if put_status in (200, 204) else "failed"] += 1
+        counts[outcome] += 1
     logger.info("Thread grants: %(due)d due, %(sent)d sent, %(skipped)d skipped, %(failed)d failed", counts)
     return counts
 

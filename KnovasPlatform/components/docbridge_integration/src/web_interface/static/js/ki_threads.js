@@ -1,7 +1,7 @@
 /* «KI-Threads» (SS-1243 S1, S4, S5, S7, S8, S9; web_interface/agents_view_routes.py).
  *
- * The list polls GET /ki-threads/api/threads every 5 s with If-None-Match (304 when nothing changed), every 30 s
- * while the tab is hidden. A click opens the drawer: goal, checklist, the open card, «Gelesen» and «Verlauf».
+ * The list polls GET /ki-threads/api/threads every 5 s with If-None-Match (304 when nothing changed), every 60 s
+ * while the tab is hidden. An answer's buttons are disabled while it is sent (one answer per card). A click opens the drawer: goal, checklist, the open card, «Gelesen» and «Verlauf».
  * Every text from the service is set with textContent, never as HTML. Commands send X-CSRF-Token.
  */
 (function () {
@@ -73,7 +73,7 @@
     }
     function schedule() {
         clearTimeout(timer);
-        timer = setTimeout(poll, document.hidden ? 30000 : 5000);
+        timer = setTimeout(poll, document.hidden ? 60000 : 5000);
     }
 
     // -- the drawer -------------------------------------------------------------------------------------------
@@ -120,10 +120,18 @@
         box.setAttribute('data-q', q.question_id);
         show(box, true);
         if (q.question) { var p = el('p', q.question, 'ki-card-question'); p.setAttribute('dir', 'auto'); box.appendChild(p); }
+        var sending = false;
+        var lock = function (on) {
+            sending = on;
+            Array.prototype.forEach.call(box.querySelectorAll('button, input, select, textarea'), function (n) { n.disabled = on; });
+        };
         var send = function (extra) {
+            if (sending) return;
             var body = { question_id: q.question_id };
             Object.keys(extra).forEach(function (k) { body[k] = extra[k]; });
+            lock(true);
             call('POST', threadUrl(t.id, '/answer'), body).then(function (r) {
+                lock(false);
                 if (r.status === 200 || r.status === 202) { say('[data-ki-card-error]', ''); box.removeAttribute('data-q'); openTag = null; refreshOpen(); }
                 else { say('[data-ki-card-error]', (r.data && r.data.text) || 'Die Antwort wurde nicht angenommen.');
                        if (r.data && r.data.reason === 'question_changed') { box.removeAttribute('data-q'); openTag = null; refreshOpen(); } }

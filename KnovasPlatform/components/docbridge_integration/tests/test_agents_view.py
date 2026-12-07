@@ -137,6 +137,49 @@ class TestPeople:
         d.person_for("a@f.ch")
         assert brain.reads == 2
 
+    def test_one_key_on_two_persons_is_nobody_and_rejected_facts_do_not_count(self):  # review fix
+        from agents_view.people import PersonDirectory
+
+        assert PersonDirectory(lambda: FakeBrain([("a@f.ch", "PERS-a"), ("b@f.ch", "PERS-a")])).person_for("a@f.ch") is None
+        brain = FakeBrain([("a@f.ch", "PERS-a")])
+        brain.facts["p0"][0]["curation_status"] = "rejected"
+        assert PersonDirectory(lambda: brain).person_for("a@f.ch") is None
+
+    def test_cached_per_reader(self):  # review fix: one person's view never answers another's lookup
+        from agents_view.people import PersonDirectory
+
+        brain = FakeBrain([("a@f.ch", "PERS-a")])
+        d = PersonDirectory(lambda: brain)
+        d.person_for("a@f.ch", reader="acc-1"); d.person_for("a@f.ch", reader="acc-1")
+        d.person_for("a@f.ch", reader="acc-2")
+        assert brain.reads == 2
+
+    def test_a_brain_that_is_down_is_not_asked_again_for_30_seconds(self):  # review fix
+        from agents_view.people import PersonDirectory
+
+        brain, now = FakeBrain([("a@f.ch", "PERS-a")]), [0.0]
+        d = PersonDirectory(lambda: brain, clock=lambda: now[0])
+        assert d.person_for("a@f.ch") == "PERS-a"
+        down = {"on": True}
+        real = brain.graph_nodes
+
+        def nodes(**kw):
+            if down["on"]:
+                brain.reads += 1
+                raise ConnectionError("down")
+            return real(**kw)
+        brain.graph_nodes = nodes
+        now[0] = 301
+        assert d.person_for("a@f.ch") == "PERS-a"          # stale map while the Brain is down
+        reads = brain.reads
+        now[0] = 320
+        assert d.person_for("a@f.ch") == "PERS-a" and brain.reads == reads   # not asked again within 30 s
+        fresh = PersonDirectory(lambda: brain, clock=lambda: now[0])
+        with pytest.raises(ConnectionError):
+            fresh.person_for("a@f.ch")
+        with pytest.raises(LookupError):
+            fresh.person_for("a@f.ch")                     # backing off, no second read
+
     def test_projects_are_the_persons_own(self):
         from agents_view.people import projects_of
 
@@ -183,13 +226,28 @@ class TestGrantJob:
                            "acc-2": SimpleNamespace(id="acc-2", is_active=False, roles=frozenset()),
                            "acc-4": SimpleNamespace(id="acc-4", is_active=True, roles=frozenset())},
                           {"acc-1": ("g1",), "acc-4": tuple(f"g{i}" for i in range(33))})
-        counts = renew_once(agents=agents, tokens=tokens(), users=lambda: users)
+        pairs = {THREAD: ("acc-1", "PERS-anna"), t2: ("acc-2", "PERS-bob"), t4: ("acc-4", "PERS-dan")}
+        counts = renew_once(agents=agents, tokens=tokens(), users=lambda: users, started=pairs.get)
         assert counts == {"due": 4, "sent": 1, "skipped": 3, "failed": 0}
         (put,) = [c for c in agents.calls if c[0] == "PUT"]
         assert put[1] == f"/threads/{THREAD}/grant"
         assert decode(put[2])[0]["typ"] == SERVICE_TYPE
         _, grant = decode(put[3]["grant"])
         assert grant["thr"] == THREAD and grant["prs"] == "PERS-anna" and grant["grp"] == ["g1"] and grant["sub"] == "acc-1"
+
+    def test_signs_only_what_the_platform_started_for_that_account_and_person(self):  # review fix P0-2
+        from agents_view.grants import renew_once
+
+        t2, t3 = str(uuid.uuid4()), str(uuid.uuid4())
+        agents = FakeAgents([{"id": THREAD, "person": "PERS-boss", "account": "acc-1"},   # another person
+                             {"id": t2, "person": "PERS-anna", "account": "acc-9"},       # another account
+                             {"id": t3, "person": "PERS-anna", "account": "acc-1"}])      # never started here
+        users = FakeUsers({"acc-1": SimpleNamespace(id="acc-1", is_active=True, roles=frozenset()),
+                           "acc-9": SimpleNamespace(id="acc-9", is_active=True, roles=frozenset())}, {})
+        pairs = {THREAD: ("acc-1", "PERS-anna"), t2: ("acc-1", "PERS-anna")}
+        counts = renew_once(agents=agents, tokens=tokens(), users=lambda: users, started=pairs.get)
+        assert counts == {"due": 3, "sent": 0, "skipped": 3, "failed": 0}
+        assert [c for c in agents.calls if c[0] == "PUT"] == []
 
     def test_renew_interval_is_bounded(self):
         from agents_view.grants import renew_seconds
@@ -226,7 +284,21 @@ class FakeApi:
         return getattr(self.brain, name)
 
 
-def make_app(api, user, env=None):
+class FakeStarts:
+    def __init__(self):
+        self.rows = {}
+
+    def record(self, thread_id, account_id, person_key):
+        self.rows[thread_id] = (account_id, person_key)
+
+    def pair(self, thread_id):
+        return self.rows.get(thread_id)
+
+    def forget_old(self):
+        return 0
+
+
+def make_app(api, user, env=None, starts=None):
     from web_interface.agents_view_routes import install_agents_view
 
     app = Flask(__name__, template_folder=str(SRC / "web_interface" / "templates"),
@@ -237,8 +309,9 @@ def make_app(api, user, env=None):
     state = install_agents_view(app, gate=FakeGate(user), api_client=api, tokens=tokens(),
                                 page_context=lambda: {"app_title": "Knovas", "brand": "Knovas", "company_name": "K",
                                                       "csrf_token": "c", "asset_version": "1", "agents_view_nav": True},
-                                connect=lambda: (_ for _ in ()).throw(RuntimeError("no db in tests")),
-                                environ={"AGENTS_VIEW_ENABLED": "true", **(env or {})})
+                                connect=lambda: SimpleNamespace(close=lambda: None),
+                                environ={"AGENTS_VIEW_ENABLED": "true", **(env or {})},
+                                starts=starts if starts is not None else FakeStarts())
     if state:
         state["grant_job"].stop()
     return app
@@ -306,6 +379,35 @@ class TestRoutes:
         r = make_app(api, ANNA).test_client().post(f"/ki-threads/api/threads/{THREAD}/answer", json=body)
         assert r.status_code == 200 and set(api.sent[0][2]["json"]) == {"question_id", "option"}
 
+    def test_a_start_is_recorded_and_its_grant_signed_at_once(self, monkeypatch):  # review fix P0-2, P1-7
+        import web_interface.agents_view_routes as routes
+        from agents_view import grants
+
+        put = []
+        monkeypatch.setattr(grants, "sign_and_put", lambda **kw: put.append(kw) or "sent")
+        starts = FakeStarts()
+        api = FakeApi({("POST", "/threads"): (201, {"id": THREAD, "state": "queued"}),
+                       ("POST", f"/threads/{THREAD}/answer"): (200, {"state": "queued"})}, BRAIN)
+        c = make_app(api, ANNA, starts=starts).test_client()
+        assert c.post("/ki-threads/api/threads", json={"project": "PROJ-a", "goal": "g"}).status_code == 201
+        assert starts.rows == {THREAD: ("acc-1", "PERS-anna")}
+        assert [(p["person"], p["thread_id"]) for p in put] == [("PERS-anna", THREAD)]
+        c.post(f"/ki-threads/api/threads/{THREAD}/answer", json={"question_id": str(uuid.uuid4()), "option": 0})
+        assert len(put) == 2                                            # an answered thread goes on at once
+        other = str(uuid.uuid4())
+        api.answers[("POST", f"/threads/{other}/answer")] = (200, {"state": "queued"})
+        c.post(f"/ki-threads/api/threads/{other}/answer", json={"question_id": str(uuid.uuid4()), "option": 0})
+        assert len(put) == 2                                            # not started here: nothing signed
+        assert routes is not None
+
+    def test_the_reads_panel_names_at_most_twenty(self):  # review fix: bounded panel
+        ids = [str(uuid.uuid4()) for _ in range(30)]
+        api = FakeApi({("GET", f"/threads/{THREAD}/reads"): (200, {"nodes": ids, "distinct": 30, "calls": 30,
+                                                                    "cut": False})}, BRAIN,
+                      names={i: "N" for i in ids})
+        got = make_app(api, ANNA).test_client().get(f"/ki-threads/api/threads/{THREAD}/reads").get_json()
+        assert len(got["named"]) == 20 and got["hidden"] == 10
+
     def test_pages_render(self):
         api = FakeApi({}, BRAIN)
         c = make_app(api, ANNA).test_client()
@@ -315,8 +417,34 @@ class TestRoutes:
 
 
 def test_the_view_stores_nothing():
-    """No table, no file, no cache of thread content: the modules never write SQL or open files."""
-    for path in [SRC / "web_interface" / "agents_view_routes.py", *(SRC / "agents_view").glob("*.py")]:
+    """No file, no cache of thread content: the modules never write SQL or open files. The one exception is
+    ``agents_view/starts.py``: ids of the threads this Platform started (review fix P0-2)."""
+    starts = (SRC / "agents_view" / "starts.py").read_text(encoding="utf-8")
+    assert "INSERT INTO agent_thread_starts (thread_id, account_id, person)" in starts and "goal" not in starts
+    for path in [SRC / "web_interface" / "agents_view_routes.py",
+                 *(p for p in (SRC / "agents_view").glob("*.py") if p.name != "starts.py")]:
         text = path.read_text(encoding="utf-8")
         for word in ("INSERT", "UPDATE ", "CREATE TABLE", "open(", "session["):
             assert word not in text, f"{path.name}: {word}"
+
+
+def test_thread_starts_keep_ids_only_and_answer_the_pair(platform_db, identity_repo):  # review fix P0-2, migration 0029
+    from agents_view.starts import ThreadStarts
+
+    class _Conn:
+        """The store closes each connection it gets; hand it the test's, kept open."""
+        def __getattr__(self, name):
+            return getattr(platform_db, name)
+
+        def close(self):
+            pass
+
+    anna = identity_repo.create(email="anna@firma.ch", display_name="Anna", password="korrektes-pferd-batterie")
+    starts = ThreadStarts(lambda: _Conn())
+    starts.record(THREAD, str(anna.id), "PERS-anna")
+    starts.record(THREAD, str(anna.id), "PERS-other")                 # a second record never changes the pair
+    assert starts.pair(THREAD) == (str(anna.id), "PERS-anna")
+    assert starts.pair(str(uuid.uuid4())) is None and starts.pair("not-a-uuid") is None
+    with pytest.raises(Exception):
+        starts.record(str(uuid.uuid4()), str(anna.id), "Anna Muster")  # only a PERS- key, never a name
+    assert starts.forget_old() == 0

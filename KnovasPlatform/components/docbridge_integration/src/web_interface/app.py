@@ -2748,14 +2748,17 @@ def create_app(config_path: Optional[str] = None):
         # «KI-Threads» and «Meine KI-Zugänge» (SS-1243, E12): the person's threads at the Agents service, through
         # the secured-gateway with a caller token per request; and the thread grants' renewal job. Nothing is
         # registered unless AGENTS_VIEW_ENABLED is on.
-        from identity.agents_caller import AgentsTokens
-        from web_interface.agents_view_routes import install_agents_view
+        from agents_view import view_enabled as _agents_view_enabled
 
-        install_agents_view(app, gate=identity_gate, api_client=api_client,
-                            tokens=AgentsTokens(broker_signer, tenant=str(api_client.customer_id)),
-                            connect=identity_gate.open_connection, page_context=lambda: {
-                                **_sidebar_context(), 'app_title': web_app_title, 'brand': web_brand,
-                                'csrf_token': _ensure_csrf_token(), 'asset_version': _static_asset_version()})
+        if _agents_view_enabled():       # the tokens need the tenant's id: built only when the view is on
+            from identity.agents_caller import AgentsTokens
+            from web_interface.agents_view_routes import install_agents_view
+
+            install_agents_view(app, gate=identity_gate, api_client=api_client,
+                                tokens=AgentsTokens(broker_signer, tenant=str(api_client.customer_id)),
+                                connect=identity_gate.open_connection, page_context=lambda: {
+                                    **_sidebar_context(), 'app_title': web_app_title, 'brand': web_brand,
+                                    'csrf_token': _ensure_csrf_token(), 'asset_version': _static_asset_version()})
 
         # The people and roles as a record stream for the Brain's sync (DEC-0094 WS6): 404 unless
         # PLATFORM_PEOPLE_EXPORT_TOKEN is set; its own bearer token, never the session.
