@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="de">
+{# «KI-Threads» (SS-1243; web_interface/agents_view_routes.py). The person's own threads at the Agents service.
+   Everything on the page after the first paint comes from static/js/ki_threads.js through /ki-threads/api/*; the
+   Platform stores nothing about a thread. Without a Brain Person for the account the page says so and offers
+   nothing. Goal, checklist, questions and transcript are the person's and the model's text: set with textContent
+   only, never as HTML. #}
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>KI-Threads · {{ app_title }}</title>
+    <link rel="icon" href="{{ url_for('static', filename='img/favicon.svg') }}" type="image/svg+xml">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v={{ asset_version }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/ki_threads.css') }}?v={{ asset_version }}">
+</head>
+<body>
+{% import "_parts.html" as parts %}
+<div class="app-shell">
+    {% include '_sidebar.html' %}
+    <div class="app-content">
+        <div class="container">
+            <main class="ki-main" data-ki-threads
+                  data-api="{{ url_for('ki_threads_list') }}" data-csrf="{{ csrf_token }}">
+            {% call parts.page() %}
+            {{ parts.page_head('KI-Threads') }}
+            {% if not has_person %}
+            <p class="ki-notice" role="status">Ihr Konto ist keiner Person im Brain zugeordnet. KI-Threads stehen
+                Ihnen zur Verfügung, sobald Ihre E-Mail-Adresse bei genau einer Person im Brain steht.</p>
+            {% else %}
+            <section class="ki-start" aria-labelledby="ki-start-title">
+                <h2 id="ki-start-title">Neuer Thread</h2>
+                {% if projects %}
+                <form data-ki-start>
+                    <label for="ki-project">Projekt</label>
+                    <select id="ki-project" name="project" required>
+                        {% for p in projects %}
+                        <option value="{{ p.key }}"{% if p.status == 'archived' %} disabled{% endif %}>{{ p.name }}{% if p.status == 'archived' %} (archiviert){% endif %}</option>
+                        {% endfor %}
+                    </select>
+                    <label for="ki-goal">Ziel</label>
+                    <textarea id="ki-goal" name="goal" rows="3" maxlength="4000" required
+                              placeholder="Was soll der Thread erreichen?"></textarea>
+                    <label for="ki-checklist">Schritte (optional, einer pro Zeile)</label>
+                    <textarea id="ki-checklist" name="checklist" rows="3" maxlength="4000"></textarea>
+                    <label for="ki-endpoint">Sprachmodell</label>
+                    <select id="ki-endpoint" name="endpoint" data-ki-endpoints>
+                        <option value="">Das Modell Ihres Mandanten</option>
+                    </select>
+                    <button type="submit">Thread starten</button>
+                    <p class="ki-error" role="alert" data-ki-start-error hidden></p>
+                </form>
+                {% else %}
+                <p class="ki-notice">Sie haben noch kein eigenes Projekt im Brain. Ein Thread läuft immer in einem
+                    Ihrer Projekte.</p>
+                {% endif %}
+            </section>
+
+            <section class="ki-list" aria-labelledby="ki-list-title">
+                <h2 id="ki-list-title">Ihre Threads <span class="ki-badge" data-ki-waiting hidden></span></h2>
+                <p class="ki-error" role="alert" data-ki-list-error hidden></p>
+                <ul class="ki-threads" data-ki-threads-list aria-live="polite"></ul>
+                <p class="ki-empty k-muted" data-ki-empty hidden>Noch keine Threads.</p>
+            </section>
+
+            <section class="ki-drawer" data-ki-drawer hidden aria-labelledby="ki-drawer-title">
+                <h2 id="ki-drawer-title" dir="auto" data-ki-goal></h2>
+                <p class="k-muted" data-ki-state></p>
+                <ol class="ki-checklist" data-ki-checklist></ol>
+                <div class="ki-card" data-ki-card hidden></div>
+                <p class="ki-error" role="alert" data-ki-card-error hidden></p>
+                <button type="button" class="ki-stop" data-ki-stop hidden>Thread anhalten</button>
+                <details class="ki-reads" data-ki-reads>
+                    <summary>Gelesen</summary>
+                    <ul data-ki-reads-list></ul>
+                    <p class="k-muted k-small" data-ki-reads-note></p>
+                </details>
+                <details class="ki-transcript" data-ki-transcript>
+                    <summary>Verlauf</summary>
+                    <ol data-ki-transcript-list></ol>
+                </details>
+            </section>
+            {% endif %}
+            {% endcall %}
+            </main>
+        </div>
+    </div>
+</div>
+{% if has_person %}<script src="{{ url_for('static', filename='js/ki_threads.js') }}?v={{ asset_version }}"></script>{% endif %}
+</body>
+</html>

@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="de">
+{# «Meine KI-Zugänge» (SS-1243 S15; web_interface/agents_view_routes.py). The person's own model endpoints at the
+   Agents service. The key is sent once and never shown again: the Agents service encrypts it (AES-256-GCM) and
+   answers only its last four characters. The Platform stores nothing. #}
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Meine KI-Zugänge · {{ app_title }}</title>
+    <link rel="icon" href="{{ url_for('static', filename='img/favicon.svg') }}" type="image/svg+xml">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v={{ asset_version }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/ki_threads.css') }}?v={{ asset_version }}">
+</head>
+<body>
+{% import "_parts.html" as parts %}
+<div class="app-shell">
+    {% include '_sidebar.html' %}
+    <div class="app-content">
+        <div class="container">
+            <main class="ki-main" data-ki-zugaenge data-api="{{ url_for('ki_zugaenge_list') }}" data-csrf="{{ csrf_token }}">
+            {% call parts.page() %}
+            {{ parts.page_head('Meine KI-Zugänge') }}
+            {% if not has_person %}
+            <p class="ki-notice" role="status">Ihr Konto ist keiner Person im Brain zugeordnet.</p>
+            {% else %}
+            <p class="k-muted">Ein eigener Zugang lässt Ihre Threads mit Ihrem eigenen Schlüssel bei einem
+                Sprachmodell-Anbieter laufen. Knovas speichert den Schlüssel verschlüsselt und zeigt ihn nie wieder an.
+                Was ein Thread liest, geht an diesen Anbieter.</p>
+            <ul class="ki-endpoints" data-ki-endpoint-list></ul>
+            <p class="ki-error" role="alert" data-ki-endpoint-error hidden></p>
+            <form data-ki-endpoint-form autocomplete="off">
+                <h2>Neuer Zugang</h2>
+                <label for="ki-provider">Anbieter</label>
+                <select id="ki-provider" name="provider"><option value="anthropic">Anthropic</option></select>
+                <label for="ki-url">Adresse</label>
+                <input id="ki-url" name="url" type="url" required value="https://api.anthropic.com" maxlength="300">
+                <label for="ki-model">Modell</label>
+                <input id="ki-model" name="model" required maxlength="120">
+                <label for="ki-key">Schlüssel</label>
+                <input id="ki-key" name="key" type="password" required minlength="8" maxlength="500" autocomplete="off">
+                <label for="ki-price-in">Preis Eingabe (CHF je Mio. Tokens)</label>
+                <input id="ki-price-in" name="price_in" type="number" step="0.01" min="0.01" max="10000" required>
+                <label for="ki-price-out">Preis Ausgabe (CHF je Mio. Tokens)</label>
+                <input id="ki-price-out" name="price_out" type="number" step="0.01" min="0.01" max="10000" required>
+                <button type="submit">Zugang speichern</button>
+            </form>
+            {% endif %}
+            {% endcall %}
+            </main>
+        </div>
+    </div>
+</div>
+{% if has_person %}<script src="{{ url_for('static', filename='js/ki_zugaenge.js') }}?v={{ asset_version }}"></script>{% endif %}
+</body>
+</html>

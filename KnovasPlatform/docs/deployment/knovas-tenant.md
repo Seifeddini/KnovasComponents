@@ -15,17 +15,12 @@ whole connection layer was KnowledgeBase's `docs/Docs/04_COMPONENTS/connection_l
 (2026-11-22) it is archived (`docs/archive/Docs/04_COMPONENTS/connection_layer.md` on `develop`), and the
 connection layer's documentation lives in the Knovas GmbH Brain folder (`MOD-CONNECTION`).
 
-## Where it runs today (30 Oct 2026)
+## Where it runs today (7 Dec 2026)
 
-**No standing deployment serves the Knovas tenant.** Searched for one:
-- this monorepo: compose files, `deploy/`, these docs;
-- KnowledgeBase's client-zero documents;
-- the development workstation.
-
-Two things exist instead:
-
-- **The demo stack on the workstation.** The compose project `knovascomponents` in the KnovasComponents checkout was the demo setup: `KNOVAS_API_URL=http://knovas-mock:5000`, `COMPOSE_PROFILES=mock,experiments`, `IDENTITY_ENABLED=false`. It talked to the mock, not to the tenant, and has been stopped since 20 Oct 2026; the compose `mock` profile was removed on 2026-11-21.
-- **A development server.** The views were built and measured against the tenant with `src/web_interface/app.py` run directly (section 3 below), on `http://127.0.0.1:5077` without accounts and `http://127.0.0.1:5078` with accounts.
+**On server01, for the Knovas tenant only** (Siran, 7 Dec 2026). It is deployed and updated as section 4 says
+(`~/knovas-platform`, Docker Compose, images from GHCR) and calls the Core at `https://api.knovas.ch:8443` with the
+Knovas tenant's certificate. No other tenant has a Platform here. The demo stack and the development server of
+October (section 3) are for development only.
 
 **How the tenant's Brain is filled (2026-11-30, SS-953).** Without Knovas Link: KnowledgeBase's
 `scripts/client_zero/brain_mapping_local.sh`, which a person runs on server01, plans and applies the mappings and calls
@@ -384,6 +379,25 @@ here must be the one on their Person in the Brain (KnowledgeBase `Brain_Mapping_
 The sync that reads the export runs on GitHub's runner (KnowledgeBase, `Brain_Mapping_From_CI.md`, "Platform roles").
 It must reach this Platform over HTTPS. The export token is stored there too, in the GitHub environment
 `brain-mapping`.
+
+### KI-Threads and Meine KI-Zugänge (SS-1243, E12)
+
+Off unless `knovas.env` sets `AGENTS_VIEW_ENABLED=true`. On, the workspace menu shows «KI-Threads» (the person's
+threads at the Agents service: start one in an own project, answer its questions, stop it, see what it read) and
+«Meine KI-Zugänge» (the person's own model keys). The Platform stores nothing of a thread: each page call signs a
+caller token for the person (`identity/agents_caller.py`) and relays one call to `https://api.knovas.ch:8443/agents/v1/…`
+with the tenant certificate. A person needs exactly one Person in the Brain with their sign-in address (as for roles,
+above); otherwise the page says so and offers nothing.
+
+The Platform also renews the threads' grants every `AGENTS_GRANT_RENEW_SECONDS` (300): the Core then reads in a thread
+with the groups of the account that started it. A disabled account's threads stop reading within 15 minutes.
+
+Before switching on, Knovas must know the Platform's broker public key for the Agents service (the weekend page's step
+12 puts it into the ConfigMap `agents-caller-keys`):
+
+```bash
+docker compose --env-file knovas.env exec docbridge-web sh -c 'cat /app/secrets/broker/broker_ed25519.kid; echo; cat /app/secrets/broker/broker_ed25519.pub'
+```
 
 ### Start
 
