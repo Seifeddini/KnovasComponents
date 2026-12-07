@@ -194,3 +194,52 @@ def sync_reextract_requeue():
         # A running worker picks them up now rather than after its idle wait.
         request_cycle_now()
     return jsonify({"requeued": requeued}), 200
+
+
+@sync_control_bp.route("/sync/reconcile", methods=["POST"])
+@_apply_decorators
+def sync_reconcile():
+    """Re-send the synced documents Knovas does not hold (SS-875).
+
+    ``{"since": "2026-10-29", "until": "2026-11-05"}`` (both optional, on the
+    upload time) is a dry run: it walks Knovas's document inventory and
+    answers ``{"tracked", "in_window", "held_by_knovas", "missing", "pages"}``.
+    Repeat it with ``"count": <missing>`` to apply: those documents are
+    forgotten in the sync state, the worker wakes and sends them again
+    (each a billed upload). 409 ``count_mismatch`` when the count changed
+    (run the dry run again), 409 ``no_sync_body`` before the first sync,
+    502 ``inventory_unreadable`` when a page of the inventory failed; in
+    each case nothing changes. Counts only, never a path.
+    """
+    from sync.knovas_uploader import SemantixUploader
+    from sync.reconcile import ReconcileError, parse_instant, reconcile
+
+    body = request.get_json(silent=True) if request.is_json else None
+    if not isinstance(body, dict):
+        return jsonify({"error": "body must be a JSON object", "status": "error"}), 400
+    try:
+        since = parse_instant(body.get("since"))
+        until = parse_instant(body.get("until"))
+    except ValueError:
+        return jsonify({"error": "since and until must be ISO 8601 instants", "status": "error"}), 400
+    if since is not None and until is not None and since >= until:
+        return jsonify({"error": "since must be before until", "status": "error"}), 400
+    count = body.get("count")
+    if count is not None and (not isinstance(count, int) or isinstance(count, bool) or count < 0):
+        return jsonify({"error": "count must be the dry run's missing count", "status": "error"}), 400
+    sync_body = load_last_sync_body()
+    if not sync_body:
+        return jsonify({"error": "no_sync_body", "status": "error"}), 409
+    prefix = (sync_body.get("ingestion") or {}).get("identifier_prefix", "rc-sync")
+    store = SyncStateStore()
+    try:
+        summary = reconcile(store, SemantixUploader(), prefix, since=since, until=until,
+                            apply_count=count)
+    except ReconcileError as exc:
+        status = 409 if exc.code == "count_mismatch" else 502
+        return jsonify({"error": exc.code, "status": "error"}), status
+    finally:
+        store.close()
+    if summary.get("requeued"):
+        request_cycle_now()
+    return jsonify(summary), 200

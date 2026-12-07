@@ -352,6 +352,15 @@ class SyncStateStore:
     def list_tracked_paths(self) -> list[str]:
         return self._db.list_tracked_paths()
 
+    def list_uploads(self) -> list[tuple[str, Optional[str], Optional[str]]]:
+        return self._db.list_uploads()
+
+    def forget_uploads(self, relative_paths: Collection[str]) -> int:
+        """The reconcile with Knovas (SS-875): see ``SyncStateDatabase.forget_uploads``."""
+        count = self._db.forget_uploads(relative_paths)
+        self._fingerprints = None
+        return count
+
     def remove_tracked(self, relative_path: str) -> None:
         """Forget a document (deleted on the share / pruned from Knovas):
         fingerprint, partial note, retry counter and its OCR cache entries."""
