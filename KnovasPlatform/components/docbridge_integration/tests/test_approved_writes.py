@@ -1,0 +1,429 @@
+"""SS-1599 (AI center E15) S3, DEC-0104: the Platform writes an approved change set as the person.
+
+agents_view/approved_writes.py (plan, all or nothing, refusals, brain_native marks) and the answer route of
+web_interface/agents_view_routes.py (re-read the card, digest check, outcome relayed). The Core and the Agents
+service are fakes: nothing leaves the process. Test plan: KnowledgeBase docs/epics/SS-1599/README.md (T-E15-EXEC-*).
+"""
+from __future__ import annotations
+
+import itertools
+import json
+import uuid
+
+import pytest
+
+from agents_view.approved_writes import ApprovedWrites, CoreGraph, card_changes
+
+PERSON = "PERS-anna"
+
+
+class CoreError(Exception):
+    def __init__(self, status, code=None):
+        super().__init__(code or status)
+        self.status, self.error_code = status, code
+
+
+class FakeCore:
+    """An in-memory /secured/graph: types, schema, nodes, facts, edges. ``fail_on`` makes one call fail."""
+
+    def __init__(self):
+        self.ids = (f"id-{n}" for n in itertools.count(1))
+        self.types = {"Flow": "t-flow", "Project": "t-proj", "Process": "t-proc"}
+        self.schema = {"t-flow": {}, "t-proj": {}, "t-proc": {}}
+        self.nodes, self.facts, self.edges = {}, {}, {}
+        self.calls, self.fail_on, self.forbid = [], None, set()
+        self.type_meta, self.attr_meta = {}, {}          # type id -> {description, parent_type_id}; attr id -> row
+
+    def add_node(self, type_name, key, **facts):
+        nid = next(self.ids)
+        self.nodes[nid] = {"id": nid, "node_type_id": self.types[type_name], "name": key, "description": None}
+        for label, value in {"key": key, **facts}.items():
+            fid = next(self.ids)
+            self.facts[fid] = {"id": fid, "node": nid, "label": label, "value": value, "valid_to": None}
+        return nid
+
+    def open_facts(self, nid):
+        return {f["label"]: f["value"] for f in self.facts.values() if f["node"] == nid and not f["valid_to"]}
+
+    def node_by_key(self, key):
+        return next((n for n in self.nodes if self.open_facts(n).get("key") == key), None)
+
+    def _graph_request(self, method, path, data=None, params=None):
+        self.calls.append((method, path))
+        if self.fail_on and self.fail_on(method, path):
+            raise CoreError(500)
+        if method != "GET" and any(path.startswith(p) for p in self.forbid):
+            raise CoreError(403, "agent_cannot_administer")
+        parts = path.strip("/").split("/")
+        if method == "GET" and path == "/node-types":
+            return {"node_types": [{"id": i, "name": n, **self.type_meta.get(i, {})} for n, i in self.types.items()]}
+        if parts[0] == "node-types" and len(parts) == 3:
+            if method == "GET":
+                return {"attributes": [{"id": a, "name": n, **self.attr_meta.get(a, {})}
+                                       for n, a in self.schema[parts[1]].items()]}
+            aid = next(self.ids)
+            self.schema[parts[1]][data["name"]] = aid
+            self.attr_meta[aid] = {k: v for k, v in data.items() if k != "name"}
+            return {"attribute": {"id": aid}}
+        if parts[0] == "node-types" and len(parts) == 4 and method == "PATCH":
+            self.attr_meta.setdefault(parts[3], {}).update(data)
+            return {"attribute": {"id": parts[3]}}
+        if parts[0] == "node-types" and len(parts) == 2 and method == "PATCH":
+            if "parent_type_id" in data and len(data) > 1:
+                raise CoreError(400, "reparent_alone")
+            self.type_meta.setdefault(parts[1], {}).update(data)
+            return {"node_type": {"id": parts[1]}}
+        if parts[0] == "node-types" and len(parts) == 4 and method == "DELETE":
+            self.schema[parts[1]] = {n: a for n, a in self.schema[parts[1]].items() if a != parts[3]}
+            return {"status": "success"}
+        if path == "/node-types" and method == "POST":
+            tid = next(self.ids)
+            self.types[data["name"]] = tid
+            self.schema[tid] = {}
+            self.type_meta[tid] = {k: v for k, v in data.items() if k != "name"}
+            return {"node_type": {"id": tid}}
+        if parts[0] == "node-types" and method == "DELETE":
+            self.types = {n: i for n, i in self.types.items() if i != parts[1]}
+            return {"status": "success"}
+        if path == "/nodes" and method == "GET":
+            return {"nodes": [n for n in self.nodes.values() if n["node_type_id"] == params["node_type_id"]]}
+        if path == "/nodes" and method == "POST":
+            nid = next(self.ids)
+            self.nodes[nid] = {"id": nid, "node_type_id": data["node_type_id"], "name": data["name"],
+                               "description": data.get("description")}
+            return {"node": {"id": nid}}
+        if path == "/facts/batch":
+            return {"facts_by_node": {n: [f for f in self.facts.values() if f["node"] == n] for n in data["node_ids"]}}
+        if parts[0] == "nodes" and len(parts) == 3:
+            if method == "GET":
+                return {"facts": [f for f in self.facts.values() if f["node"] == parts[1]]}
+            fid = next(self.ids)
+            self.facts[fid] = {"id": fid, "node": parts[1], "label": data["label"], "value": data["value"],
+                               "valid_to": None}
+            return {"fact": {"id": fid}}
+        if parts[0] == "nodes" and len(parts) == 2:
+            if method == "GET":
+                return {"node": self.nodes.get(parts[1])}
+            if method == "PATCH":
+                self.nodes[parts[1]].update(data)
+                return {"node": self.nodes[parts[1]]}
+            self.nodes.pop(parts[1], None)
+            self.facts = {k: f for k, f in self.facts.items() if f["node"] != parts[1]}
+            return {"status": "success"}
+        if parts[0] == "facts":
+            if method == "PATCH":
+                self.facts[parts[1]].update(data)
+            else:
+                self.facts.pop(parts[1], None)
+            return {"status": "success"}
+        if path == "/edges" and method == "GET":
+            return {"edges": [e for e in self.edges.values() if params["node_id"] in (e["node_lo"], e["node_hi"])]}
+        if path == "/edges" and method == "POST":
+            eid = next(self.ids)
+            self.edges[eid] = {"id": eid, **data}
+            return {"edge": {"id": eid}}
+        if parts[0] == "edges" and method == "DELETE":
+            self.edges.pop(parts[1], None)
+            return {"status": "success"}
+        raise AssertionError(f"unexpected {method} {path}")
+
+    def state(self):
+        return json.dumps([self.types, self.schema, self.nodes,
+                           {k: dict(v) for k, v in self.facts.items()}, self.edges], sort_keys=True, default=str)
+
+
+def run(core, changes, writer=PERSON):
+    return ApprovedWrites(CoreGraph(core), writer=writer, change_id="chg-1", clock=lambda: "2026-12-10T15:00:00Z") \
+        .apply(changes)
+
+
+class TestApply:
+    def test_a_set_is_written_in_order_and_marked_with_the_person(self):  # T-E15-EXEC-1
+        core = FakeCore()
+        proj = core.add_node("Project", "PROJ-sales")
+        out = run(core, [
+            {"op": "create_type", "type": "Contract"},
+            {"op": "add_attribute", "type": "Contract", "fact": "signed_on", "datatype": "date"},
+            {"op": "create_node", "key": "CTR-acme", "type": "Contract", "name": "ACME"},
+            {"op": "set_fact", "key": "CTR-acme", "fact": "signed_on", "value": "2026-12-01"},
+            {"op": "link", "key": "CTR-acme", "relation": "part_of", "target": "PROJ-sales", "target_type": "Project"},
+        ])
+        assert out == {"status": "applied", "change_id": "chg-1", "steps_applied": 5}
+        nid = core.node_by_key("CTR-acme")
+        facts = core.open_facts(nid)
+        assert facts["signed_on"] == "2026-12-01" and "Contract" in core.types
+        assert any(e["node_lo"] == nid and e["node_hi"] == proj and e["relation"] == "part_of"
+                   for e in core.edges.values())
+        mark = json.loads(facts["brain_native"])
+        assert mark["n"] == [PERSON, "2026-12-10T15:00:00Z", "chg-1"]
+        assert mark["f"]["signed_on"][1:] == [PERSON, "2026-12-10T15:00:00Z", "chg-1"]
+        assert list(mark["e"]["part_of"].values()) == [[PERSON, "2026-12-10T15:00:00Z", "chg-1"]]
+
+    def test_a_new_value_closes_the_old_one(self):  # T-E15-EXEC-2: history kept
+        core = FakeCore()
+        nid = core.add_node("Flow", "FLOW-a", status="draft")
+        assert run(core, [{"op": "set_fact", "key": "FLOW-a", "type": "Flow", "fact": "status",
+                           "value": "live"}])["status"] == "applied"
+        rows = [f for f in core.facts.values() if f["node"] == nid and f["label"] == "status"]
+        assert sorted((f["value"], bool(f["valid_to"])) for f in rows) == [("draft", True), ("live", False)]
+
+    def test_a_failure_undoes_every_step_before_it(self):  # T-E15-EXEC-3: all or nothing
+        core = FakeCore()
+        core.add_node("Flow", "FLOW-a", status="draft")
+        before = core.state()
+        core.add_node("Project", "PROJ-x")
+        before = core.state()
+        core.fail_on = lambda m, p: m == "POST" and p == "/edges"
+        out = run(core, [
+            {"op": "set_fact", "key": "FLOW-a", "type": "Flow", "fact": "status", "value": "live"},
+            {"op": "create_node", "key": "FLOW-b", "type": "Flow"},
+            {"op": "link", "key": "FLOW-b", "relation": "part_of", "target": "PROJ-x", "target_type": "Project"},
+        ])
+        assert out == {"status": "failed", "reason": "core_unavailable", "steps_applied": 0, "at_change": 2}
+        core.fail_on = None
+        assert core.state() == before
+
+    def test_an_unfinished_rollback_is_said(self):  # T-E15-EXEC-4
+        core = FakeCore()
+        core.add_node("Project", "PROJ-x")
+        core.fail_on = lambda m, p: (m == "POST" and p == "/edges") or m == "DELETE"
+        out = run(core, [{"op": "create_node", "key": "FLOW-b", "type": "Flow"},
+                         {"op": "link", "key": "FLOW-b", "relation": "part_of", "target": "PROJ-x",
+                          "target_type": "Project"}])
+        assert out["status"] == "failed" and out["reason"] == "rollback_incomplete" and out["steps_applied"] == 1
+
+    @pytest.mark.parametrize("changes, reason", [
+        ([{"op": "set_fact", "key": "FLOW-m", "type": "Flow", "fact": "x", "value": "1"}], "source_owned"),
+        ([{"op": "create_node", "key": "PROC-a", "type": "Process"}], "use_process_door"),
+        ([{"op": "add_attribute", "type": "ProcessStep", "fact": "x"}], "use_process_door"),
+        ([{"op": "set_fact", "key": "FLOW-a", "type": "Flow", "fact": "mapping", "value": "x"}], "bookkeeping"),
+        ([{"op": "set_fact", "key": "FLOW-zz", "type": "Flow", "fact": "x", "value": "1"}], "node_missing"),
+        ([{"op": "create_node", "key": "FLOW-a", "type": "Flow"}], "node_exists"),
+        ([{"op": "create_node", "key": "X-a", "type": "Unknown"}], "type_missing"),
+        ([{"op": "set_fact", "key": "FLOW-a", "fact": "x", "value": "1"}], "type_missing"),
+    ])
+    def test_refused_sets_write_nothing(self, changes, reason):  # T-E15-EXEC-5
+        core = FakeCore()
+        core.add_node("Flow", "FLOW-a")
+        core.add_node("Flow", "FLOW-m", mapping="jira")
+        before = core.state()
+        out = run(core, changes)
+        assert out["status"] == "refused" and out["reason"] == reason and out["steps_applied"] == 0
+        assert core.state() == before
+        assert all(m in ("GET",) or p == "/facts/batch" for m, p in core.calls)       # planning only reads
+
+    def test_a_right_the_person_lacks_is_the_cores_refusal(self):  # T-E15-EXEC-6: the person's rights apply
+        core = FakeCore()
+        core.forbid = {"/node-types"}
+        before = core.state()
+        out = run(core, [{"op": "create_type", "type": "Contract"}])
+        assert out == {"status": "failed", "reason": "agent_cannot_administer", "steps_applied": 0, "at_change": 0}
+        assert core.state() == before
+
+    def test_retire_unlink_remove_and_update(self):  # T-E15-EXEC-7
+        core = FakeCore()
+        a = core.add_node("Flow", "FLOW-a", owner="x")
+        p = core.add_node("Project", "PROJ-x")
+        core.edges["e1"] = {"id": "e1", "node_lo": a, "node_hi": p, "relation": "part_of"}
+        out = run(core, [
+            {"op": "update_node", "key": "FLOW-a", "type": "Flow", "description": "Orders"},
+            {"op": "remove_fact", "key": "FLOW-a", "type": "Flow", "fact": "owner"},
+            {"op": "unlink", "key": "FLOW-a", "type": "Flow", "relation": "part_of", "target": "PROJ-x",
+             "target_type": "Project"},
+            {"op": "retire_node", "key": "FLOW-a", "type": "Flow"},
+        ])
+        assert out["status"] == "applied"
+        assert core.nodes[a]["description"] == "Orders" and core.edges == {}
+        facts = core.open_facts(a)
+        assert "owner" not in facts and facts["in_source"] == "false"
+
+    def test_only_a_person_writes(self):  # T-E15-EXEC-8, I2
+        with pytest.raises(ValueError):
+            ApprovedWrites(CoreGraph(FakeCore()), writer="AGENT-knovas-orchestrator")
+
+
+class TestCardCheck:
+    def test_only_the_approved_card(self):  # T-E15-EXEC-9, I1
+        q = str(uuid.uuid4())
+        view = {"open_question": {"kind": "confirm_write", "question_id": q, "digest": "sha256:a",
+                                  "changes": [{"op": "create_node", "key": "FLOW-a", "type": "Flow"}]}}
+        assert card_changes(view, q, "sha256:a") == view["open_question"]["changes"]
+        assert card_changes(view, q, "sha256:b") is None
+        assert card_changes(view, str(uuid.uuid4()), "sha256:a") is None
+        assert card_changes({"open_question": {**view["open_question"], "kind": "choice"}}, q, "sha256:a") is None
+
+
+# ── the answer route (S3: digest check, write as the person, outcome relayed) ─────────────────────────────────
+
+class BrainAndCore(FakeCore):
+    """The people lookup of test_agents_view's FakeBrain and the graph writes of FakeCore, in one fake."""
+
+    def __init__(self):
+        super().__init__()
+        from test_agents_view import FakeBrain
+
+        self.people = FakeBrain([("anna@firma.ch", PERSON)], [("PROJ-a", PERSON, "active")])
+
+    def graph_node_types(self):
+        return self.people.graph_node_types()
+
+    def graph_nodes(self, node_type_id=None, q=None):
+        return self.people.graph_nodes(node_type_id, q)
+
+    def graph_facts_batch(self, ids):
+        return self.people.graph_facts_batch(ids)
+
+
+def _route_app(view, answer=(200, {"state": "queued"})):
+    from test_agents_view import ANNA, THREAD, FakeApi, make_app
+
+    core = BrainAndCore()
+    api = FakeApi({("GET", f"/threads/{THREAD}"): (200, view), ("POST", f"/threads/{THREAD}/answer"): answer}, core)
+    return make_app(api, ANNA).test_client(), api, core, THREAD
+
+
+class TestRoute:
+    Q = str(uuid.uuid4())
+    CHANGES = [{"op": "create_node", "key": "FLOW-new", "type": "Flow", "name": "New"}]
+
+    def view(self, digest="sha256:d"):
+        return {"open_question": {"kind": "confirm_write", "question_id": self.Q, "digest": digest,
+                                  "changes": self.CHANGES}}
+
+    def test_an_approval_writes_and_relays_the_outcome(self):  # T-E15-EXEC-10
+        c, api, core, t = _route_app(self.view())
+        r = c.post(f"/ki-threads/api/threads/{t}/answer", json={"question_id": self.Q, "confirm": True,
+                                                                "digest": "sha256:d"})
+        assert r.status_code == 200, r.get_data(as_text=True)
+        assert core.node_by_key("FLOW-new") is not None
+        sent = [kw["json"] for m, _, kw in api.sent if m == "POST"][0]
+        assert sent["outcome"]["status"] == "applied" and sent["digest"] == "sha256:d"
+        assert r.get_json()["write"]["text"] == "1 Änderungen im Brain übernommen."
+
+    def test_another_digest_writes_nothing(self):  # T-E15-EXEC-11, I1
+        c, api, core, t = _route_app(self.view(digest="sha256:changed"))
+        r = c.post(f"/ki-threads/api/threads/{t}/answer", json={"question_id": self.Q, "confirm": True,
+                                                                "digest": "sha256:d"})
+        assert r.status_code == 409 and r.get_json()["reason"] == "digest_mismatch"
+        assert core.node_by_key("FLOW-new") is None and not [s for s in api.sent if s[0] == "POST"]
+
+    def test_a_decline_writes_nothing(self):  # T-E15-EXEC-12
+        c, api, core, t = _route_app(self.view())
+        r = c.post(f"/ki-threads/api/threads/{t}/answer", json={"question_id": self.Q, "confirm": False})
+        assert r.status_code == 200 and core.node_by_key("FLOW-new") is None
+        assert "outcome" not in [kw["json"] for m, _, kw in api.sent if m == "POST"][0]
+
+    def test_a_refusal_is_relayed_too(self):  # T-E15-EXEC-13: the thread learns why
+        TestRoute.CHANGES = [{"op": "create_node", "key": "PROC-x", "type": "Process"}]
+        try:
+            c, api, core, t = _route_app(self.view())
+            r = c.post(f"/ki-threads/api/threads/{t}/answer", json={"question_id": self.Q, "confirm": True,
+                                                                    "digest": "sha256:d"})
+        finally:
+            TestRoute.CHANGES = [{"op": "create_node", "key": "FLOW-new", "type": "Flow", "name": "New"}]
+        sent = [kw["json"] for m, _, kw in api.sent if m == "POST"][0]
+        assert sent["outcome"] == {"status": "refused", "reason": "use_process_door", "steps_applied": 0,
+                                   "at_change": 0}
+        assert r.get_json()["write"]["text"].startswith("Nichts geschrieben.")
+
+
+class TestOntology:
+    """DEC-0105: the ontology from chat. Types with parents, attributes, relation types, each with its glossary term."""
+
+    @staticmethod
+    def core():
+        c = FakeCore()
+        c.types["GlossaryTerm"] = "t-term"
+        c.schema["t-term"] = {}
+        return c
+
+    def term(self, core, key):
+        nid = core.node_by_key(key)
+        return nid, (core.open_facts(nid) if nid else {})
+
+    def test_a_type_with_parent_attributes_and_a_relation(self):  # T-E15-EXEC-ONTO-1
+        core = self.core()
+        changes = [
+            {"op": "create_type", "type": "Contract", "parent": "Project", "display_de": "Vertrag",
+             "display_en": "Contract", "description": "A signed agreement."},
+            {"op": "add_attribute", "type": "Contract", "fact": "kind", "datatype": "enum",
+             "enum_values": ["frame", "single"], "display_de": "Art", "display_en": "Kind"},
+            {"op": "create_relation", "relation": "signed_for", "from_types": ["Contract"], "to_types": ["Project"],
+             "inverse": "has_contract", "display_de": "unterzeichnet für", "display_en": "signed for",
+             "description": "Contract signed_for Project."},
+        ]
+        out = run(core, changes)
+        assert out == {"status": "applied", "change_id": "chg-1", "steps_applied": 3}
+        tid = core.types["Contract"]
+        assert core.type_meta[tid]["parent_type_id"] == "t-proj"
+        assert core.type_meta[tid]["description"] == \
+            "[level=knovas; parent=Project; iri=-; meta=false; state=-] Contract / Vertrag — A signed agreement."
+        assert core.attr_meta[core.schema[tid]["kind"]]["enum_values"] == ["frame", "single"]
+        nid, facts = self.term(core, "TERM-type-Contract")
+        assert facts["display_de"] == "Vertrag" and facts["term_kind"] == "type"
+        assert core.nodes[nid]["description"] == "A signed agreement."
+        rec = json.loads(facts["brain_native"])
+        assert rec["n"] == [PERSON, "2026-12-10T15:00:00Z", "chg-1"]
+        _nid, rel = self.term(core, "TERM-relation-signed_for")
+        assert (rel["relation_from"], rel["relation_to"], rel["relation_inverse"]) == ("Contract", "Project", "has_contract")
+        assert json.loads(rel["brain_native"])["n"][0] == PERSON
+        _nid, attr = self.term(core, "TERM-attribute-Contract.kind")
+        assert attr["display_en"] == "Kind"
+
+    def test_update_type_moves_alone_and_keeps_the_header(self):  # T-E15-EXEC-ONTO-2
+        core = self.core()
+        core.type_meta["t-flow"] = {"description": "[level=pack; parent=-; iri=x:Flow; meta=false; state=-] Flow / Fluss — A flow."}
+        core.add_node("GlossaryTerm", "TERM-type-Flow", term_kind="type", technical_name="Flow", display_de="Fluss",
+                      display_en="Flow", mapping="glossary-terms")       # the glossary mapping wrote it
+        out = run(core, [{"op": "update_type", "type": "Flow", "parent": "Project", "display_de": "Datenfluss"}])
+        assert out["status"] == "applied"
+        assert core.type_meta["t-flow"]["parent_type_id"] == "t-proj"
+        assert core.type_meta["t-flow"]["description"] == \
+            "[level=pack; parent=Project; iri=x:Flow; meta=false; state=-] Flow / Datenfluss — A flow."
+        _nid, facts = self.term(core, "TERM-type-Flow")
+        assert facts["display_de"] == "Datenfluss" and json.loads(facts["brain_native"])["f"]["display_de"][1] == PERSON
+
+    def test_update_and_retire_an_attribute(self):  # T-E15-EXEC-ONTO-3
+        core = self.core()
+        core.schema["t-flow"]["kind"] = "a-kind"
+        core.attr_meta["a-kind"] = {"datatype": "enum", "enum_values": ["batch"]}
+        core.schema["t-flow"]["old"] = "a-old"
+        out = run(core, [{"op": "retire_attribute", "type": "Flow", "fact": "old"},
+                         {"op": "update_attribute", "type": "Flow", "fact": "kind", "enum_values": ["stream", "batch"],
+                          "description": "How it moves."}])
+        assert out["status"] == "applied"
+        assert core.attr_meta["a-kind"]["enum_values"] == ["batch", "stream"]          # a union, never a drop
+        assert "old" not in core.schema["t-flow"]
+        order = [c for c in core.calls if c[0] != "GET"]
+        assert order.index(("DELETE", "/node-types/t-flow/schema/a-old")) > \
+            order.index(("PATCH", "/node-types/t-flow/schema/a-kind"))                # the retire goes last
+
+    @pytest.mark.parametrize("change, reason", [
+        ({"op": "update_type", "type": "Nope", "display_de": "x"}, "type_missing"),
+        ({"op": "create_type", "type": "Contract", "parent": "Nope"}, "parent_missing"),
+        ({"op": "update_attribute", "type": "Flow", "fact": "nope", "description": "x"}, "attribute_missing"),
+        ({"op": "retire_attribute", "type": "Flow", "fact": "key"}, "bookkeeping"),
+        ({"op": "create_relation", "relation": "r", "from_types": ["Flow"], "to_types": ["Nope"]}, "type_missing"),
+        ({"op": "create_type", "type": "ProcessStep"}, "use_process_door"),
+    ])
+    def test_refusals_write_nothing(self, change, reason):  # T-E15-EXEC-ONTO-PRE
+        core = self.core()
+        before = core.state()
+        out = run(core, [change])
+        assert out["status"] == "refused" and out["reason"] == reason and core.state() == before
+
+    def test_an_existing_relation_is_not_created_twice(self):
+        core = self.core()
+        core.add_node("GlossaryTerm", "TERM-relation-part_of", term_kind="relation", technical_name="part_of")
+        out = run(core, [{"op": "create_relation", "relation": "part_of", "from_types": ["Flow"], "to_types": ["Project"]}])
+        assert out == {"status": "refused", "reason": "relation_exists", "steps_applied": 0, "at_change": 0}
+
+    def test_a_failure_rolls_the_ontology_back(self):  # T-E15-EXEC-ONTO-4
+        core = self.core()
+        before = core.state()
+        core.fail_on = lambda m, p: m == "POST" and p.endswith("/schema")
+        out = run(core, [{"op": "create_type", "type": "Contract", "display_en": "Contract"},
+                         {"op": "add_attribute", "type": "Contract", "fact": "kind"}])
+        assert out["status"] == "failed" and out["at_change"] == 1
+        core.fail_on = None
+        assert "Contract" not in core.types and core.node_by_key("TERM-type-Contract") is None

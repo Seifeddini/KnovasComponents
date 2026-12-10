@@ -132,7 +132,10 @@
             lock(true);
             call('POST', threadUrl(t.id, '/answer'), body).then(function (r) {
                 lock(false);
-                if (r.status === 200 || r.status === 202) { say('[data-ki-card-error]', ''); box.removeAttribute('data-q'); openTag = null; refreshOpen(); }
+                if (r.status === 200 || r.status === 202) {
+                    // SS-1599 (E15): an approved change set was written as the person; its result stays readable.
+                    say('[data-ki-card-error]', (r.data && r.data.write && r.data.write.text) || '');
+                    box.removeAttribute('data-q'); openTag = null; refreshOpen(); }
                 else { say('[data-ki-card-error]', (r.data && r.data.text) || 'Die Antwort wurde nicht angenommen.');
                        if (r.data && r.data.reason === 'question_changed') { box.removeAttribute('data-q'); openTag = null; refreshOpen(); } }
             });
@@ -176,18 +179,32 @@
             var head = el('tr');
             ['Änderung', 'Knoten', 'Was'].forEach(function (h) { head.appendChild(el('th', h)); });
             table.appendChild(head);
-            var OPS = { create_node: 'neu', set_fact: 'Angabe', link: 'verknüpfen', unlink: 'lösen' };
+            var OPS = { create_node: 'neu', update_node: 'ändern', set_fact: 'Angabe', remove_fact: 'Angabe entfernen',
+                        link: 'verknüpfen', unlink: 'lösen', retire_node: 'stilllegen',
+                        create_type: 'neuer Typ (Ontologie)', update_type: 'Typ ändern (Ontologie)',
+                        add_attribute: 'neues Feld (Ontologie)', update_attribute: 'Feld ändern (Ontologie)',
+                        retire_attribute: 'Feld stilllegen (Ontologie)', create_relation: 'neue Beziehung (Ontologie)',
+                        update_relation: 'Beziehung ändern (Ontologie)' };
             (q.changes || []).forEach(function (c) {
                 var tr = el('tr');
                 tr.appendChild(el('td', OPS[c.op] || c.op));
-                tr.appendChild(el('td', c.key));
-                var what = [c.type, c.fact && (c.fact + ' = ' + (c.value || '')), c.relation && (c.relation + ' → ' + (c.target || ''))]
+                tr.appendChild(el('td', c.key || c.type || c.relation));
+                var what = [c.key ? c.type : null, c.parent && ('unter ' + c.parent),
+                            (c.display_de || c.display_en) && [c.display_de, c.display_en].filter(Boolean).join(' / '),
+                            c.name, c.description,
+                            c.from_types && (c.from_types.join(', ') + ' → ' + (c.to_types || []).join(', ')),
+                            c.inverse && ('umgekehrt: ' + c.inverse),
+                            c.enum_values && ('Werte: ' + c.enum_values.join(', ')),
+                            c.fact && (c.fact + (c.value !== undefined ? ' = ' + c.value : (c.datatype ? ' (' + c.datatype + ')' : ''))),
+                            c.relation && c.target && (c.relation + ' → ' + c.target)]
                     .filter(Boolean).join(' · ');
                 var td = el('td', what); td.setAttribute('dir', 'auto'); tr.appendChild(td);
                 table.appendChild(tr);
             });
             box.appendChild(table);
-            var yes = el('button', 'Bestätigen', 'ki-option'); yes.type = 'button';
+            var note = el('p', 'Übernehmen schreibt diese Änderungen mit Ihren Rechten in den Brain, alle oder keine.', 'ki-card-note');
+            box.appendChild(note);
+            var yes = el('button', 'Übernehmen', 'ki-option'); yes.type = 'button';
             yes.addEventListener('click', function () { send({ confirm: true, digest: q.digest }); });
             var no = el('button', 'Ablehnen', 'ki-option'); no.type = 'button';
             no.addEventListener('click', function () { send({ confirm: false }); });
