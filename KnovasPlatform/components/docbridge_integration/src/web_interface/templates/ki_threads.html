@@ -23,6 +23,10 @@
                   data-api="{{ url_for('ki_threads_list') }}" data-csrf="{{ csrf_token }}">
             {% call parts.page() %}
             {{ parts.page_head('KI-Threads') }}
+            {% if chat_nav is defined and chat_nav %}
+            <p class="ki-notice">Neu: im <a href="{{ url_for('chat') }}">KI-Chat</a> sehen Sie Ihre Projekte mit ihrem
+                Projekt-Chat und können jedem Thread schreiben.</p>
+            {% endif %}
             {% if not has_person %}
             <p class="ki-notice" role="status">Ihr Konto ist keiner Person im Brain zugeordnet. KI-Threads stehen
                 Ihnen zur Verfügung, sobald Ihre E-Mail-Adresse bei genau einer Person im Brain steht.</p>
