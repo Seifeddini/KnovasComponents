@@ -18,6 +18,12 @@ compromised Agents service cannot make the Platform sign for anybody. The start 
   ``no_grant`` and the thread waits);
 - a person with more than 32 groups gets none either (``TooManyGroupsError``, as for a principal token).
 
+Children (SS-1239 O13, DEC-0102 D10, behind ``PLATFORM_ORCH_GRANTS_ENABLED``): a thread the orchestrator started, or
+an orchestrator handed over, was not started here. The job signs for it only when the thread row, read back over the
+person's own caller route (``GET /v1/threads/{id}``, never the due list's word), names in ``started_by`` (or
+``handed_from``) a thread that *is* in ``agent_thread_starts`` for the same account and person. Depth one: the
+parent must have been started here itself, so a child's child gets nothing.
+
 Logged: counts, statuses and exception classes. Never a token, a person key, an e-mail address or a group.
 """
 from __future__ import annotations
@@ -25,6 +31,7 @@ from __future__ import annotations
 import logging
 import os
 import threading
+import uuid
 from typing import Any, Callable, Dict, Optional, Tuple
 
 from agents_view.client import AgentsClient, thread_path
@@ -32,6 +39,8 @@ from agents_view.client import AgentsClient, thread_path
 logger = logging.getLogger(__name__)
 
 RENEW_ENV = "AGENTS_GRANT_RENEW_SECONDS"
+CHILD_GRANTS_ENV = "PLATFORM_ORCH_GRANTS_ENABLED"
+ON_VALUES = frozenset({"an", "on", "true", "1", "ja", "yes"})
 DEFAULT_RENEW_SECONDS = 300.0
 LEADER_LOCK = "knovas.agents.thread_grants.job"
 
@@ -43,6 +52,36 @@ def renew_seconds(environ=None) -> float:
     except (TypeError, ValueError):
         value = DEFAULT_RENEW_SECONDS
     return min(max(value, 30.0), 600.0)      # a grant lives 900 s: renewing past 600 s would leave gaps
+
+
+def child_grants_enabled(environ=None) -> bool:
+    env = os.environ if environ is None else environ
+    return str(env.get(CHILD_GRANTS_ENV, "")).strip().lower() in ON_VALUES
+
+
+def _norm(value: Any) -> Optional[str]:
+    try:
+        return str(uuid.UUID(str(value)))
+    except (TypeError, ValueError, AttributeError):
+        return None
+
+
+def linked_parent(*, agents: AgentsClient, tokens: Any, thread_id: str, account: str, person: str,
+                  started: Callable[[str], Optional[Tuple[str, str]]]) -> Optional[str]:
+    """DEC-0102 D10: the thread this child (or handed-over orchestrator) hangs on, when the Platform started that one
+    itself for exactly ``(account, person)``; else None. The link is read back as the person, never taken from the
+    caller's word."""
+    tid = _norm(thread_id)
+    if tid is None or not account or not person:
+        return None
+    status, payload, _ = agents.call("GET", thread_path(tid), token=tokens.caller(subject=str(account), person=person),
+                                     template="/threads/{id}")
+    if status != 200 or not isinstance(payload, dict) or _norm(payload.get("id")) != tid:
+        return None
+    parent = _norm(payload.get("started_by")) or _norm(payload.get("handed_from"))
+    if parent is None or parent == tid:
+        return None
+    return parent if started(parent) == (str(account), str(person)) else None
 
 
 def sign_and_put(*, agents: AgentsClient, tokens: Any, repo: Any, user: Any, person: str, thread_id: str) -> str:
@@ -63,7 +102,7 @@ def sign_and_put(*, agents: AgentsClient, tokens: Any, repo: Any, user: Any, per
 
 
 def renew_once(*, agents: AgentsClient, tokens: Any, users: Callable[[], Any],
-               started: Callable[[str], Optional[Tuple[str, str]]]) -> Dict[str, int]:
+               started: Callable[[str], Optional[Tuple[str, str]]], children: bool = False) -> Dict[str, int]:
     """One round: ``{"due", "sent", "skipped", "failed"}``. ``started(thread_id)`` is the recorded
     ``(account id, person key)`` of a thread this Platform started, or None."""
     counts = {"due": 0, "sent": 0, "skipped": 0, "failed": 0}
@@ -78,6 +117,10 @@ def renew_once(*, agents: AgentsClient, tokens: Any, users: Callable[[], Any],
         thread_id, person, account = (row or {}).get("id"), (row or {}).get("person"), (row or {}).get("account")
         try:
             recorded = started(thread_id) if isinstance(thread_id, str) else None
+            if recorded is None and children and isinstance(thread_id, str) and linked_parent(
+                    agents=agents, tokens=tokens, thread_id=thread_id, account=account, person=person,
+                    started=started):
+                recorded = (account, person)                # a child of a thread started here (DEC-0102 D10)
             if recorded is None or recorded != (account, person):
                 counts["skipped"] += 1                      # not started here, or not for this account and person
                 continue

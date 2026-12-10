@@ -147,6 +147,8 @@ services:
       CUSTOM_VIEWS_ENABLED: ${CUSTOM_VIEWS_ENABLED:-false}
       # «KI-Threads» (SS-1243): the Agents service's threads through the secured-gateway. Off unless set.
       AGENTS_VIEW_ENABLED: ${AGENTS_VIEW_ENABLED:-false}
+      PLATFORM_CHAT_ENABLED: ${PLATFORM_CHAT_ENABLED:-false}
+      PLATFORM_ORCH_GRANTS_ENABLED: ${PLATFORM_ORCH_GRANTS_ENABLED:-false}
       AGENTS_GRANT_RENEW_SECONDS: ${AGENTS_GRANT_RENEW_SECONDS:-300}
       CUSTOM_VIEWS_DIR: /mnt/custom-views
     secrets:

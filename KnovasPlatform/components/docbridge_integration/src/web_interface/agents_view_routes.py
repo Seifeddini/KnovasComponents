@@ -98,7 +98,7 @@ def install_agents_view(app: Flask, *, gate: Any, api_client: Any, tokens: Any,
     """Register the pages and the grant job; None (nothing registered) while the switch is off."""
     if gate is None or not view_enabled(environ):
         return None
-    from agents_view.grants import GrantJob, renew_once, renew_seconds, sign_and_put
+    from agents_view.grants import GrantJob, child_grants_enabled, renew_once, renew_seconds, sign_and_put
     from agents_view.starts import ThreadStarts
     from identity.users import UserRepository
 
@@ -128,6 +128,9 @@ def install_agents_view(app: Flask, *, gate: Any, api_client: Any, tokens: Any,
             abort(404)
         return user
 
+    def is_admin(user) -> bool:
+        return "admin" in (getattr(user, "roles", None) or ())
+
     def person_key(user) -> Optional[str]:
         try:
             return directory.person_for(user.email, reader=str(user.id))
@@ -135,12 +138,14 @@ def install_agents_view(app: Flask, *, gate: Any, api_client: Any, tokens: Any,
             logger.warning("KI-Threads: persons unreadable (%s)", type(exc).__name__)
             return None
 
-    def relay(method: str, path: str, template: str, *, body=None, params=None):
+    def relay(method: str, path: str, template: str, *, body=None, params=None, admin: bool = False):
         user = person_or_404()
         key = person_key(user)
         if key is None:
             return jsonify({"reason": "no_person", "text": "Ihr Konto ist keiner Person im Brain zugeordnet."}), 409
-        token = tokens.caller(subject=str(user.id), person=key)
+        if admin and not is_admin(user):
+            abort(404)
+        token = tokens.caller(subject=str(user.id), person=key, admin=admin)
         status, payload, etag = agents.call(method, path, token=token, body=body, params=params,
                                             etag=request.headers.get("If-None-Match"), template=template)
         if status == 304:
@@ -196,10 +201,8 @@ def install_agents_view(app: Flask, *, gate: Any, api_client: Any, tokens: Any,
         params = {k: request.args[k] for k in ("state", "project") if request.args.get(k)}
         return relay("GET", "/threads", "/threads", params=params or None)
 
-    @app.route("/ki-threads/api/threads", methods=["POST"], endpoint="ki_threads_start")
-    def start_thread():
-        body = json_body()
-        out = {k: body[k] for k in ("project", "goal", "checklist", "endpoint") if k in body}
+    def start_relayed(out: Dict[str, Any]):
+        """Relay a start and, on 201, record (thread, account, person) and sign its grant at once (S13)."""
         resp = relay("POST", "/threads", "/threads", body=out)
         if not isinstance(resp, tuple) and resp.status_code == 201:
             user = person_or_404()
@@ -213,6 +216,11 @@ def install_agents_view(app: Flask, *, gate: Any, api_client: Any, tokens: Any,
                 else:
                     grant_now(user, key, str(uuid.UUID(thread_id)))
         return resp
+
+    @app.route("/ki-threads/api/threads", methods=["POST"], endpoint="ki_threads_start")
+    def start_thread():
+        body = json_body()
+        return start_relayed({k: body[k] for k in ("project", "goal", "checklist", "endpoint") if k in body})
 
     @app.route("/ki-threads/api/threads/<thread_id>", methods=["GET"], endpoint="ki_threads_show")
     def show_thread(thread_id):
@@ -333,12 +341,20 @@ def install_agents_view(app: Flask, *, gate: Any, api_client: Any, tokens: Any,
             rounds["n"] += 1
             if rounds["n"] % 288 == 1:                 # about once a day at the default interval
                 starts.forget_old()
-            return renew_once(agents=agents, tokens=tokens, users=lambda: users_of(conn), started=starts.pair)
+            return renew_once(agents=agents, tokens=tokens, users=lambda: users_of(conn), started=starts.pair,
+                              children=child_grants_enabled(environ))
         finally:
             conn.close()
 
     job = GrantJob(connect=connect, interval=renew_seconds(environ), round_=one_round)
     job.start()
-    state = {"agents": agents, "directory": directory, "grant_job": job, "starts": starts}
+    state = {"agents": agents, "directory": directory, "grant_job": job, "starts": starts, "relay": relay,
+             "person_or_404": person_or_404, "person_key": person_key, "is_admin": is_admin, "json_body": json_body,
+             "grant_now": grant_now, "start_relayed": start_relayed, "tokens": tokens, "api_client": api_client,
+             "uuid": _uuid, "connect": connect}
     app.extensions["agents_view"] = state
+    # The AI center chat (SS-1242 E11 M1, C7-C10): only with its own switch, on top of this view.
+    from web_interface.chat_routes import install_chat
+
+    state["chat"] = install_chat(app, state, page_context=page_context, environ=environ)
     return state

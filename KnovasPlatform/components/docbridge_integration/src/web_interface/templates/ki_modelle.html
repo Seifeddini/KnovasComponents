@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="de">
+{# «KI-Modelle» (SS-1242 E11; Siran, 10 Dec 2026: only administrators register endpoints, models and effort levels;
+   web_interface/chat_routes.py). The company's model offers at the Agents service (/v1/admin/offers): the key is
+   sent once and never shown again (the Agents service encrypts it). The notes on strengths and weaknesses guide the
+   orchestrator's choice of model and effort per thread (SS-1239 O7). Administrators only; the Platform stores
+   nothing. #}
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>KI-Modelle · {{ app_title }}</title>
+    <link rel="icon" href="{{ url_for('static', filename='img/favicon.svg') }}" type="image/svg+xml">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v={{ asset_version }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/ki_threads.css') }}?v={{ asset_version }}">
+</head>
+<body>
+{% import "_parts.html" as parts %}
+<div class="app-shell">
+    {% include '_sidebar.html' %}
+    <div class="app-content">
+        <div class="container">
+            <main class="ki-main" data-ki-modelle data-api="{{ url_for('chat_offers') }}" data-csrf="{{ csrf_token }}">
+            {% call parts.page() %}
+            {{ parts.page_head('KI-Modelle') }}
+            {% if not has_person %}
+            <p class="ki-notice" role="status">Ihr Konto ist keiner Person im Brain zugeordnet.</p>
+            {% else %}
+            <p class="k-muted">Die Sprachmodelle, die der KI-Chat und der Projekt-Chat Ihres Unternehmens benutzen
+                dürfen. Was ein Chat liest, geht an den Anbieter des Modells. Der Projekt-Chat wählt für jeden Thread
+                Modell und Denkstufe anhand Ihrer Notizen; im Chat können Administratoren beides selbst wählen.</p>
+            <table class="ki-changes" data-ki-offer-table>
+                <thead><tr><th>Modell</th><th>Anbieter</th><th>Denkstufen</th><th>Preis (CHF je Mio. Tokens)</th>
+                    <th>Notizen</th><th></th></tr></thead>
+                <tbody data-ki-offer-list></tbody>
+            </table>
+            <p class="k-muted" data-ki-offer-empty hidden>Noch keine Modelle eingetragen.</p>
+            <p class="ki-error" role="alert" data-ki-offer-error hidden></p>
+            <form data-ki-offer-form autocomplete="off">
+                <h2>Neues Modell</h2>
+                <label for="ko-provider">Anbieter</label>
+                <select id="ko-provider" name="provider">
+                    <option value="anthropic">Anthropic</option>
+                    <option value="openai_compatible">OpenAI-kompatibel (z. B. LiteLLM, vLLM)</option>
+                </select>
+                <label for="ko-url">Adresse</label>
+                <input id="ko-url" name="url" type="url" required value="https://api.anthropic.com" maxlength="300">
+                <label for="ko-model">Modell</label>
+                <input id="ko-model" name="model" required maxlength="120" placeholder="claude-opus-5-5">
+                <label for="ko-key">Schlüssel</label>
+                <input id="ko-key" name="key" type="password" minlength="8" maxlength="500" autocomplete="off">
+                <label for="ko-efforts">Denkstufen (durch Komma getrennt, leer = keine)</label>
+                <input id="ko-efforts" name="efforts" maxlength="200" placeholder="low, medium, high">
+                <label for="ko-default-effort">Standard-Denkstufe</label>
+                <input id="ko-default-effort" name="default_effort" maxlength="40" placeholder="medium">
+                <label for="ko-notes">Stärken und Schwächen (für die Wahl durch den Projekt-Chat)</label>
+                <textarea id="ko-notes" name="notes" rows="3" maxlength="2000"></textarea>
+                <label for="ko-price-in">Preis Eingabe (CHF je Mio. Tokens)</label>
+                <input id="ko-price-in" name="price_in" type="number" step="0.01" min="0" max="10000" required>
+                <label for="ko-price-out">Preis Ausgabe (CHF je Mio. Tokens)</label>
+                <input id="ko-price-out" name="price_out" type="number" step="0.01" min="0" max="10000" required>
+                <label for="ko-max-tokens">Höchstens Tokens je Antwort</label>
+                <input id="ko-max-tokens" name="max_tokens" type="number" step="1" min="256" max="200000" value="8192">
+                <label><input type="checkbox" name="is_default"> Standardmodell</label>
+                <button type="submit">Modell speichern</button>
+            </form>
+            {% endif %}
+            {% endcall %}
+            </main>
+        </div>
+    </div>
+</div>
+{% if has_person %}<script src="{{ url_for('static', filename='js/ki_modelle.js') }}?v={{ asset_version }}"></script>{% endif %}
+</body>
+</html>
