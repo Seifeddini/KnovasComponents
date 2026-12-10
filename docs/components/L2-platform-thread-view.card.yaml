@@ -2,7 +2,7 @@
 # BET-2026-12-ai-center), DEC-0068. Plan: KnowledgeBase docs/epics/SS-1243/. Edit this file, then `brain-runner card render`.
 card: 2
 id: L2-PLATFORM-THREAD-VIEW
-name: Thread view (KI-Threads, Meine KI-Zugänge)
+name: Thread view and AI center chat (KI-Chat, KI-Threads, KI-Modelle, Meine KI-Zugänge)
 kind: code
 owner: ROLE-ENGINE-OWNER
 status: planned
@@ -20,6 +20,13 @@ source_paths:
 - KnovasPlatform/components/docbridge_integration/src/web_interface/static/js/ki_threads.js
 - KnovasPlatform/components/docbridge_integration/src/web_interface/static/js/ki_zugaenge.js
 - KnovasPlatform/components/docbridge_integration/src/web_interface/static/css/ki_threads.css
+- KnovasPlatform/components/docbridge_integration/src/web_interface/chat_routes.py
+- KnovasPlatform/components/docbridge_integration/src/web_interface/templates/chat.html
+- KnovasPlatform/components/docbridge_integration/src/web_interface/templates/ki_modelle.html
+- KnovasPlatform/components/docbridge_integration/src/web_interface/static/js/chat.js
+- KnovasPlatform/components/docbridge_integration/src/web_interface/static/js/ki_cards.js
+- KnovasPlatform/components/docbridge_integration/src/web_interface/static/js/ki_modelle.js
+- KnovasPlatform/components/docbridge_integration/src/web_interface/static/css/chat.css
 purpose: Shows a signed-in person their own AI threads at the Knovas Agents service and lets them start, answer and stop
   them and manage their own model keys, without storing anything of a thread on the Platform; and keeps the threads'
   grants fresh, so the Core reads in a thread with the groups of the account that started it.
@@ -37,6 +44,19 @@ responsible_for:
 - id: L2-PLATFORM-THREAD-VIEW/R-4
   statement: Let a person add and remove their own model endpoints; the key passes through once and is never stored or
     shown here (S15).
+- id: L2-PLATFORM-THREAD-VIEW/R-5
+  statement: The AI center chat /chat (SS-1242 E11 M1, C7-C10, behind PLATFORM_CHAT_ENABLED) - the person's projects with
+    their pinned project chat (kind orch) and threads grouped by what they need, any thread opened and written to
+    (POST /v1/threads/{id}/messages with the turn card it answers), «Neues Projekt» written as the person (Project node,
+    key, status, created_by, created_on), cards drawn by the one renderer ki_cards.js, a CSP without remote images or fetch.
+- id: L2-PLATFORM-THREAD-VIEW/R-6
+  statement: Let only Platform administrators register the company's model offers (endpoint, model, effort levels,
+    notes) at /ki-modelle and pick model and effort in a chat; their caller token carries adm=true, nobody else's does
+    (Siran, 10 Dec 2026).
+- id: L2-PLATFORM-THREAD-VIEW/R-7
+  statement: Sign a grant for an orchestrator's child or a handed-over orchestrator only when its row, read back as the
+    person, names a thread this Platform started for the same account and person; depth one (SS-1239 O13, DEC-0102 D10,
+    behind PLATFORM_ORCH_GRANTS_ENABLED).
 not_responsible_for:
 - 'Running threads, checking tokens, storing keys: the Agents service (KnowledgeBase L2-AGENTS-RUNTIME).'
 - 'Deciding what a thread may read: the Core, from the grant (DEC-0099).'
@@ -47,6 +67,10 @@ operations:
     is on
   entrance: call
   ref: KnovasPlatform/components/docbridge_integration/src/web_interface/agents_view_routes.py#install_agents_view
+- id: call.web_interface.chat_routes.install_chat
+  name: install_chat - registers /chat, /ki-modelle and /chat/api/*, only while PLATFORM_CHAT_ENABLED is on
+  entrance: call
+  ref: KnovasPlatform/components/docbridge_integration/src/web_interface/chat_routes.py#install_chat
 - id: call.agents_view.grants.renew_once
   name: renew_once - one round of the grant job
   entrance: call
@@ -90,6 +114,24 @@ contract:
         ref: KnovasPlatform/components/docbridge_integration/tests/test_agents_view.py::TestGrantJob::test_signs_for_the_starting_account_and_skips_the_rest
       - kind: test
         ref: KnovasPlatform/components/docbridge_integration/tests/test_agents_view.py::TestTokens::test_caps_and_shapes_are_refused
+    - id: L2-PLATFORM-THREAD-VIEW/*/P-5
+      statement: Only an administrator's caller token carries adm=true; a person's request to an admin route is 404 and
+        nothing is relayed.
+      risk_class: critical
+      evidence:
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_chat.py::TestOffers::test_a_person_gets_404_and_nothing_is_sent
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_chat.py::TestWiring::test_model_change_is_for_admins_only_and_carries_the_claim
+    - id: L2-PLATFORM-THREAD-VIEW/*/P-6
+      statement: A child gets a grant only through a parent this Platform started for the same account and person,
+        read back over the person's own route; a child's child gets none.
+      risk_class: critical
+      evidence:
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_chat.py::TestChildGrants::test_a_childs_child_gets_nothing
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_chat.py::TestChildGrants::test_another_person_or_account_gets_nothing
     limits:
     - id: L2-PLATFORM-THREAD-VIEW/*/L-1
       statement: Polls every 5 s (30 s in a hidden tab), names at most 50 read nodes per thread, bodies at most 64 KiB.

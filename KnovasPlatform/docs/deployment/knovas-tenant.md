@@ -399,6 +399,21 @@ Before switching on, Knovas must know the Platform's broker public key for the A
 docker compose --env-file knovas.env exec docbridge-web sh -c 'cat /app/secrets/broker/broker_ed25519.kid; echo; cat /app/secrets/broker/broker_ed25519.pub'
 ```
 
+### KI-Chat and KI-Modelle (SS-1242, E11 M1; SS-1239 O13)
+
+Needs `AGENTS_VIEW_ENABLED=true` and, on top, `PLATFORM_CHAT_ENABLED=true` in `knovas.env`. On, the menu shows
+«KI-Chat» (`/chat`): the person's projects on the left, each with its pinned «Projekt-Chat» (the orchestrator) and its
+threads grouped «Braucht dich», «Du bist dran», «Läuft», «Beendet»; any thread opens in the middle and can be written
+to; «Neues Projekt» writes a Project node as the person. Answers are normal chat answers with their sources (Siran,
+10 Dec 2026): no deterministic checks. Administrators (Platform role `admin`) also see «KI-Modelle» (`/ki-modelle`):
+they register the company's model endpoints with their effort levels and notes on strengths and weaknesses, and in a
+chat they pick model and effort. Nobody else can; their caller token carries `adm: true` only for them.
+
+`PLATFORM_ORCH_GRANTS_ENABLED=true` lets the grant job also sign for the threads the project chat starts (DEC-0102 D10):
+only when the thread's row, read back as the person, names a thread this Platform started for the same account and
+person. Off, those threads wait for a grant and give up after 20 minutes. The Agents service must run the E8 and E11
+routes (KnowledgeBase #597, #603) before these switches go on; the weekend page's AI center step lists the order.
+
 ### Start
 
 ```bash

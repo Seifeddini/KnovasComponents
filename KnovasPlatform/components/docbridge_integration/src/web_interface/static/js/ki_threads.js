@@ -119,7 +119,6 @@
         box.textContent = '';
         box.setAttribute('data-q', q.question_id);
         show(box, true);
-        if (q.question) { var p = el('p', q.question, 'ki-card-question'); p.setAttribute('dir', 'auto'); box.appendChild(p); }
         var sending = false;
         var lock = function (on) {
             sending = on;
@@ -140,98 +139,7 @@
                        if (r.data && r.data.reason === 'question_changed') { box.removeAttribute('data-q'); openTag = null; refreshOpen(); } }
             });
         };
-        var kind = q.kind;
-        if (kind === 'choice') {
-            (q.options || []).forEach(function (label, i) {
-                var b = el('button', label + (q.recommended === i ? ' (empfohlen)' : ''), 'ki-option');
-                b.type = 'button';
-                b.addEventListener('click', function () { send({ option: i }); });
-                box.appendChild(b);
-            });
-        } else if (kind === 'form') {
-            var form = el('form', null, 'ki-form');
-            (q.fields || []).forEach(function (f) {
-                var id = 'ki-f-' + f.name;
-                var label = el('label', f.label + (f.required ? ' *' : '')); label.htmlFor = id;
-                var input;
-                if (f.type === 'select') {
-                    input = el('select');
-                    (f.options || []).forEach(function (o) { var opt = el('option', o); opt.value = o; input.appendChild(opt); });
-                } else {
-                    input = el('input');
-                    input.type = f.type === 'number' ? 'number' : (f.type === 'date' ? 'date' : 'text');
-                    if (f.type === 'number') input.step = 'any';
-                }
-                input.id = id; input.name = f.name; input.required = !!f.required;
-                form.appendChild(label); form.appendChild(input);
-            });
-            var sub = el('button', 'Senden'); sub.type = 'submit'; form.appendChild(sub);
-            form.addEventListener('submit', function (ev) {
-                ev.preventDefault();
-                var values = {};
-                (q.fields || []).forEach(function (f) { var v = form.elements[f.name].value; if (v !== '') values[f.name] = v; });
-                send({ form: values });
-            });
-            box.appendChild(form);
-        } else if (kind === 'confirm_write') {
-            if (q.summary) { var s = el('p', q.summary); s.setAttribute('dir', 'auto'); box.appendChild(s); }
-            var table = el('table', null, 'ki-changes');
-            var head = el('tr');
-            ['Änderung', 'Knoten', 'Was'].forEach(function (h) { head.appendChild(el('th', h)); });
-            table.appendChild(head);
-            var OPS = { create_node: 'neu', update_node: 'ändern', set_fact: 'Angabe', remove_fact: 'Angabe entfernen',
-                        link: 'verknüpfen', unlink: 'lösen', retire_node: 'stilllegen',
-                        create_type: 'neuer Typ (Ontologie)', update_type: 'Typ ändern (Ontologie)',
-                        add_attribute: 'neues Feld (Ontologie)', update_attribute: 'Feld ändern (Ontologie)',
-                        retire_attribute: 'Feld stilllegen (Ontologie)', create_relation: 'neue Beziehung (Ontologie)',
-                        update_relation: 'Beziehung ändern (Ontologie)' };
-            (q.changes || []).forEach(function (c) {
-                var tr = el('tr');
-                tr.appendChild(el('td', OPS[c.op] || c.op));
-                tr.appendChild(el('td', c.key || c.type || c.relation));
-                var what = [c.key ? c.type : null, c.parent && ('unter ' + c.parent),
-                            (c.display_de || c.display_en) && [c.display_de, c.display_en].filter(Boolean).join(' / '),
-                            c.name, c.description,
-                            c.from_types && (c.from_types.join(', ') + ' → ' + (c.to_types || []).join(', ')),
-                            c.inverse && ('umgekehrt: ' + c.inverse),
-                            c.enum_values && ('Werte: ' + c.enum_values.join(', ')),
-                            c.fact && (c.fact + (c.value !== undefined ? ' = ' + c.value : (c.datatype ? ' (' + c.datatype + ')' : ''))),
-                            c.relation && c.target && (c.relation + ' → ' + c.target)]
-                    .filter(Boolean).join(' · ');
-                var td = el('td', what); td.setAttribute('dir', 'auto'); tr.appendChild(td);
-                table.appendChild(tr);
-            });
-            box.appendChild(table);
-            var note = el('p', 'Übernehmen schreibt diese Änderungen mit Ihren Rechten in den Brain, alle oder keine.', 'ki-card-note');
-            box.appendChild(note);
-            var yes = el('button', 'Übernehmen', 'ki-option'); yes.type = 'button';
-            yes.addEventListener('click', function () { send({ confirm: true, digest: q.digest }); });
-            var no = el('button', 'Ablehnen', 'ki-option'); no.type = 'button';
-            no.addEventListener('click', function () { send({ confirm: false }); });
-            box.appendChild(yes); box.appendChild(no);
-        } else if (kind === 'widget_preview') {
-            box.appendChild(el('p', 'Widget ' + (q.widget || '') + ' · Stand ' + (q.commit || ''), 'k-muted'));
-            [['Passt', 'ok'], ['Bitte ändern', 'ändern']].forEach(function (pair) {
-                var b = el('button', pair[0], 'ki-option'); b.type = 'button';
-                b.addEventListener('click', function () { send({ answer: pair[1] }); });
-                box.appendChild(b);
-            });
-        } else if (kind === 'budget') {
-            box.appendChild(el('p', 'Der Thread braucht mehr Budget (noch CHF ' + Number(q.needed_chf || 0).toFixed(2) + ').'));
-            var f2 = el('form'); var inp = el('input'); inp.type = 'number'; inp.min = '1'; inp.step = '1'; inp.required = true;
-            inp.setAttribute('aria-label', 'Neues Budget in CHF');
-            var go = el('button', 'Budget erhöhen'); go.type = 'submit';
-            f2.appendChild(inp); f2.appendChild(go);
-            f2.addEventListener('submit', function (ev) { ev.preventDefault(); send({ budget_chf: Number(inp.value) }); });
-            box.appendChild(f2);
-        } else {
-            var f3 = el('form'); var ta = el('textarea'); ta.rows = 3; ta.maxLength = 4000; ta.required = true;
-            ta.setAttribute('aria-label', 'Ihre Antwort');
-            var go3 = el('button', 'Antworten'); go3.type = 'submit';
-            f3.appendChild(ta); f3.appendChild(go3);
-            f3.addEventListener('submit', function (ev) { ev.preventDefault(); send({ answer: ta.value }); });
-            box.appendChild(f3);
-        }
+        window.KnovasCards.render(q, box, send);
     }
 
     // -- panels -----------------------------------------------------------------------------------------------

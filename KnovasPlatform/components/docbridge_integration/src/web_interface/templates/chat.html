@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="de">
+{# «KI-Chat» (SS-1242 E11 M1, C7-C10; web_interface/chat_routes.py). Open WebUI style: projects with their pinned
+   «Projekt-Chat» (the orchestrator) and their threads on the left, the open chat in the middle, checklist, cost and
+   «Gelesen» on the right. Everything after the first paint comes from static/js/chat.js through /chat/api/* and
+   /ki-threads/api/*; the Platform stores nothing of a chat. Model text is drawn with static/js/markdown.js, which
+   escapes before it formats; everything else with textContent. #}
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>KI-Chat · {{ app_title }}</title>
+    <link rel="icon" href="{{ url_for('static', filename='img/favicon.svg') }}" type="image/svg+xml">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v={{ asset_version }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/ki_threads.css') }}?v={{ asset_version }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/chat.css') }}?v={{ asset_version }}">
+</head>
+<body>
+<div class="app-shell">
+    {% include '_sidebar.html' %}
+    <div class="app-content">
+        {% if not has_person %}
+        <p class="ki-notice" role="status">Ihr Konto ist keiner Person im Brain zugeordnet. Der KI-Chat steht Ihnen zur
+            Verfügung, sobald Ihre E-Mail-Adresse bei genau einer Person im Brain steht.</p>
+        {% else %}
+        <div class="chat" data-chat data-csrf="{{ csrf_token }}" data-admin="{{ 'true' if chat_is_admin else 'false' }}"
+             data-api="{{ url_for('chat_threads') }}" data-threads-api="{{ url_for('ki_threads_list') }}"
+             data-projects-api="{{ url_for('chat_projects') }}" data-models-api="{{ url_for('chat_models') }}">
+            <aside class="chat-side" aria-label="Projekte und Chats">
+                <div class="chat-side-head">
+                    <button type="button" class="chat-new-project" data-chat-new-project>+ Neues Projekt</button>
+                    <input type="search" class="chat-filter" data-chat-filter placeholder="Titel filtern"
+                           aria-label="Chats nach Titel filtern">
+                </div>
+                <form class="chat-project-form" data-chat-project-form hidden>
+                    <label for="chat-project-name">Name des Projekts</label>
+                    <input id="chat-project-name" name="name" maxlength="120" required>
+                    <button type="submit">Anlegen</button>
+                    <button type="button" data-chat-project-cancel>Abbrechen</button>
+                </form>
+                <p class="ki-error" role="alert" data-chat-side-error hidden></p>
+                <nav class="chat-projects" data-chat-projects aria-live="polite"></nav>
+                <a class="chat-checked" href="{{ url_for('index') }}">Geprüfte Antworten (Suche)</a>
+            </aside>
+
+            <main class="chat-main" aria-labelledby="chat-title">
+                <header class="chat-head">
+                    <h1 id="chat-title" dir="auto" data-chat-title>KI-Chat</h1>
+                    <p class="k-muted k-small" data-chat-state></p>
+                    <div class="chat-head-actions">
+                        <label class="chat-model" data-chat-model-box hidden>Modell
+                            <select data-chat-model aria-label="Modell"></select>
+                        </label>
+                        <label class="chat-model" data-chat-effort-box hidden>Denkstufe
+                            <select data-chat-effort aria-label="Denkstufe"></select>
+                        </label>
+                        <button type="button" class="ki-stop" data-chat-stop hidden>Stoppen</button>
+                    </div>
+                </header>
+                <div class="chat-empty k-muted" data-chat-empty>
+                    <p>Wählen Sie links ein Projekt. Sein Projekt-Chat plant mit Ihnen und startet Threads; jeden
+                        Thread können Sie öffnen und mit ihm weiterschreiben.</p>
+                </div>
+                <ol class="chat-log" data-chat-log aria-live="polite" hidden></ol>
+                <div class="ki-card" data-chat-card hidden></div>
+                <p class="ki-error" role="alert" data-chat-error hidden></p>
+                <form class="chat-composer" data-chat-composer hidden>
+                    <label class="visually-hidden" for="chat-text">Nachricht</label>
+                    <textarea id="chat-text" rows="3" maxlength="8000" dir="auto" data-chat-text
+                              placeholder="Nachricht schreiben. Enter sendet, Umschalt+Enter neue Zeile."></textarea>
+                    <div class="chat-composer-actions">
+                        <select data-chat-new-kind aria-label="Neuer Chat" hidden>
+                            <option value="">+ Neuer Chat …</option>
+                            <option value="chat">Thread-Chat in diesem Projekt</option>
+                            <option value="task">Aufgabe (Thread mit Ziel)</option>
+                        </select>
+                        <button type="submit" data-chat-send>Senden</button>
+                    </div>
+                    <p class="k-muted k-small" data-chat-hint></p>
+                </form>
+            </main>
+
+            <aside class="chat-panel" aria-label="Zum Chat" data-chat-panel hidden>
+                <h2>Schritte</h2>
+                <ol class="ki-checklist" data-chat-checklist></ol>
+                <p class="k-muted k-small" data-chat-cost></p>
+                <details class="ki-reads" data-chat-reads>
+                    <summary>Gelesen im Brain</summary>
+                    <ul data-chat-reads-list></ul>
+                    <p class="k-muted k-small" data-chat-reads-note></p>
+                </details>
+            </aside>
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% if has_person %}
+<script src="{{ url_for('static', filename='js/markdown.js') }}?v={{ asset_version }}"></script>
+<script src="{{ url_for('static', filename='js/ki_cards.js') }}?v={{ asset_version }}"></script>
+<script src="{{ url_for('static', filename='js/chat.js') }}?v={{ asset_version }}"></script>
+{% endif %}
+</body>
+</html>
