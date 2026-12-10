@@ -18,6 +18,7 @@ see is counted, never named.
 from __future__ import annotations
 
 import logging
+import threading
 import time
 import uuid
 from typing import Any, Callable, Dict, Optional
@@ -26,6 +27,7 @@ from flask import Flask, abort, jsonify, render_template, request
 
 from agents_view import view_enabled
 from agents_view.client import AgentsClient, thread_path
+from agents_view.approved_writes import ApprovedWrites, CoreGraph, card_changes
 from agents_view.people import PersonDirectory, projects_of
 
 logger = logging.getLogger(__name__)
@@ -53,6 +55,34 @@ REASONS_DE = {
     "caller_unverified": "Ihre Anmeldung konnte bei Knovas nicht bestätigt werden.",
 }
 GENERIC_DE = "Der KI-Dienst ist gerade nicht erreichbar."
+
+#: SS-1599 (E15): why an approved change set was not written, in German (the reason words of approved_writes).
+WRITE_REASONS_DE = {
+    "source_owned": "Ein Knoten wird von einer Quelle gepflegt; ändern Sie ihn dort.",
+    "use_process_door": "Prozesse werden nur über die Prozess-Tür geändert.",
+    "protected_kind": "Modellregeln können nur Administratoren ändern.",
+    "bookkeeping": "Dieser Wert wird vom System gepflegt.",
+    "node_missing": "Ein genannter Knoten existiert nicht (oder ist für Sie nicht sichtbar).",
+    "node_ambiguous": "Ein Schlüssel ist doppelt vergeben; bitte zuerst bereinigen.",
+    "node_exists": "Ein Knoten mit diesem Schlüssel existiert schon.",
+    "type_missing": "Ein Typ fehlt in der Ontologie.",
+    "forbidden": "Dafür fehlen Ihnen die Rechte.",
+    "agent_cannot_administer": "Dafür fehlen Ihnen die Rechte.",
+    "conflict": "Der Brain hat sich inzwischen geändert.",
+    "core_unavailable": "Knovas ist gerade nicht erreichbar.",
+    "rollback_incomplete": "Der Fehler konnte nicht vollständig rückgängig gemacht werden. Bitte prüfen.",
+}
+_approving_lock = threading.Lock()
+_approving: set = set()         # threads whose approved set is being written right now (a double click writes once)
+
+
+def write_text_de(outcome: Dict[str, Any]) -> str:
+    if outcome.get("status") == "applied":
+        return f"{outcome.get('steps_applied', 0)} Änderungen im Brain übernommen."
+    reason = WRITE_REASONS_DE.get(str(outcome.get("reason")), "Die Änderungen konnten nicht geschrieben werden.")
+    if outcome.get("reason") == "rollback_incomplete":
+        return reason
+    return "Nichts geschrieben. " + reason
 
 
 def _uuid(value: str) -> str:
@@ -192,13 +222,55 @@ def install_agents_view(app: Flask, *, gate: Any, api_client: Any, tokens: Any,
     def transcript(thread_id):
         return relay("GET", thread_path(_uuid(thread_id), "/transcript"), "/threads/{id}/transcript")
 
+    def approved_write(tid: str, out: Dict[str, Any]):
+        """SS-1599 (E15) S3, DEC-0104: before a confirm of a ``confirm_write`` card is relayed, write the approved
+        change set as the signed-in person (this request's principal note, no agent named) and add the outcome.
+        Returns a refusal response, or None when the answer can be relayed. A card that is not the one approved
+        (question or digest) writes nothing."""
+        user = person_or_404()
+        key = person_key(user)
+        if key is None:
+            return jsonify({"reason": "no_person", "text": "Ihr Konto ist keiner Person im Brain zugeordnet."}), 409
+        status, view, _ = agents.call("GET", thread_path(tid), token=tokens.caller(subject=str(user.id), person=key),
+                                      template="/threads/{id}")
+        if status != 200:
+            return jsonify({"reason": "unavailable", "text": GENERIC_DE}), 503
+        q = (view or {}).get("open_question") or {}
+        if q.get("kind") != "confirm_write":
+            return None                                       # another card: relayed as before
+        changes = card_changes(view, out.get("question_id"), out.get("digest"))
+        if changes is None:
+            return jsonify({"reason": "digest_mismatch", "text": REASONS_DE["digest_mismatch"]}), 409
+        with _approving_lock:
+            if tid in _approving:
+                return jsonify({"reason": "already_used", "text": REASONS_DE["already_used"]}), 409
+            _approving.add(tid)
+        try:
+            writes = ApprovedWrites(CoreGraph(api_client), writer=key)
+            outcome = writes.apply(changes)
+        finally:
+            with _approving_lock:
+                _approving.discard(tid)
+        logger.info("KI-Threads: approved write %s on thread %s -> %s (%s, %d of %d)", writes.change_id, tid,
+                    outcome["status"], outcome.get("reason", "-"), outcome.get("steps_applied", 0), len(changes))
+        out["outcome"] = outcome
+        return None
+
     @app.route("/ki-threads/api/threads/<thread_id>/answer", methods=["POST"], endpoint="ki_threads_answer")
     def answer(thread_id):
         body = json_body()
         out = {k: body[k] for k in ("question_id", "option", "answer", "form", "confirm", "digest", "budget_chf")
                if k in body}
         tid = _uuid(thread_id)
+        if out.get("confirm") is True:
+            refused = approved_write(tid, out)
+            if refused is not None:
+                return refused
         resp = relay("POST", thread_path(tid, "/answer"), "/threads/{id}/answer", body=out)
+        if "outcome" in out and not isinstance(resp, tuple) and 200 <= resp.status_code < 300:
+            payload = resp.get_json(silent=True) or {}
+            payload["write"] = {**out["outcome"], "text": write_text_de(out["outcome"])}
+            resp = jsonify(payload)
         if not isinstance(resp, tuple) and 200 <= resp.status_code < 300:
             user = person_or_404()
             key = person_key(user)

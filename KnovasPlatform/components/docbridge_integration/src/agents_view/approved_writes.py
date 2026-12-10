@@ -1,0 +1,520 @@
+"""Approved Brain writes (SS-1599 E15 S3, DEC-0104): the Platform writes a change set an agent proposed and the person
+approved, as that person.
+
+An agent never writes. It asks with a ``confirm_write`` card (card protocol v1.1); the person approves exactly that
+card (its digest). The route re-reads the open card from the Agents service, checks the digest the person approved
+against it, and only then calls ``ApprovedWrites.apply``. Every Core call here goes through the Platform's own client
+in the person's request, so it carries the person's signed principal note and names **no agent**: the Core applies
+the person's own rights (GI-GRAPH-11), and an ontology change succeeds only if the person may administer.
+
+The rules follow ``brain_runner.direct_write`` (DEC-0094):
+
+* **Plan first, read only.** Every node is found by its type and ``key`` fact before anything is written. Refused as
+  a whole, nothing written: a node a mapping holds (``source_owned``), Process/ProcessStep/ProcessInstance (only E3's
+  process door writes them: ``use_process_door``), a bookkeeping fact (``bookkeeping``), a node the set names but the
+  Brain does not have or has twice (``node_missing``, ``node_ambiguous``), a type the ontology lacks
+  (``type_missing``).
+* **In order, all or nothing.** Each step keeps what it needs to be undone; the first failure undoes the steps
+  already applied, in reverse. A rollback that does not finish is reported as ``rollback_incomplete`` with the count.
+* **Marked.** Each node written on carries the ``brain_native`` record (``brain_runner/brain_native.py`` v1): the
+  person's ``PERS-`` key as writer, the UTC time and the change id, per node, fact and edge.
+
+Nothing of the change's content is logged: the log line and the audit carry ids, counts and fixed reasons.
+"""
+from __future__ import annotations
+
+import datetime as _dt
+import hashlib
+import json
+import logging
+import uuid
+from dataclasses import dataclass, field
+from typing import Any, Callable, Dict, List, Optional, Tuple
+from urllib.parse import quote
+
+logger = logging.getLogger(__name__)
+
+NODE_OPS = ("create_node", "update_node", "set_fact", "remove_fact", "link", "unlink", "retire_node")
+TYPE_OPS = ("create_type", "add_attribute")
+#: Only E3's process door writes these (SS-1234 plan rev 3 §00); E10 owns ProcessInstance.
+PROCESS_TYPES = frozenset({"Process", "ProcessStep", "ProcessInstance"})
+#: Facts the runner and the mappings keep; a change set never writes them (brain_runner writers.BOOKKEEPING + key).
+BOOKKEEPING = frozenset({"key", "mapping", "source_key", "in_source", "last_seen", "source_version", "provenance",
+                         "brain_native"})
+BN_FACT = "brain_native"
+FACT_VALUE_MAX = 2000
+
+Ref = Tuple[str, str]          # (type, key)
+
+
+class Refused(Exception):
+    """The set is not written at all (planning found it). ``reason`` is a fixed word; ``at`` the change's index."""
+
+    def __init__(self, reason: str, at: Optional[int] = None) -> None:
+        super().__init__(reason)
+        self.reason, self.at = reason, at
+
+
+class _StepFailed(Exception):
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+def _now() -> str:
+    return _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _value_hash(value: Any) -> str:
+    return hashlib.sha256(str(value).encode("utf-8")).hexdigest()[:16]
+
+
+def _end_tag(end_type: str, end_key: str) -> str:
+    return f"{end_type}#{_value_hash(end_key)[:10]}"
+
+
+def _reason_of(exc: Exception) -> str:
+    """A fixed word for a failed Core call: its error code when it is one, else the status class."""
+    code = getattr(exc, "error_code", None)
+    status = getattr(exc, "status", None)
+    if isinstance(code, str) and code.replace("_", "").isalnum() and code.islower() and len(code) <= 64:
+        return code
+    if status == 403:
+        return "forbidden"
+    if status == 409:
+        return "conflict"
+    if isinstance(status, int) and status >= 500:
+        return "core_unavailable"
+    if isinstance(status, int):
+        return f"core_{status}"
+    if isinstance(exc, (OSError, TimeoutError)) or type(exc).__module__.startswith(("requests", "urllib3")):
+        return "core_unavailable"
+    return "platform_error"                 # a fault here, not the Core's answer
+
+
+class CoreGraph:
+    """The few graph calls the executor needs, over the Platform's client (the person's note rides on each)."""
+
+    def __init__(self, api: Any) -> None:
+        self._api = api
+
+    def get(self, path: str, params: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
+        return self._api._graph_request("GET", path, params=params)
+
+    def send(self, method: str, path: str, body: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        out = self._api._graph_request(method, path, data=body)
+        if out is None:                       # 404 on a write: nothing was written
+            raise _StepFailed("not_found")
+        return out
+
+
+@dataclass
+class _Node:
+    ref: Ref
+    id: Optional[str] = None             # None until created
+    created: bool = False
+    facts: Dict[str, List[Dict[str, Any]]] = field(default_factory=dict)    # name -> open fact rows
+    record: Dict[str, Any] = field(default_factory=lambda: {"v": 1, "f": {}, "e": {}})
+    record_fact_id: Optional[str] = None
+    touched: bool = False
+
+
+class ApprovedWrites:
+    """Plans and applies one approved change set. One instance per approval."""
+
+    def __init__(self, graph: Any, *, writer: str, change_id: Optional[str] = None,
+                 clock: Callable[[], str] = _now) -> None:
+        if not isinstance(writer, str) or not writer.startswith("PERS-"):
+            raise ValueError("an approved write is a person's: the writer is a PERS- key")
+        self.g, self.writer = graph, writer
+        self.change_id = change_id or f"chg-{uuid.uuid4().hex[:20]}"
+        self.at = clock()
+        self.today = self.at[:10]
+        self._types: Optional[Dict[str, str]] = None
+        self._attrs: Dict[str, Dict[str, str]] = {}
+        self._nodes: Dict[Ref, _Node] = {}
+        self._new_types: Dict[str, bool] = {}
+        self._undo: List[Callable[[], None]] = []
+        self.applied = 0
+
+    # -- reading ----------------------------------------------------------------------------------------------------
+
+    def _type_ids(self) -> Dict[str, str]:
+        if self._types is None:
+            payload = self.g.get("/node-types") or {}
+            rows = payload.get("node_types") or payload.get("nodeTypes") or payload.get("types") or []
+            self._types = {str(t["name"]): str(t["id"]) for t in rows if isinstance(t, dict) and t.get("id")}
+        return self._types
+
+    def _attr_ids(self, type_name: str) -> Dict[str, str]:
+        if type_name not in self._attrs:
+            tid = self._type_ids().get(type_name)
+            rows = ((self.g.get(f"/node-types/{quote(tid, safe='')}/schema") or {}).get("attributes") or []) if tid else []
+            self._attrs[type_name] = {str(a["name"]): str(a["id"]) for a in rows
+                                      if isinstance(a, dict) and a.get("name") and a.get("id")}
+        return self._attrs[type_name]
+
+    def _open_facts(self, node_id: str, type_name: str) -> Dict[str, List[Dict[str, Any]]]:
+        names = {v: k for k, v in self._attr_ids(type_name).items()}
+        rows = (self.g.get(f"/nodes/{quote(node_id, safe='')}/facts") or {}).get("facts") or []
+        out: Dict[str, List[Dict[str, Any]]] = {}
+        for f in rows:
+            if not isinstance(f, dict) or f.get("valid_to"):
+                continue
+            name = names.get(str(f.get("attribute_id"))) if f.get("attribute_id") else f.get("label")
+            if name:
+                out.setdefault(str(name), []).append(f)
+        return out
+
+    def _find(self, type_name: str, key: str, at: int) -> Optional[str]:
+        tid = self._type_ids().get(type_name)
+        if tid is None:
+            raise Refused("type_missing", at)
+        nodes = [n for n in ((self.g.get("/nodes", {"node_type_id": tid}) or {}).get("nodes") or [])
+                 if isinstance(n, dict) and n.get("id")]
+        ids = [str(n["id"]) for n in nodes]
+        names = {v: k for k, v in self._attr_ids(type_name).items()}
+        hits: List[str] = []
+        for start in range(0, len(ids), 200):
+            payload = self.g.send("POST", "/facts/batch", {"node_ids": ids[start:start + 200]})
+            data = payload.get("data", payload) if isinstance(payload, dict) else {}
+            for nid, facts in (data.get("facts_by_node") or {}).items():
+                for f in facts or []:
+                    name = names.get(str(f.get("attribute_id"))) if f.get("attribute_id") else f.get("label")
+                    if name == "key" and f.get("value") == key and not f.get("valid_to"):
+                        hits.append(str(nid))
+                        break
+        hits = sorted(set(hits))
+        if len(hits) > 1:
+            raise Refused("node_ambiguous", at)
+        return hits[0] if hits else None
+
+    # -- planning (reads only) --------------------------------------------------------------------------------------
+
+    def _node(self, ref: Ref, at: int, *, must_exist: bool = True) -> _Node:
+        if ref in self._nodes:
+            return self._nodes[ref]
+        type_name, key = ref
+        if type_name in PROCESS_TYPES:
+            raise Refused("use_process_door", at)
+        nid = self._find(type_name, key, at)
+        if nid is None:
+            if must_exist:
+                raise Refused("node_missing", at)
+            node = _Node(ref)
+        else:
+            node = _Node(ref, id=nid)
+            node.facts = self._open_facts(nid, type_name)
+            if any(str(r.get("value") or "").strip() for r in node.facts.get("mapping", [])):
+                raise Refused("source_owned", at)        # a mapping holds it: change it in its source
+            raw = (node.facts.get(BN_FACT) or [{}])[-1]
+            node.record = _parse_record(raw.get("value"))
+            node.record_fact_id = str(raw["id"]) if raw.get("id") else None
+        self._nodes[ref] = node
+        return node
+
+    def _type_of(self, c: Dict[str, Any], at: int, key: str, given: Optional[str]) -> str:
+        if given:
+            return given
+        for (t, k) in self._nodes:
+            if k == key:
+                return t
+        raise Refused("type_missing", at)
+
+    def plan(self, changes: List[Dict[str, Any]]) -> None:
+        """Check the whole set before any write. Raises ``Refused``."""
+        for at, c in enumerate(changes):
+            op = c.get("op")
+            if op in TYPE_OPS:
+                t = c.get("type")
+                if not t or t in PROCESS_TYPES:
+                    raise Refused("use_process_door" if t in PROCESS_TYPES else "type_missing", at)
+                if op == "create_type":
+                    self._new_types[t] = t not in self._type_ids()
+                elif t not in self._type_ids() and t not in self._new_types:
+                    raise Refused("type_missing", at)
+                if op == "add_attribute" and (c.get("fact") in BOOKKEEPING):
+                    raise Refused("bookkeeping", at)
+                continue
+            if op not in NODE_OPS:
+                raise Refused("op_unknown", at)
+            key = c.get("key")
+            t = self._type_of(c, at, key, c.get("type"))
+            if t in PROCESS_TYPES:
+                raise Refused("use_process_door", at)
+            if t not in self._type_ids() and not self._new_types.get(t):
+                raise Refused("type_missing", at)
+            c["_type"] = t
+            if op == "create_node":
+                node = self._node((t, key), at, must_exist=False) if not self._new_types.get(t) else \
+                    self._nodes.setdefault((t, key), _Node((t, key)))
+                if node.id is not None:
+                    raise Refused("node_exists", at)
+                node.created = True
+                continue
+            ref = (t, key)
+            if ref not in self._nodes or not self._nodes[ref].created:
+                self._node(ref, at)
+            if op in ("set_fact", "remove_fact") and c.get("fact") in BOOKKEEPING:
+                raise Refused("bookkeeping", at)
+            if op in ("link", "unlink"):
+                target = c.get("target")
+                tt = self._type_of(c, at, target, c.get("target_type"))
+                if tt not in self._type_ids() and not self._new_types.get(tt):
+                    raise Refused("type_missing", at)
+                if (tt, target) not in self._nodes or not self._nodes[(tt, target)].created:
+                    self._node((tt, target), at)
+                c["_target_type"] = tt
+            c["_type"] = t
+
+    # -- applying (in order, each step undoable) --------------------------------------------------------------------
+
+    def apply(self, changes: List[Dict[str, Any]]) -> Dict[str, Any]:
+        """Plan, then write. Returns the card's ``outcome`` (Agents service S2)."""
+        changes = [dict(c) for c in changes]
+        try:
+            self.plan(changes)
+        except Refused as exc:
+            return {"status": "refused", "reason": exc.reason, "steps_applied": 0,
+                    **({"at_change": exc.at} if exc.at is not None else {})}
+        except Exception as exc:  # noqa: BLE001 - a read failed: nothing written
+            return {"status": "failed", "reason": _reason_of(exc), "steps_applied": 0}
+        for at, c in enumerate(changes):
+            try:
+                getattr(self, "_" + c["op"])(c)
+                self.applied += 1
+            except Exception as exc:  # noqa: BLE001 - the change is rolled back whatever stopped it
+                reason = exc.reason if isinstance(exc, _StepFailed) else _reason_of(exc)
+                left = self._rollback()
+                if left:
+                    logger.error("Approved write %s: rollback incomplete (%d steps left)", self.change_id, left)
+                    return {"status": "failed", "reason": "rollback_incomplete", "steps_applied": self.applied,
+                            "at_change": at}
+                return {"status": "failed", "reason": reason, "steps_applied": 0, "at_change": at}
+        try:
+            self._write_marks()
+        except Exception as exc:  # noqa: BLE001
+            reason = _reason_of(exc)
+            left = self._rollback()
+            if left:
+                return {"status": "failed", "reason": "rollback_incomplete", "steps_applied": self.applied}
+            return {"status": "failed", "reason": reason, "steps_applied": 0}
+        return {"status": "applied", "change_id": self.change_id, "steps_applied": len(changes)}
+
+    def _rollback(self) -> int:
+        left = 0
+        for undo in reversed(self._undo):
+            try:
+                undo()
+            except Exception:  # noqa: BLE001 - keep undoing the rest
+                left += 1
+        self._undo.clear()
+        return left
+
+    def _mark(self, node: _Node) -> List[Any]:
+        node.touched = True
+        return [self.writer, self.at, self.change_id]
+
+    def _fact_body(self, type_name: str, name: str, value: Any) -> Dict[str, Any]:
+        body: Dict[str, Any] = {"label": name, "value": value, "valid_from": self.today}
+        aid = self._attr_ids(type_name).get(name)
+        if aid:
+            body["attribute_id"] = aid
+        return body
+
+    def _create_type(self, c: Dict[str, Any]) -> None:
+        name = c["type"]
+        if not self._new_types.get(name):
+            return                                     # the type exists already: nothing to do
+        body = {"name": name, **({"description": c["description"]} if c.get("description") else {})}
+        created = self.g.send("POST", "/node-types", body)
+        tid = str((created.get("node_type") or created.get("data", {}).get("node_type") or created).get("id") or "")
+        if not tid:
+            raise _StepFailed("type_not_created")
+        self._type_ids()[name] = tid
+        self._attrs[name] = {}
+        self._undo.append(lambda: self.g.send("DELETE", f"/node-types/{quote(tid, safe='')}"))
+
+    def _add_attribute(self, c: Dict[str, Any]) -> None:
+        t = c["type"]
+        if c["fact"] in self._attr_ids(t):
+            return
+        tid = self._type_ids()[t]
+        body = {"name": c["fact"], "datatype": c.get("datatype") or "text", "required": False}
+        if c.get("description"):
+            body["description"] = c["description"]
+        created = self.g.send("POST", f"/node-types/{quote(tid, safe='')}/schema", body)
+        aid = str((created.get("attribute") or created.get("data", {}).get("attribute") or created).get("id") or "")
+        if not aid:
+            raise _StepFailed("attribute_not_created")
+        self._attrs[t][c["fact"]] = aid
+        self._undo.append(lambda: self.g.send("DELETE", f"/node-types/{quote(tid, safe='')}/schema/{quote(aid, safe='')}"))
+
+    def _create_node(self, c: Dict[str, Any]) -> None:
+        t, key = c["_type"], c["key"]
+        node = self._nodes[(t, key)]
+        body = {"name": c.get("name") or key, "node_type_id": self._type_ids()[t]}
+        if c.get("description"):
+            body["description"] = c["description"]
+        created = self.g.send("POST", "/nodes", body)
+        nid = str((created.get("node") or created.get("data", {}).get("node") or {}).get("id") or "")
+        if not nid:
+            raise _StepFailed("node_not_created")
+        node.id = nid
+        self._undo.append(lambda: self.g.send("DELETE", f"/nodes/{quote(nid, safe='')}"))
+        row = self.g.send("POST", f"/nodes/{quote(nid, safe='')}/facts", self._fact_body(t, "key", key))
+        node.facts["key"] = [(row.get("fact") or row)]
+        node.record["n"] = self._mark(node)
+
+    def _update_node(self, c: Dict[str, Any]) -> None:
+        node = self._nodes[(c["_type"], c["key"])]
+        before = self.g.get(f"/nodes/{quote(node.id, safe='')}") or {}
+        before = before.get("node", before)
+        fields = {k: c[k] for k in ("name", "description") if c.get(k) is not None}
+        old = {k: before.get(k) for k in fields}
+        self.g.send("PATCH", f"/nodes/{quote(node.id, safe='')}", fields)
+        nid = node.id
+        self._undo.append(lambda: self.g.send("PATCH", f"/nodes/{quote(nid, safe='')}", old))
+        self._mark(node)
+
+    def _close(self, row: Dict[str, Any]) -> None:
+        fid = str(row["id"])
+        self.g.send("PATCH", f"/facts/{quote(fid, safe='')}", {"valid_to": self.today})
+        self._undo.append(lambda: self.g.send("PATCH", f"/facts/{quote(fid, safe='')}", {"valid_to": None}))
+
+    def _set_fact(self, c: Dict[str, Any]) -> None:
+        t, node = c["_type"], self._nodes[(c["_type"], c["key"])]
+        name, value = c["fact"], str(c["value"])
+        rows = node.facts.get(name, [])
+        if any(str(r.get("value")) == value for r in rows):
+            return                                          # it reads so already
+        created = self.g.send("POST", f"/nodes/{quote(node.id, safe='')}/facts", self._fact_body(t, name, value))
+        row = created.get("fact") or created.get("data", {}).get("fact") or created
+        fid = str(row.get("id") or "")
+        if fid:
+            self._undo.append(lambda: self.g.send("DELETE", f"/facts/{quote(fid, safe='')}"))
+        for r in rows:                                       # the value before is closed, its history kept
+            self._close(r)
+        node.facts[name] = [row]
+        node.record["f"][name] = [_value_hash(value)] + self._mark(node)
+
+    def _remove_fact(self, c: Dict[str, Any]) -> None:
+        node = self._nodes[(c["_type"], c["key"])]
+        rows = node.facts.pop(c["fact"], [])
+        for r in rows:
+            self._close(r)
+        if rows:
+            node.record["f"].pop(c["fact"], None)
+            self._mark(node)
+
+    def _edges(self, node_id: str) -> List[Dict[str, Any]]:
+        rows = (self.g.get("/edges", {"node_id": node_id}) or {}).get("edges") or []
+        return [e for e in rows if isinstance(e, dict)]
+
+    def _link(self, c: Dict[str, Any]) -> None:
+        node = self._nodes[(c["_type"], c["key"])]
+        other = self._nodes[(c["_target_type"], c["target"])]
+        rel = c["relation"]
+        if any(str(e.get("node_lo")) == node.id and str(e.get("node_hi")) == other.id and e.get("relation") == rel
+               for e in self._edges(node.id)):
+            return
+        created = self.g.send("POST", "/edges", {"node_lo": node.id, "node_hi": other.id, "relation": rel})
+        eid = str((created.get("edge") or created.get("data", {}).get("edge") or created).get("id") or "")
+        if eid:
+            self._undo.append(lambda: self.g.send("DELETE", f"/edges/{quote(eid, safe='')}"))
+        node.record["e"].setdefault(rel, {})[_end_tag(other.ref[0], other.ref[1])] = self._mark(node)
+
+    def _unlink(self, c: Dict[str, Any]) -> None:
+        node = self._nodes[(c["_type"], c["key"])]
+        other = self._nodes[(c["_target_type"], c["target"])]
+        rel = c["relation"]
+        for e in self._edges(node.id):
+            if str(e.get("node_lo")) == node.id and str(e.get("node_hi")) == other.id and e.get("relation") == rel:
+                self.g.send("DELETE", f"/edges/{quote(str(e['id']), safe='')}")
+                lo, hi = node.id, other.id
+                self._undo.append(lambda lo=lo, hi=hi: self.g.send("POST", "/edges",
+                                                                   {"node_lo": lo, "node_hi": hi, "relation": rel}))
+        ends = node.record["e"].get(rel, {})
+        ends.pop(_end_tag(other.ref[0], other.ref[1]), None)
+        self._mark(node)
+
+    def _retire_node(self, c: Dict[str, Any]) -> None:
+        """``in_source`` false: the node stays, with its history (direct_write's retire)."""
+        node = self._nodes[(c["_type"], c["key"])]
+        rows = node.facts.get("in_source", [])
+        if any(str(r.get("value")) == "false" for r in rows):
+            return
+        created = self.g.send("POST", f"/nodes/{quote(node.id, safe='')}/facts",
+                              self._fact_body(c["_type"], "in_source", "false"))
+        fid = str((created.get("fact") or created).get("id") or "")
+        if fid:
+            self._undo.append(lambda: self.g.send("DELETE", f"/facts/{quote(fid, safe='')}"))
+        for r in rows:
+            self._close(r)
+        self._mark(node)
+
+    def _write_marks(self) -> None:
+        for node in self._nodes.values():
+            if not node.touched or node.id is None:
+                continue
+            text = _dump_record(node.record)
+            nid = node.id
+            if node.record_fact_id:
+                fid = node.record_fact_id
+                old = (node.facts.get(BN_FACT) or [{}])[-1].get("value")
+                self.g.send("PATCH", f"/facts/{quote(fid, safe='')}", {"value": text})
+                self._undo.append(lambda fid=fid, old=old: self.g.send("PATCH", f"/facts/{quote(fid, safe='')}",
+                                                                      {"value": old}))
+            else:
+                created = self.g.send("POST", f"/nodes/{quote(nid, safe='')}/facts",
+                                      self._fact_body(node.ref[0], BN_FACT, text))
+                fid = str((created.get("fact") or created).get("id") or "")
+                if fid:
+                    self._undo.append(lambda fid=fid: self.g.send("DELETE", f"/facts/{quote(fid, safe='')}"))
+
+
+def _parse_record(raw: Any) -> Dict[str, Any]:
+    try:
+        rec = raw if isinstance(raw, dict) else json.loads(raw) if raw else {}
+    except (TypeError, ValueError):
+        rec = {}
+    out: Dict[str, Any] = {"v": 1, "f": {}, "e": {}}
+    if isinstance(rec, dict):
+        for part in ("n", "u"):
+            if rec.get(part):
+                out[part] = rec[part]
+        if isinstance(rec.get("f"), dict):
+            out["f"] = dict(rec["f"])
+        if isinstance(rec.get("e"), dict):
+            out["e"] = {r: dict(v) for r, v in rec["e"].items() if isinstance(v, dict)}
+    return out
+
+
+def _dump_record(rec: Dict[str, Any]) -> str:
+    out: Dict[str, Any] = {"v": 1}
+    for part in ("n", "f", "u"):
+        if rec.get(part):
+            out[part] = rec[part]
+    edges = {r: ends for r, ends in (rec.get("e") or {}).items() if ends}
+    if edges:
+        out["e"] = edges
+    text = json.dumps(out, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    if len(text) > FACT_VALUE_MAX:
+        raise _StepFailed("brain_native_too_large")
+    return text
+
+
+def card_changes(view: Any, question_id: str, digest: str) -> Optional[List[Dict[str, Any]]]:
+    """The open ``confirm_write`` card's changes, only if it is still the card the person approved: same question
+    and the same digest. None otherwise (the route then writes nothing)."""
+    if not isinstance(view, dict):
+        return None
+    q = view.get("open_question") or {}
+    if not isinstance(q, dict) or q.get("kind") != "confirm_write":
+        return None
+    if str(q.get("question_id") or "") != str(question_id) or q.get("digest") != digest:
+        return None
+    changes = q.get("changes")
+    if not isinstance(changes, list) or not 1 <= len(changes) <= 50:
+        return None
+    return changes
