@@ -19,6 +19,14 @@ The rules follow ``brain_runner.direct_write`` (DEC-0094):
 * **Marked.** Each node written on carries the ``brain_native`` record (``brain_runner/brain_native.py`` v1): the
   person's ``PERS-`` key as writer, the UTC time and the change id, per node, fact and edge.
 
+The ontology (DEC-0105: brain-native). ``create_type``/``update_type`` (parent, texts), ``add_attribute``,
+``update_attribute``, ``retire_attribute``, ``create_relation``/``update_relation``. Types, parents and attributes go
+to the Core's schema; each op also writes the term's ``GlossaryTerm`` node (``TERM-<kind>-<name>``: German and
+English name, description, example, not-to-confuse; a relation's from and to types and inverse), marked like any
+node. That mark is what keeps ``brain_runner ontology apply`` from overwriting the change (its ``held``). A
+glossary term the glossary mapping wrote may be changed here (the mapping then reports drift); no other node a mapping
+holds. ``retire_attribute`` runs after every other step of the set, as the Core cannot take a deprecation back.
+
 Nothing of the change's content is logged: the log line and the audit carry ids, counts and fixed reasons.
 """
 from __future__ import annotations
@@ -35,7 +43,14 @@ from urllib.parse import quote
 logger = logging.getLogger(__name__)
 
 NODE_OPS = ("create_node", "update_node", "set_fact", "remove_fact", "link", "unlink", "retire_node")
-TYPE_OPS = ("create_type", "add_attribute")
+TYPE_OPS = ("create_type", "update_type", "add_attribute", "update_attribute", "retire_attribute")
+RELATION_OPS = ("create_relation", "update_relation")
+GLOSSARY = "GlossaryTerm"
+#: card field -> GlossaryTerm fact (the node's description takes ``description``)
+TERM_FACTS = (("display_de", "display_de"), ("display_en", "display_en"), ("example", "example"),
+              ("not_to_confuse", "not_to_confuse"), ("inverse", "relation_inverse"))
+#: the type description's header, as brain_runner's manifest template writes it (runner.ontology.type_description)
+TYPE_HEADER = "[level={level}; parent={parent}; iri={iri}; meta={meta}; state={state}]"
 #: Only E3's process door writes these (SS-1234 plan rev 3 §00); E10 owns ProcessInstance.
 PROCESS_TYPES = frozenset({"Process", "ProcessStep", "ProcessInstance"})
 #: Facts the runner and the mappings keep; a change set never writes them (brain_runner writers.BOOKKEEPING + key).
@@ -131,6 +146,10 @@ class ApprovedWrites:
         self.at = clock()
         self.today = self.at[:10]
         self._types: Optional[Dict[str, str]] = None
+        self._type_rows: Dict[str, Dict[str, Any]] = {}
+        self._attr_rows: Dict[str, Dict[str, Dict[str, Any]]] = {}
+        self._keys: Dict[str, Dict[str, List[str]]] = {}
+        self._deferred: List[Tuple[int, Dict[str, Any]]] = []
         self._attrs: Dict[str, Dict[str, str]] = {}
         self._nodes: Dict[Ref, _Node] = {}
         self._new_types: Dict[str, bool] = {}
@@ -144,6 +163,7 @@ class ApprovedWrites:
             payload = self.g.get("/node-types") or {}
             rows = payload.get("node_types") or payload.get("nodeTypes") or payload.get("types") or []
             self._types = {str(t["name"]): str(t["id"]) for t in rows if isinstance(t, dict) and t.get("id")}
+            self._type_rows = {str(t["name"]): t for t in rows if isinstance(t, dict) and t.get("id")}
         return self._types
 
     def _attr_ids(self, type_name: str) -> Dict[str, str]:
@@ -152,6 +172,7 @@ class ApprovedWrites:
             rows = ((self.g.get(f"/node-types/{quote(tid, safe='')}/schema") or {}).get("attributes") or []) if tid else []
             self._attrs[type_name] = {str(a["name"]): str(a["id"]) for a in rows
                                       if isinstance(a, dict) and a.get("name") and a.get("id")}
+            self._attr_rows[type_name] = {str(a["name"]): a for a in rows if isinstance(a, dict) and a.get("name")}
         return self._attrs[type_name]
 
     def _open_facts(self, node_id: str, type_name: str) -> Dict[str, List[Dict[str, Any]]]:
@@ -170,28 +191,32 @@ class ApprovedWrites:
         tid = self._type_ids().get(type_name)
         if tid is None:
             raise Refused("type_missing", at)
-        nodes = [n for n in ((self.g.get("/nodes", {"node_type_id": tid}) or {}).get("nodes") or [])
-                 if isinstance(n, dict) and n.get("id")]
-        ids = [str(n["id"]) for n in nodes]
-        names = {v: k for k, v in self._attr_ids(type_name).items()}
-        hits: List[str] = []
-        for start in range(0, len(ids), 200):
-            payload = self.g.send("POST", "/facts/batch", {"node_ids": ids[start:start + 200]})
-            data = payload.get("data", payload) if isinstance(payload, dict) else {}
-            for nid, facts in (data.get("facts_by_node") or {}).items():
-                for f in facts or []:
-                    name = names.get(str(f.get("attribute_id"))) if f.get("attribute_id") else f.get("label")
-                    if name == "key" and f.get("value") == key and not f.get("valid_to"):
-                        hits.append(str(nid))
-                        break
-        hits = sorted(set(hits))
+        if type_name not in self._keys:                 # one scan per type, whatever the set names
+            nodes = [n for n in ((self.g.get("/nodes", {"node_type_id": tid}) or {}).get("nodes") or [])
+                     if isinstance(n, dict) and n.get("id")]
+            ids = [str(n["id"]) for n in nodes]
+            names = {v: k for k, v in self._attr_ids(type_name).items()}
+            keys: Dict[str, List[str]] = {}
+            for start in range(0, len(ids), 200):
+                payload = self.g.send("POST", "/facts/batch", {"node_ids": ids[start:start + 200]})
+                data = payload.get("data", payload) if isinstance(payload, dict) else {}
+                for nid, facts in (data.get("facts_by_node") or {}).items():
+                    for f in facts or []:
+                        name = names.get(str(f.get("attribute_id"))) if f.get("attribute_id") else f.get("label")
+                        if name == "key" and not f.get("valid_to") and f.get("value"):
+                            hits = keys.setdefault(str(f["value"]), [])
+                            if str(nid) not in hits:
+                                hits.append(str(nid))
+                            break
+            self._keys[type_name] = keys
+        hits = sorted(self._keys[type_name].get(key) or [])
         if len(hits) > 1:
             raise Refused("node_ambiguous", at)
         return hits[0] if hits else None
 
     # -- planning (reads only) --------------------------------------------------------------------------------------
 
-    def _node(self, ref: Ref, at: int, *, must_exist: bool = True) -> _Node:
+    def _node(self, ref: Ref, at: int, *, must_exist: bool = True, glossary: bool = False) -> _Node:
         if ref in self._nodes:
             return self._nodes[ref]
         type_name, key = ref
@@ -205,7 +230,7 @@ class ApprovedWrites:
         else:
             node = _Node(ref, id=nid)
             node.facts = self._open_facts(nid, type_name)
-            if any(str(r.get("value") or "").strip() for r in node.facts.get("mapping", [])):
+            if not glossary and any(str(r.get("value") or "").strip() for r in node.facts.get("mapping", [])):
                 raise Refused("source_owned", at)        # a mapping holds it: change it in its source
             raw = (node.facts.get(BN_FACT) or [{}])[-1]
             node.record = _parse_record(raw.get("value"))
@@ -223,18 +248,12 @@ class ApprovedWrites:
 
     def plan(self, changes: List[Dict[str, Any]]) -> None:
         """Check the whole set before any write. Raises ``Refused``."""
+        self._planned: List[Dict[str, Any]] = []
         for at, c in enumerate(changes):
+            self._planned.append(c)
             op = c.get("op")
-            if op in TYPE_OPS:
-                t = c.get("type")
-                if not t or t in PROCESS_TYPES:
-                    raise Refused("use_process_door" if t in PROCESS_TYPES else "type_missing", at)
-                if op == "create_type":
-                    self._new_types[t] = t not in self._type_ids()
-                elif t not in self._type_ids() and t not in self._new_types:
-                    raise Refused("type_missing", at)
-                if op == "add_attribute" and (c.get("fact") in BOOKKEEPING):
-                    raise Refused("bookkeeping", at)
+            if op in TYPE_OPS or op in RELATION_OPS:
+                self._plan_ontology(at, c)
                 continue
             if op not in NODE_OPS:
                 raise Refused("op_unknown", at)
@@ -267,6 +286,51 @@ class ApprovedWrites:
                 c["_target_type"] = tt
             c["_type"] = t
 
+    def _type_known(self, t: Any) -> bool:
+        return isinstance(t, str) and (t in self._type_ids() or bool(self._new_types.get(t)))
+
+    def _plan_ontology(self, at: int, c: Dict[str, Any]) -> None:
+        op = c["op"]
+        if op in TYPE_OPS:
+            t = c.get("type")
+            if not t or t in PROCESS_TYPES:
+                raise Refused("use_process_door" if t in PROCESS_TYPES else "type_missing", at)
+            if op == "create_type":
+                self._new_types[t] = t not in self._type_ids()
+            elif not self._type_known(t):
+                raise Refused("type_missing", at)
+            if c.get("parent") is not None and (c["parent"] == t or not self._type_known(c["parent"])):
+                raise Refused("parent_missing", at)
+            if op in ("add_attribute", "update_attribute", "retire_attribute") and c.get("fact") in BOOKKEEPING:
+                raise Refused("bookkeeping", at)
+            if c.get("target_type") is not None and not self._type_known(c["target_type"]):
+                raise Refused("type_missing", at)
+            if op in ("update_attribute", "retire_attribute") and c.get("fact") not in self._attr_ids(t) \
+                    and not any(x.get("op") == "add_attribute" and x.get("type") == t and x.get("fact") == c.get("fact")
+                                for x in self._planned):
+                raise Refused("attribute_missing", at)
+            kind, tech = ("type", t) if op in ("create_type", "update_type") else ("attribute", f"{t}.{c['fact']}")
+        else:
+            for t in (c.get("from_types") or []) + (c.get("to_types") or []):
+                if t in PROCESS_TYPES or not self._type_known(t):
+                    raise Refused("type_missing", at)
+            kind, tech = "relation", c["relation"]
+        if GLOSSARY not in self._type_ids():
+            # a tenant without the glossary type: the schema change alone (no terms file is applied there either);
+            # a relation type lives only in its term, so it needs the type
+            if op in RELATION_OPS:
+                raise Refused("type_missing", at)
+            c["_term"], c["_kind"], c["_tech"] = None, kind, tech
+            return
+        ref = (GLOSSARY, f"TERM-{kind}-{tech}")
+        node = self._nodes.get(ref) or self._node(ref, at, must_exist=False, glossary=True)
+        if op == "create_relation" and node.id is not None:
+            raise Refused("relation_exists", at)
+        if node.id is None and not node.created:
+            node.created = True
+            c["_term_new"] = True
+        c["_term"], c["_kind"], c["_tech"] = ref, kind, tech
+
     # -- applying (in order, each step undoable) --------------------------------------------------------------------
 
     def apply(self, changes: List[Dict[str, Any]]) -> Dict[str, Any]:
@@ -279,7 +343,9 @@ class ApprovedWrites:
                     **({"at_change": exc.at} if exc.at is not None else {})}
         except Exception as exc:  # noqa: BLE001 - a read failed: nothing written
             return {"status": "failed", "reason": _reason_of(exc), "steps_applied": 0}
-        for at, c in enumerate(changes):
+        order = [(at, c) for at, c in enumerate(changes) if c["op"] != "retire_attribute"]
+        order += [(at, c) for at, c in enumerate(changes) if c["op"] == "retire_attribute"]
+        for at, c in order:
             try:
                 getattr(self, "_" + c["op"])(c)
                 self.applied += 1
@@ -322,33 +388,156 @@ class ApprovedWrites:
             body["attribute_id"] = aid
         return body
 
+    # -- the ontology (DEC-0105) ----------------------------------------------------------------------------------
+
+    @staticmethod
+    def _created_id(created: Dict[str, Any], what: str) -> str:
+        row = created.get(what) or (created.get("data") or {}).get(what) or created
+        return str(row.get("id") or "") if isinstance(row, dict) else ""
+
+    def _texts(self, c: Dict[str, Any]) -> Tuple[str, str, str]:
+        """(en, de, text) for a type's description: the card's, else what its glossary term holds now."""
+        node = self._nodes.get(c["_term"]) if c.get("_term") else None
+        held = {k: str((node.facts.get(k) or [{}])[-1].get("value") or "") for k in ("display_en", "display_de")} \
+            if node is not None else {}
+        return (c.get("display_en") or held.get("display_en") or c["type"], c.get("display_de") or held.get("display_de") or "",
+                c.get("description") or "")
+
+    def _type_description(self, c: Dict[str, Any], old: str = "") -> str:
+        fields = {"level": "knovas", "parent": "-", "iri": "-", "meta": "false", "state": "-"}
+        text_before = old
+        if old.startswith("[") and "]" in old:
+            head, text_before = old[1:old.index("]")], old[old.index("]") + 1:].strip()
+            for part in head.split(";"):
+                k, _, v = part.strip().partition("=")
+                if k in fields and v:
+                    fields[k] = v
+        if c.get("parent"):
+            fields["parent"] = c["parent"]
+        en, de, text = self._texts(c)
+        if not (c.get("display_en") or c.get("display_de") or c.get("description")) and text_before:
+            body = text_before
+        else:
+            if not text and " — " in text_before:
+                text = text_before.split(" — ", 1)[1]
+            body = f"{en} / {de} — {text}".strip(" —/")
+        return f"{TYPE_HEADER.format(**fields)} {body}"[:FACT_VALUE_MAX]
+
+    def _write_term(self, c: Dict[str, Any]) -> None:
+        """The op's GlossaryTerm: created when missing, its texts set, marked (the guard of ontology apply)."""
+        ref, tech = c["_term"], c["_tech"]
+        if ref is None:
+            return
+        node = self._nodes[ref]
+        if node.id is None:
+            self._create_node({"_type": GLOSSARY, "key": ref[1],
+                               "name": f"{c.get('display_en') or tech} ({tech})"[:500],
+                               **({"description": c["description"]} if c.get("description") else {})})
+            for name, value in (("term_kind", c["_kind"]), ("technical_name", tech)):
+                self._set_fact({"_type": GLOSSARY, "key": ref[1], "fact": name, "value": value})
+        elif c.get("description") or c.get("display_en"):
+            fields = {**({"description": c["description"]} if c.get("description") else {}),
+                      **({"name": f"{c['display_en']} ({tech})"[:500]} if c.get("display_en") else {})}
+            self._update_node({"_type": GLOSSARY, "key": ref[1], **fields})
+        for field_name, fact in TERM_FACTS:
+            if c.get(field_name):
+                self._set_fact({"_type": GLOSSARY, "key": ref[1], "fact": fact, "value": c[field_name]})
+        for field_name, fact in (("from_types", "relation_from"), ("to_types", "relation_to")):
+            if c.get(field_name):
+                self._set_fact({"_type": GLOSSARY, "key": ref[1], "fact": fact, "value": ", ".join(c[field_name])})
+        self._mark(node)
+
     def _create_type(self, c: Dict[str, Any]) -> None:
         name = c["type"]
-        if not self._new_types.get(name):
-            return                                     # the type exists already: nothing to do
-        body = {"name": name, **({"description": c["description"]} if c.get("description") else {})}
-        created = self.g.send("POST", "/node-types", body)
-        tid = str((created.get("node_type") or created.get("data", {}).get("node_type") or created).get("id") or "")
-        if not tid:
-            raise _StepFailed("type_not_created")
-        self._type_ids()[name] = tid
-        self._attrs[name] = {}
-        self._undo.append(lambda: self.g.send("DELETE", f"/node-types/{quote(tid, safe='')}"))
+        if self._new_types.get(name):
+            body: Dict[str, Any] = {"name": name, "description": self._type_description(c)}
+            if c.get("parent"):
+                body["parent_type_id"] = self._type_ids()[c["parent"]]
+            tid = self._created_id(self.g.send("POST", "/node-types", body), "node_type")
+            if not tid:
+                raise _StepFailed("type_not_created")
+            self._type_ids()[name] = tid
+            self._type_rows[name] = {"id": tid, "name": name, "description": body["description"],
+                                     "parent_type_id": body.get("parent_type_id")}
+            self._attrs[name], self._attr_rows[name] = {}, {}
+            self._undo.append(lambda: self.g.send("DELETE", f"/node-types/{quote(tid, safe='')}"))
+        self._write_term(c)
+
+    def _update_type(self, c: Dict[str, Any]) -> None:
+        name = c["type"]
+        self._type_ids()
+        tid = self._type_ids()[name]
+        row = self._type_rows.get(name) or {}
+        if c.get("parent"):
+            pid = self._type_ids()[c["parent"]]
+            old_pid = row.get("parent_type_id")
+            if old_pid != pid:
+                # a move goes alone: the Core refuses a reparent with any other field
+                self.g.send("PATCH", f"/node-types/{quote(tid, safe='')}", {"parent_type_id": pid})
+                if old_pid:
+                    self._undo.append(lambda: self.g.send("PATCH", f"/node-types/{quote(tid, safe='')}",
+                                                          {"parent_type_id": old_pid}))
+                row["parent_type_id"] = pid
+        old = str(row.get("description") or "")
+        new = self._type_description(c, old)
+        if new != old:
+            self.g.send("PATCH", f"/node-types/{quote(tid, safe='')}", {"description": new})
+            self._undo.append(lambda: self.g.send("PATCH", f"/node-types/{quote(tid, safe='')}", {"description": old}))
+            row["description"] = new
+        self._write_term(c)
 
     def _add_attribute(self, c: Dict[str, Any]) -> None:
         t = c["type"]
-        if c["fact"] in self._attr_ids(t):
-            return
-        tid = self._type_ids()[t]
-        body = {"name": c["fact"], "datatype": c.get("datatype") or "text", "required": False}
-        if c.get("description"):
-            body["description"] = c["description"]
-        created = self.g.send("POST", f"/node-types/{quote(tid, safe='')}/schema", body)
-        aid = str((created.get("attribute") or created.get("data", {}).get("attribute") or created).get("id") or "")
-        if not aid:
-            raise _StepFailed("attribute_not_created")
-        self._attrs[t][c["fact"]] = aid
-        self._undo.append(lambda: self.g.send("DELETE", f"/node-types/{quote(tid, safe='')}/schema/{quote(aid, safe='')}"))
+        if c["fact"] not in self._attr_ids(t):
+            tid = self._type_ids()[t]
+            body: Dict[str, Any] = {"name": c["fact"], "datatype": c.get("datatype") or "text", "required": False}
+            if c.get("description"):
+                body["description"] = c["description"]
+            if c.get("enum_values"):
+                body["enum_values"] = list(c["enum_values"])
+            if c.get("target_type"):
+                body["target_node_type_id"] = self._type_ids()[c["target_type"]]
+            aid = self._created_id(self.g.send("POST", f"/node-types/{quote(tid, safe='')}/schema", body), "attribute")
+            if not aid:
+                raise _StepFailed("attribute_not_created")
+            self._attrs[t][c["fact"]] = aid
+            self._attr_rows.setdefault(t, {})[c["fact"]] = {"id": aid, **body}
+            self._undo.append(lambda: self.g.send("DELETE", f"/node-types/{quote(tid, safe='')}/schema/{quote(aid, safe='')}"))
+        self._write_term(c)
+
+    def _update_attribute(self, c: Dict[str, Any]) -> None:
+        t = c["type"]
+        tid, aid = self._type_ids()[t], self._attr_ids(t)[c["fact"]]
+        row = (self._attr_rows.get(t) or {}).get(c["fact"]) or {}
+        change: Dict[str, Any] = {}
+        if c.get("description") and c["description"] != row.get("description"):
+            change["description"] = c["description"]
+        if c.get("enum_values"):
+            held = [str(v) for v in row.get("enum_values") or []]
+            new = [v for v in c["enum_values"] if v not in held]
+            if new:
+                change["enum_values"] = held + new          # union: a value facts may hold is never dropped
+        if change:
+            old = {k: row.get(k) for k in change}
+            path = f"/node-types/{quote(tid, safe='')}/schema/{quote(aid, safe='')}"
+            self.g.send("PATCH", path, change)
+            self._undo.append(lambda: self.g.send("PATCH", path, old))
+            row.update(change)
+        self._write_term(c)
+
+    def _retire_attribute(self, c: Dict[str, Any]) -> None:
+        """The Core deprecates the attribute (its facts stay); runs last in the set, as it cannot be taken back."""
+        t = c["type"]
+        tid, aid = self._type_ids()[t], self._attr_ids(t)[c["fact"]]
+        self._write_term(c)
+        self.g.send("DELETE", f"/node-types/{quote(tid, safe='')}/schema/{quote(aid, safe='')}")
+        self._attrs[t].pop(c["fact"], None)
+
+    def _create_relation(self, c: Dict[str, Any]) -> None:
+        self._write_term(c)
+
+    def _update_relation(self, c: Dict[str, Any]) -> None:
+        self._write_term(c)
 
     def _create_node(self, c: Dict[str, Any]) -> None:
         t, key = c["_type"], c["key"]

@@ -32,6 +32,7 @@ class FakeCore:
         self.schema = {"t-flow": {}, "t-proj": {}, "t-proc": {}}
         self.nodes, self.facts, self.edges = {}, {}, {}
         self.calls, self.fail_on, self.forbid = [], None, set()
+        self.type_meta, self.attr_meta = {}, {}          # type id -> {description, parent_type_id}; attr id -> row
 
     def add_node(self, type_name, key, **facts):
         nid = next(self.ids)
@@ -55,13 +56,23 @@ class FakeCore:
             raise CoreError(403, "agent_cannot_administer")
         parts = path.strip("/").split("/")
         if method == "GET" and path == "/node-types":
-            return {"node_types": [{"id": i, "name": n} for n, i in self.types.items()]}
+            return {"node_types": [{"id": i, "name": n, **self.type_meta.get(i, {})} for n, i in self.types.items()]}
         if parts[0] == "node-types" and len(parts) == 3:
             if method == "GET":
-                return {"attributes": [{"id": a, "name": n} for n, a in self.schema[parts[1]].items()]}
+                return {"attributes": [{"id": a, "name": n, **self.attr_meta.get(a, {})}
+                                       for n, a in self.schema[parts[1]].items()]}
             aid = next(self.ids)
             self.schema[parts[1]][data["name"]] = aid
+            self.attr_meta[aid] = {k: v for k, v in data.items() if k != "name"}
             return {"attribute": {"id": aid}}
+        if parts[0] == "node-types" and len(parts) == 4 and method == "PATCH":
+            self.attr_meta.setdefault(parts[3], {}).update(data)
+            return {"attribute": {"id": parts[3]}}
+        if parts[0] == "node-types" and len(parts) == 2 and method == "PATCH":
+            if "parent_type_id" in data and len(data) > 1:
+                raise CoreError(400, "reparent_alone")
+            self.type_meta.setdefault(parts[1], {}).update(data)
+            return {"node_type": {"id": parts[1]}}
         if parts[0] == "node-types" and len(parts) == 4 and method == "DELETE":
             self.schema[parts[1]] = {n: a for n, a in self.schema[parts[1]].items() if a != parts[3]}
             return {"status": "success"}
@@ -69,6 +80,7 @@ class FakeCore:
             tid = next(self.ids)
             self.types[data["name"]] = tid
             self.schema[tid] = {}
+            self.type_meta[tid] = {k: v for k, v in data.items() if k != "name"}
             return {"node_type": {"id": tid}}
         if parts[0] == "node-types" and method == "DELETE":
             self.types = {n: i for n, i in self.types.items() if i != parts[1]}
@@ -159,9 +171,9 @@ class TestApply:
         core = FakeCore()
         core.add_node("Flow", "FLOW-a", status="draft")
         before = core.state()
-        core.fail_on = lambda m, p: m == "POST" and p == "/edges"
         core.add_node("Project", "PROJ-x")
         before = core.state()
+        core.fail_on = lambda m, p: m == "POST" and p == "/edges"
         out = run(core, [
             {"op": "set_fact", "key": "FLOW-a", "type": "Flow", "fact": "status", "value": "live"},
             {"op": "create_node", "key": "FLOW-b", "type": "Flow"},
@@ -313,3 +325,105 @@ class TestRoute:
         assert sent["outcome"] == {"status": "refused", "reason": "use_process_door", "steps_applied": 0,
                                    "at_change": 0}
         assert r.get_json()["write"]["text"].startswith("Nichts geschrieben.")
+
+
+class TestOntology:
+    """DEC-0105: the ontology from chat. Types with parents, attributes, relation types, each with its glossary term."""
+
+    @staticmethod
+    def core():
+        c = FakeCore()
+        c.types["GlossaryTerm"] = "t-term"
+        c.schema["t-term"] = {}
+        return c
+
+    def term(self, core, key):
+        nid = core.node_by_key(key)
+        return nid, (core.open_facts(nid) if nid else {})
+
+    def test_a_type_with_parent_attributes_and_a_relation(self):  # T-E15-EXEC-ONTO-1
+        core = self.core()
+        changes = [
+            {"op": "create_type", "type": "Contract", "parent": "Project", "display_de": "Vertrag",
+             "display_en": "Contract", "description": "A signed agreement."},
+            {"op": "add_attribute", "type": "Contract", "fact": "kind", "datatype": "enum",
+             "enum_values": ["frame", "single"], "display_de": "Art", "display_en": "Kind"},
+            {"op": "create_relation", "relation": "signed_for", "from_types": ["Contract"], "to_types": ["Project"],
+             "inverse": "has_contract", "display_de": "unterzeichnet für", "display_en": "signed for",
+             "description": "Contract signed_for Project."},
+        ]
+        out = run(core, changes)
+        assert out == {"status": "applied", "change_id": "chg-1", "steps_applied": 3}
+        tid = core.types["Contract"]
+        assert core.type_meta[tid]["parent_type_id"] == "t-proj"
+        assert core.type_meta[tid]["description"] == \
+            "[level=knovas; parent=Project; iri=-; meta=false; state=-] Contract / Vertrag — A signed agreement."
+        assert core.attr_meta[core.schema[tid]["kind"]]["enum_values"] == ["frame", "single"]
+        nid, facts = self.term(core, "TERM-type-Contract")
+        assert facts["display_de"] == "Vertrag" and facts["term_kind"] == "type"
+        assert core.nodes[nid]["description"] == "A signed agreement."
+        rec = json.loads(facts["brain_native"])
+        assert rec["n"] == [PERSON, "2026-12-10T15:00:00Z", "chg-1"]
+        _nid, rel = self.term(core, "TERM-relation-signed_for")
+        assert (rel["relation_from"], rel["relation_to"], rel["relation_inverse"]) == ("Contract", "Project", "has_contract")
+        assert json.loads(rel["brain_native"])["n"][0] == PERSON
+        _nid, attr = self.term(core, "TERM-attribute-Contract.kind")
+        assert attr["display_en"] == "Kind"
+
+    def test_update_type_moves_alone_and_keeps_the_header(self):  # T-E15-EXEC-ONTO-2
+        core = self.core()
+        core.type_meta["t-flow"] = {"description": "[level=pack; parent=-; iri=x:Flow; meta=false; state=-] Flow / Fluss — A flow."}
+        core.add_node("GlossaryTerm", "TERM-type-Flow", term_kind="type", technical_name="Flow", display_de="Fluss",
+                      display_en="Flow", mapping="glossary-terms")       # the glossary mapping wrote it
+        out = run(core, [{"op": "update_type", "type": "Flow", "parent": "Project", "display_de": "Datenfluss"}])
+        assert out["status"] == "applied"
+        assert core.type_meta["t-flow"]["parent_type_id"] == "t-proj"
+        assert core.type_meta["t-flow"]["description"] == \
+            "[level=pack; parent=Project; iri=x:Flow; meta=false; state=-] Flow / Datenfluss — A flow."
+        _nid, facts = self.term(core, "TERM-type-Flow")
+        assert facts["display_de"] == "Datenfluss" and json.loads(facts["brain_native"])["f"]["display_de"][1] == PERSON
+
+    def test_update_and_retire_an_attribute(self):  # T-E15-EXEC-ONTO-3
+        core = self.core()
+        core.schema["t-flow"]["kind"] = "a-kind"
+        core.attr_meta["a-kind"] = {"datatype": "enum", "enum_values": ["batch"]}
+        core.schema["t-flow"]["old"] = "a-old"
+        out = run(core, [{"op": "retire_attribute", "type": "Flow", "fact": "old"},
+                         {"op": "update_attribute", "type": "Flow", "fact": "kind", "enum_values": ["stream", "batch"],
+                          "description": "How it moves."}])
+        assert out["status"] == "applied"
+        assert core.attr_meta["a-kind"]["enum_values"] == ["batch", "stream"]          # a union, never a drop
+        assert "old" not in core.schema["t-flow"]
+        order = [c for c in core.calls if c[0] != "GET"]
+        assert order.index(("DELETE", "/node-types/t-flow/schema/a-old")) > \
+            order.index(("PATCH", "/node-types/t-flow/schema/a-kind"))                # the retire goes last
+
+    @pytest.mark.parametrize("change, reason", [
+        ({"op": "update_type", "type": "Nope", "display_de": "x"}, "type_missing"),
+        ({"op": "create_type", "type": "Contract", "parent": "Nope"}, "parent_missing"),
+        ({"op": "update_attribute", "type": "Flow", "fact": "nope", "description": "x"}, "attribute_missing"),
+        ({"op": "retire_attribute", "type": "Flow", "fact": "key"}, "bookkeeping"),
+        ({"op": "create_relation", "relation": "r", "from_types": ["Flow"], "to_types": ["Nope"]}, "type_missing"),
+        ({"op": "create_type", "type": "ProcessStep"}, "use_process_door"),
+    ])
+    def test_refusals_write_nothing(self, change, reason):  # T-E15-EXEC-ONTO-PRE
+        core = self.core()
+        before = core.state()
+        out = run(core, [change])
+        assert out["status"] == "refused" and out["reason"] == reason and core.state() == before
+
+    def test_an_existing_relation_is_not_created_twice(self):
+        core = self.core()
+        core.add_node("GlossaryTerm", "TERM-relation-part_of", term_kind="relation", technical_name="part_of")
+        out = run(core, [{"op": "create_relation", "relation": "part_of", "from_types": ["Flow"], "to_types": ["Project"]}])
+        assert out == {"status": "refused", "reason": "relation_exists", "steps_applied": 0, "at_change": 0}
+
+    def test_a_failure_rolls_the_ontology_back(self):  # T-E15-EXEC-ONTO-4
+        core = self.core()
+        before = core.state()
+        core.fail_on = lambda m, p: m == "POST" and p.endswith("/schema")
+        out = run(core, [{"op": "create_type", "type": "Contract", "display_en": "Contract"},
+                         {"op": "add_attribute", "type": "Contract", "fact": "kind"}])
+        assert out["status"] == "failed" and out["at_change"] == 1
+        core.fail_on = None
+        assert "Contract" not in core.types and core.node_by_key("TERM-type-Contract") is None
