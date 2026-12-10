@@ -3499,6 +3499,14 @@ class KnovasAPIClient:
             return None
         return _graph_payload_list(payload, 'facts')
 
+    def graph_add_fact(self, node_id: str, *, attribute_id: str,
+                       value: Any) -> Optional[Dict[str, Any]]:
+        """POST /secured/graph/nodes/<id>/facts - einen typisierten Wert setzen
+        (SS-1242 E11 C8: «Neues Projekt»). None bei 404."""
+        return self._graph_request(
+            'POST', f'/nodes/{quote(str(node_id), safe="")}/facts',
+            data={'attribute_id': attribute_id, 'value': value})
+
     def graph_delete_edge(self, edge_id: str) -> Optional[Dict[str, Any]]:
         """DELETE /secured/graph/edges/<id> - nur manuelle Kanten."""
         return self._graph_request(

@@ -48,6 +48,14 @@
     <nav class="app-nav" aria-label="Hauptnavigation">
         <a href="{{ url_for('index') }}" class="app-nav-item{% if active_nav is defined and active_nav == 'suche' %} active{% endif %}"
            {% if active_nav is defined and active_nav == 'suche' %}aria-current="page"{% endif %}>Suche</a>
+        {% if chat_nav is defined and chat_nav %}
+        <a href="{{ url_for('chat') }}" class="app-nav-item{% if active_nav is defined and active_nav == 'chat' %} active{% endif %}"
+           {% if active_nav is defined and active_nav == 'chat' %}aria-current="page"{% endif %}>KI-Chat</a>
+        {% endif %}
+        {% if chat_admin_nav is defined and chat_admin_nav %}
+        <a href="{{ url_for('ki_modelle') }}" class="app-nav-item{% if active_nav is defined and active_nav == 'ki_modelle' %} active{% endif %}"
+           {% if active_nav is defined and active_nav == 'ki_modelle' %}aria-current="page"{% endif %}>KI-Modelle</a>
+        {% endif %}
         {% if agents_view_nav is defined and agents_view_nav %}
         <a href="{{ url_for('ki_threads') }}" class="app-nav-item{% if active_nav is defined and active_nav == 'ki_threads' %} active{% endif %}"
            {% if active_nav is defined and active_nav == 'ki_threads' %}aria-current="page"{% endif %}>KI-Threads</a>

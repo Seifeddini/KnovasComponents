@@ -68,13 +68,19 @@ class AgentsTokens:
         now = int(self._clock())
         return {"iat": now, "exp": now + int(lifetime), "jti": secrets.token_urlsafe(16)}
 
-    def caller(self, *, subject: str, person: str, lifetime_seconds: int = CALLER_LIFETIME_SECONDS) -> str:
+    def caller(self, *, subject: str, person: str, lifetime_seconds: int = CALLER_LIFETIME_SECONDS,
+               admin: bool = False) -> str:
+        """``admin`` (SS-1242 E11, Siran 10 Dec 2026: only the Platform's administrators register models and pick
+        model and effort) adds ``"adm": true``; the Agents service's admin routes refuse a token without it."""
         if lifetime_seconds > MAX_CALLER_LIFETIME_SECONDS:
             raise ValueError(f"a caller token lives at most {MAX_CALLER_LIFETIME_SECONDS}s")
         if not subject:
             raise ValueError("a caller token names its account")
-        return self._signer._sign(CALLER_TYPE, {"sub": str(subject), "tid": self._tenant, "prs": _person(person),
-                                                "aud": AUDIENCE, **self._times(lifetime_seconds)})
+        claims = {"sub": str(subject), "tid": self._tenant, "prs": _person(person), "aud": AUDIENCE,
+                  **self._times(lifetime_seconds)}
+        if admin:
+            claims["adm"] = True
+        return self._signer._sign(CALLER_TYPE, claims)
 
     def service(self, *, lifetime_seconds: int = CALLER_LIFETIME_SECONDS) -> str:
         if lifetime_seconds > MAX_CALLER_LIFETIME_SECONDS:

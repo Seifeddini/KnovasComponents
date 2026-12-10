@@ -1485,6 +1485,12 @@ def create_app(config_path: Optional[str] = None):
             # «KI-Threads» (SS-1243): only while the pages are registered and somebody is signed in.
             'agents_view_nav': bool(app.extensions.get('agents_view')) and identity_gate is not None
             and identity_gate.current_user() is not None,
+            # «KI-Chat» (SS-1242 E11): only while /chat is registered; «KI-Modelle» for administrators only.
+            'chat_nav': bool((app.extensions.get('agents_view') or {}).get('chat')) and identity_gate is not None
+            and identity_gate.current_user() is not None,
+            'chat_admin_nav': bool((app.extensions.get('agents_view') or {}).get('chat')) and identity_gate is not None
+            and identity_gate.current_user() is not None
+            and 'admin' in (getattr(identity_gate.current_user(), 'roles', None) or ()),
         }
 
     def _greeting() -> str:
