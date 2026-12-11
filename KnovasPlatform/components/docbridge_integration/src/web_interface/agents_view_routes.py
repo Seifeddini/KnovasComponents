@@ -89,6 +89,21 @@ def write_text_de(outcome: Dict[str, Any]) -> str:
     return "Nichts geschrieben. " + reason
 
 
+#: SS-1612 (E16): the page review's outcomes in German.
+PAGE_REASONS_DE = {
+    "digest_mismatch": "Die Seite hat sich geändert. Bitte sehen Sie sich die Vorschau nochmals an.",
+    "page_invalid": "Die vorgeschlagene Seite ist nicht gültig und wurde nicht gespeichert.",
+    "forbidden": "Diese Seite ist stillgelegt.",
+    "platform_error": "Die Seite konnte nicht gespeichert werden.",
+}
+
+
+def page_text_de(outcome: Dict[str, Any]) -> str:
+    if outcome.get("status") == "saved":
+        return f"Gespeichert unter «Seiten» (Version {outcome.get('version')})."
+    return PAGE_REASONS_DE.get(str(outcome.get("reason")), PAGE_REASONS_DE["platform_error"])
+
+
 def _uuid(value: str) -> str:
     try:
         return str(uuid.UUID(str(value)))
@@ -268,20 +283,94 @@ def install_agents_view(app: Flask, *, gate: Any, api_client: Any, tokens: Any,
         out["outcome"] = outcome
         return None
 
+    def load_draft(user, thread_id: str, digest: str) -> Optional[Dict[str, Any]]:
+        """SS-1612 (E16 S3): a page the thread proposed, read from the Agents service as this person (their thread
+        only). None when it is not there or not theirs."""
+        key = person_key(user)
+        if key is None:
+            return None
+        status, draft, _ = agents.call("GET", thread_path(_uuid(thread_id), f"/pages/{digest}"),
+                                       token=tokens.caller(subject=str(user.id), person=key),
+                                       template="/threads/{id}/pages/{digest}")
+        return draft if status == 200 and isinstance(draft, dict) else None
+
+    def page_save(tid: str, out: Dict[str, Any]):
+        """SS-1612 (E16 S3): before a «save» of a ``page_review`` card is relayed, store exactly the page the person
+        saw (the open card's digest, recomputed from the draft) as a new page or the next version of this thread's
+        page, record it in the Brain as the person, and add the outcome. Returns a refusal response, or None."""
+        from custom_views.page_store import PageError, PageStore, check_draft, record_in_brain
+        from identity import audit as audit_log
+
+        user = person_or_404()
+        key = person_key(user)
+        if key is None:
+            return jsonify({"reason": "no_person", "text": "Ihr Konto ist keiner Person im Brain zugeordnet."}), 409
+        status, view, _ = agents.call("GET", thread_path(tid), token=tokens.caller(subject=str(user.id), person=key),
+                                      template="/threads/{id}")
+        if status != 200:
+            return jsonify({"reason": "unavailable", "text": GENERIC_DE}), 503
+        q = (view or {}).get("open_question") or {}
+        if q.get("kind") != "page_review":
+            return None                                       # another card: relayed as before
+        digest = q.get("page")
+        if str(q.get("question_id") or "") != str(out.get("question_id")) or out.get("digest") != digest:
+            return jsonify({"reason": "digest_mismatch", "text": PAGE_REASONS_DE["digest_mismatch"]}), 409
+        with _approving_lock:
+            if tid in _approving:
+                return jsonify({"reason": "already_used", "text": REASONS_DE["already_used"]}), 409
+            _approving.add(tid)
+        try:
+            try:
+                draft = check_draft(load_draft(user, tid, digest), digest)
+            except PageError:
+                out["outcome"] = {"status": "refused", "reason": "page_invalid"}
+                return None
+            conn = connect()
+            try:
+                pages = PageStore(conn, audit=audit_log.record)
+                try:
+                    saved = pages.save(user, person=key, thread_id=tid, draft=draft)
+                except PageError as exc:
+                    out["outcome"] = {"status": "refused", "reason": exc.reason}
+                    return None
+                brain = record_in_brain(pages, saved["id"], lambda: ApprovedWrites(CoreGraph(api_client), writer=key))
+            finally:
+                conn.close()
+        except Exception as exc:  # noqa: BLE001 - nothing saved is reported as such, never as saved
+            logger.warning("KI-Threads: page not saved on thread %s (%s)", tid, type(exc).__name__)
+            out["outcome"] = {"status": "failed", "reason": "platform_error"}
+            return None
+        finally:
+            with _approving_lock:
+                _approving.discard(tid)
+        logger.info("KI-Threads: page %s v%d saved from thread %s (brain %s)", saved["id"], saved["version"], tid,
+                    brain.get("status"))
+        out["outcome"] = {"status": "saved", "page_id": saved["id"], "version": saved["version"]}
+        out["_page"] = {"view_id": saved["view_id"], "brain": brain}
+        return None
+
     @app.route("/ki-threads/api/threads/<thread_id>/answer", methods=["POST"], endpoint="ki_threads_answer")
     def answer(thread_id):
         body = json_body()
-        out = {k: body[k] for k in ("question_id", "option", "answer", "form", "confirm", "digest", "budget_chf")
-               if k in body}
+        out = {k: body[k] for k in ("question_id", "option", "answer", "form", "confirm", "digest", "budget_chf",
+                                    "save") if k in body}
         tid = _uuid(thread_id)
         if out.get("confirm") is True:
             refused = approved_write(tid, out)
             if refused is not None:
                 return refused
-        resp = relay("POST", thread_path(tid, "/answer"), "/threads/{id}/answer", body=out)
+        if out.get("save") is True:
+            refused = page_save(tid, out)
+            if refused is not None:
+                return refused
+        resp = relay("POST", thread_path(tid, "/answer"), "/threads/{id}/answer",
+                     body={k: v for k, v in out.items() if not k.startswith("_")})
         if "outcome" in out and not isinstance(resp, tuple) and 200 <= resp.status_code < 300:
             payload = resp.get_json(silent=True) or {}
-            payload["write"] = {**out["outcome"], "text": write_text_de(out["outcome"])}
+            if "save" in out:
+                payload["page"] = {**out["outcome"], **out.get("_page", {}), "text": page_text_de(out["outcome"])}
+            else:
+                payload["write"] = {**out["outcome"], "text": write_text_de(out["outcome"])}
             resp = jsonify(payload)
         if not isinstance(resp, tuple) and 200 <= resp.status_code < 300:
             user = person_or_404()
@@ -355,7 +444,8 @@ def install_agents_view(app: Flask, *, gate: Any, api_client: Any, tokens: Any,
     state = {"agents": agents, "directory": directory, "grant_job": job, "starts": starts, "relay": relay,
              "person_or_404": person_or_404, "person_key": person_key, "is_admin": is_admin, "json_body": json_body,
              "grant_now": grant_now, "start_relayed": start_relayed, "tokens": tokens, "api_client": api_client,
-             "uuid": _uuid, "connect": connect}
+             "uuid": _uuid, "connect": connect, "load_draft": load_draft,
+             "brain_writes": lambda key: ApprovedWrites(CoreGraph(api_client), writer=key)}
     app.extensions["agents_view"] = state
     # The AI center chat (SS-1242 E11 M1, C7-C10): only with its own switch, on top of this view.
     from web_interface.chat_routes import install_chat

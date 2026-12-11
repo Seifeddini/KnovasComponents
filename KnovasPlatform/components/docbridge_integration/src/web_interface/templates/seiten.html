@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="csrf-token" content="{{ csrf_token }}">
+    <title>{{ brand }} Seiten</title>
+    <link rel="icon" href="{{ url_for('static', filename='img/favicon.svg') }}" type="image/svg+xml">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v={{ asset_version }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/custom_views.css') }}?v={{ asset_version }}">
+</head>
+<body>
+    {# «Seiten» (SS-1612 E16 S4): the pages AI center threads built and their people saved. Every text from a page
+       (titles, roles) is set with textContent in seiten.js, never as markup. A page opens under «Eigene
+       Ansichten» (/custom-views/page-…), in the custom views' sandbox. #}
+    <div class="app-shell">
+        {% include '_sidebar.html' %}
+        <div class="app-content">
+        <div class="container cv-page" id="pgPage" data-admin="{{ 'true' if is_admin else 'false' }}">
+            <header class="site-header">
+                <h1 class="site-greeting">Seiten</h1>
+            </header>
+            <main class="cv-main">
+                <p class="cv-hint">Seiten baut ein KI-Thread auf Ihren Wunsch; Sie speichern sie auf der Karte
+                    «Seite prüfen». Eine Seite liest den Brain immer mit den Rechten der Person, die sie ansieht.
+                    Geteilt wird eine Seite erst, wenn ein Administrator genau diese Fassung freigibt.</p>
+                <p class="cv-message" id="pgMessage" role="alert" hidden></p>
+                <section aria-labelledby="pgMineHeading">
+                    <h2 class="cv-admin-heading" id="pgMineHeading">Ihre und mit Ihnen geteilte Seiten</h2>
+                    <div id="pgList" aria-live="polite"><p class="cv-hint">Seiten werden geladen …</p></div>
+                </section>
+                {% if is_admin %}
+                <section aria-labelledby="pgRequestsHeading">
+                    <h2 class="cv-admin-heading" id="pgRequestsHeading">Freigaben, die auf Sie warten</h2>
+                    <div id="pgRequests" aria-live="polite"></div>
+                </section>
+                {% endif %}
+                <template id="pgRoles">{% for role in my_roles %}<span data-role="{{ role }}"></span>{% endfor %}</template>
+                <noscript><p class="cv-hint">Für die Seiten wird JavaScript benötigt.</p></noscript>
+            </main>
+        </div>
+        </div>
+    </div>
+    <script src="{{ url_for('static', filename='js/seiten.js') }}?v={{ asset_version }}"></script>
+</body>
+</html>

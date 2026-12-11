@@ -373,10 +373,10 @@
             call('POST', tUrl(mine.id, '/answer'), body).then(function (r) {
                 sending = false;
                 if (r.status !== 200 && r.status !== 202) say('[data-chat-error]', r.data.text || 'Die Antwort wurde nicht angenommen.');
-                else say('[data-chat-error]', (r.data.write && r.data.write.text) || '');   // E15: what was written
+                else say('[data-chat-error]', (r.data.write && r.data.write.text) || (r.data.page && r.data.page.text) || '');   // E15/E16: what was written or saved
                 card.removeAttribute('data-q'); mine.tag = null; refreshOpen(); listTag = null; pollList();
             });
-        });
+        }, { threadId: mine.id });
     }
 
     function send(value, retried) {

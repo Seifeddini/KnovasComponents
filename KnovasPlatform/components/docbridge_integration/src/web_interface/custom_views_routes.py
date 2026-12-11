@@ -25,6 +25,7 @@ from custom_views.budget import OneAtATime, shared_budget
 from custom_views.document import build_document, new_nonce
 from custom_views.query import Forbidden, QueryError, authorize, parse_query
 from custom_views.read import BudgetExceeded, TooBroad, run_read
+from custom_views.page_store import DRAFT_PREFIX, PAGE_PREFIX, PageError
 from custom_views.registry import Registry, View
 from custom_views.settings import CustomViewsSettings
 from graph_views.reader import GraphReader, ReadFailed
@@ -69,12 +70,15 @@ def _retry_after(seconds: float) -> str:
     return str(max(1, math.ceil(seconds)))
 
 
-def may_enter(registry: Registry, user: Any) -> bool:
+def may_enter(registry: Registry, user: Any, *, pages_on: bool = False) -> bool:
     """Whether this person gets the entry and the page: a valid view they may open; for an
     administrator any view folder at all, valid or invalid, so they can read why a view is
-    invalid (spec P-1). A view's own routes still need it valid and allowed."""
+    invalid (spec P-1). With «Seiten» on (AI center E16), everyone signed in: their pages and the
+    pages shared with them are views too. A view's own routes still need it valid and allowed."""
     if user is None:
         return False
+    if pages_on:
+        return True
     if registry.for_roles(user.roles):
         return True
     return "admin" in user.roles and bool(registry.views() or registry.invalid())
@@ -103,7 +107,10 @@ def create_custom_views_blueprint(*, gate: Any, registry: Registry, settings: Cu
                                   client: Callable[[], Any], cache: Any, workers: int,
                                   views_reader: Callable[[Any], Any],
                                   enabled: Callable[[], bool], page_context: Callable[[], dict],
-                                  csrf_valid: Callable[[str], bool]) -> Blueprint:
+                                  csrf_valid: Callable[[str], bool],
+                                  pages: Optional[Callable[[], Any]] = None,
+                                  drafts: Optional[Callable[[], Any]] = None,
+                                  brain_record: Optional[Callable[[Any, str], dict]] = None) -> Blueprint:
     """Build the blueprint.
 
     Args:
@@ -119,6 +126,11 @@ def create_custom_views_blueprint(*, gate: Any, registry: Registry, settings: Cu
         enabled: True while the feature is on (switch, accounts, graph mode, no folder refusal).
         page_context: template variables of the platform layout (sidebar, brand, csrf, asset version).
         csrf_valid: the app's check of a submitted CSRF token.
+        pages: «Seiten» (AI center E16): zero-arg callable -> this request's ``PageStore``, or None while
+            pages are off. Pages are views ``page-<hex>``; the library is ``/seiten``.
+        drafts: zero-arg callable -> the ``DraftViews`` (proposals under review, ``draft-<thread>-<digest>``,
+            loaded from the Agents service as the person), or None.
+        brain_record: (user, page id) -> outcome; writes the page's Page node as the person (best effort).
     """
     bp = Blueprint("custom_views", __name__)
     # Its own refusing budget: custom views never wait on the views' pacer (spec P-4).
@@ -133,10 +145,26 @@ def create_custom_views_blueprint(*, gate: Any, registry: Registry, settings: Cu
             return _error(404, NOT_FOUND)
         abort(404)
 
+    def store():
+        return pages() if pages is not None else None
+
     def user_views(user) -> list:
-        return registry.for_roles(user.roles)
+        """The picker's entries: the folder's views, then the person's pages (id, title, description)."""
+        items = [{"id": v.manifest.id, "title": dict(v.manifest.title),
+                  "description": dict(v.manifest.description) if v.manifest.description is not None else None}
+                 for v in registry.for_roles(user.roles)]
+        pages_now = store()
+        if pages_now is not None:
+            items += [{"id": vid, "title": {"de": title, "en": title}, "description": None, "page": True}
+                      for vid, title in pages_now.views_for(user)]
+        return items
 
     def view_for(user, view_id: str) -> Optional[View]:
+        if view_id.startswith(PAGE_PREFIX):
+            pages_now = store()
+            return pages_now.view(view_id, user) if pages_now is not None else None
+        if view_id.startswith(DRAFT_PREFIX):
+            return drafts().view(view_id, user) if drafts is not None and drafts() is not None else None
         view = registry.get(view_id)
         if view is None or not view.manifest.allows(user.roles):
             return None
@@ -150,7 +178,7 @@ def create_custom_views_blueprint(*, gate: Any, registry: Registry, settings: Cu
         user = gate.current_user()
         if user is None:            # the identity gate refused first; this is the second line
             return _error(401, SIGNED_OUT) if is_api() else abort(404)
-        if not may_enter(registry, user):
+        if not may_enter(registry, user, pages_on=pages is not None):
             return not_found()
         return None
 
@@ -168,14 +196,20 @@ def create_custom_views_blueprint(*, gate: Any, registry: Registry, settings: Cu
     def page(view_id: Optional[str]):
         user = gate.current_user()
         views = user_views(user)
-        if view_id is not None and view_for(user, view_id) is None:
-            abort(404)
+        if view_id is not None:
+            shown = view_for(user, view_id)
+            if shown is None:
+                abort(404)
+            if not any(v["id"] == view_id for v in views):    # a draft under review, or a page shown to an admin
+                prefix = "Vorschau: " if view_id.startswith(DRAFT_PREFIX) else ""
+                views = views + [{"id": view_id, "title": {"de": prefix + shown.manifest.title.get("de", ""),
+                                                           "en": shown.manifest.title.get("en", "")}}]
         is_admin = "admin" in user.roles
         response = make_response(render_template(
             "custom_views.html",
             active_nav="custom_views",
             **page_context(),
-            custom_views=[{"id": v.manifest.id, "title": v.manifest.title.get("de", v.manifest.id)} for v in views],
+            custom_views=[{"id": v["id"], "title": v["title"].get("de") or v["id"]} for v in views],
             current_view=view_id,
             is_admin=is_admin,
             invalid_views=[{"id": i.id, "reason": i.reason} for i in registry.invalid()] if is_admin else [],
@@ -191,11 +225,7 @@ def create_custom_views_blueprint(*, gate: Any, registry: Registry, settings: Cu
         whatever its roles (spec P-1, per view), and the invalid views."""
         user = gate.current_user()
         is_admin = "admin" in user.roles
-        items = []
-        for view in user_views(user):
-            manifest = view.manifest
-            items.append({"id": manifest.id, "title": dict(manifest.title),
-                          "description": dict(manifest.description) if manifest.description is not None else None})
+        items = user_views(user)
         body = {"views": items,
                 "invalid": [{"id": i.id, "reason": i.reason} for i in registry.invalid()] if is_admin else []}
         if is_admin:
@@ -275,5 +305,99 @@ def create_custom_views_blueprint(*, gate: Any, registry: Registry, settings: Cu
         audit(user, view_id, query.type, nodes=len(answer["nodes"]), complete=bool(answer["complete"]),
               outcome="ok")
         return jsonify(answer)
+
+    # -- «Seiten»: the library of pages (AI center E16 S4) -----------------------------------------------------------
+
+    def pages_or_404():
+        pages_now = store()
+        if pages_now is None:
+            return None
+        return pages_now
+
+    def page_json(page: dict) -> dict:
+        keep = ("id", "view_id", "title", "status", "current_version", "shared_version", "shared_roles",
+                "share_request_version", "share_request_roles", "share_requested_at", "brain_written", "brain_key",
+                "created_at", "updated_at", "mine", "sees_version")
+        return {k: page.get(k) for k in keep if k in page}
+
+    def page_error(exc: PageError):
+        return _error(exc.status, str(exc))
+
+    def recorded(user, page: dict) -> dict:
+        """The page row's answer, after writing its Page node as this person (best effort)."""
+        out = page_json(page)
+        if brain_record is not None:
+            try:
+                out["brain"] = brain_record(user, page["id"])
+            except Exception as exc:  # noqa: BLE001 - the page is saved; the Brain entry can be retried
+                logger.warning("pages: brain record failed for %s (%s)", page["id"], type(exc).__name__)
+                out["brain"] = {"status": "failed", "reason": "platform_error"}
+        return out
+
+    @bp.route("/seiten")
+    def library():
+        if pages_or_404() is None:
+            abort(404)
+        user = gate.current_user()
+        response = make_response(render_template(
+            "seiten.html", active_nav="seiten", **page_context(), is_admin="admin" in user.roles,
+            my_roles=sorted(r for r in user.roles)))
+        response.headers.update(PAGE_HEADERS)
+        return response
+
+    @bp.route("/api/pages")
+    def list_pages():
+        pages_now = pages_or_404()
+        if pages_now is None:
+            return not_found()
+        user = gate.current_user()
+        body = {"pages": [page_json(p) for p in pages_now.list_for(user)], "requests": []}
+        if "admin" in user.roles:
+            body["requests"] = [page_json(p) for p in pages_now.share_requests(user)]
+        return jsonify(body)
+
+    @bp.route("/api/pages/<page_id>/versions")
+    def page_versions(page_id: str):
+        pages_now = pages_or_404()
+        if pages_now is None:
+            return not_found()
+        try:
+            return jsonify({"versions": pages_now.versions(page_id, gate.current_user())})
+        except PageError as exc:
+            return page_error(exc)
+
+    def change(page_id: str, action: str):
+        pages_now = pages_or_404()
+        if pages_now is None:
+            return not_found()
+        user = gate.current_user()
+        body = request.get_json(silent=True)
+        body = body if isinstance(body, dict) else {}
+        try:
+            if action == "rollback":
+                page = pages_now.roll_back(page_id, user, body.get("version"))
+            elif action == "share":
+                page = pages_now.request_share(page_id, user, body.get("roles"))
+                return jsonify(page_json(page))               # nothing changes in the Brain until approved
+            elif action == "decide":
+                page = pages_now.decide_share(page_id, user, approve=body.get("approve") is True,
+                                              version=body.get("version"))
+            elif action == "unshare":
+                page = pages_now.unshare(page_id, user)
+            elif action == "retire":
+                page = pages_now.retire(page_id, user)
+            elif action == "record":
+                page = pages_now.get(page_id, user)
+                if not page["mine"] and "admin" not in user.roles:
+                    return _error(404, NOT_FOUND)
+            else:
+                return not_found()
+        except PageError as exc:
+            return page_error(exc)
+        return jsonify(recorded(user, page))
+
+    for action in ("rollback", "share", "decide", "unshare", "retire", "record"):
+        bp.add_url_rule(f"/api/pages/<page_id>/{action}", f"page_{action}",
+                        (lambda a: lambda page_id: change(page_id, a))(action), methods=["POST"])
 
     return bp

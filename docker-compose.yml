@@ -145,6 +145,7 @@ services:
       # Eigene Ansichten: off unless set to true (KnovasPlatform/docs/custom-views.md). View files are trusted
       # code; do not switch it on at a client installation until an administrator approves them.
       CUSTOM_VIEWS_ENABLED: ${CUSTOM_VIEWS_ENABLED:-false}
+      CUSTOM_VIEWS_PAGES_ENABLED: ${CUSTOM_VIEWS_PAGES_ENABLED:-false}
       # «KI-Threads» (SS-1243): the Agents service's threads through the secured-gateway. Off unless set.
       AGENTS_VIEW_ENABLED: ${AGENTS_VIEW_ENABLED:-false}
       PLATFORM_CHAT_ENABLED: ${PLATFORM_CHAT_ENABLED:-false}
