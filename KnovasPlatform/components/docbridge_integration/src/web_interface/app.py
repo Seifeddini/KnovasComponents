@@ -1413,6 +1413,10 @@ def create_app(config_path: Optional[str] = None):
             logger.warning('Experimente-Eintrag nicht ermittelbar: %s', exc)
             return False
 
+    def _pages_on() -> bool:
+        """«Seiten» (SS-1612 E16): the switch, and the AI center's thread view (pages come from its threads)."""
+        return bool(custom_views_settings.pages_enabled and app.extensions.get('agents_view'))
+
     def _custom_views_on() -> bool:
         """Eigene Ansichten are on for this request: switch, accounts, graph
         mode, and the views folder not refused (re-read at most every
@@ -1423,7 +1427,9 @@ def create_app(config_path: Optional[str] = None):
         try:
             # _ontology_source_is_graph is bound further down create_app; it is
             # only called here, at request time.
-            return _ontology_source_is_graph() and custom_views_registry.refusal() is None
+            # «Seiten» (SS-1612) need no views folder: with pages on, a refused folder only hides its views.
+            folder_ok = custom_views_registry.refusal() is None
+            return _ontology_source_is_graph() and (folder_ok or _pages_on())
         except Exception as exc:  # noqa: BLE001 - off rather than a 500
             if custom_views_check_warning.ready():
                 logger.warning('Eigene Ansichten nicht ermittelbar: %s', exc)
@@ -1438,7 +1444,8 @@ def create_app(config_path: Optional[str] = None):
         if not _custom_views_on():
             return False
         try:
-            return custom_views_may_enter(custom_views_registry, identity_gate.current_user())
+            return custom_views_may_enter(custom_views_registry, identity_gate.current_user(),
+                                          pages_on=_pages_on())
         except Exception as exc:  # noqa: BLE001 - die Leiste darf nie 500en
             if custom_views_check_warning.ready():
                 logger.warning('Eintrag Eigene Ansichten nicht ermittelbar: %s', exc)
@@ -1481,6 +1488,7 @@ def create_app(config_path: Optional[str] = None):
             'cortex_enabled': cortex_enabled,
             'experiments_nav': _experiments_nav(),
             'custom_views_nav': _custom_views_nav(),
+            'pages_nav': _custom_views_nav() and _pages_on(),
             'builder_nav': _builder_nav(),
             # «KI-Threads» (SS-1243): only while the pages are registered and somebody is signed in.
             'agents_view_nav': bool(app.extensions.get('agents_view')) and identity_gate is not None
@@ -2926,6 +2934,30 @@ def create_app(config_path: Optional[str] = None):
     # existing views' later expansions of it stay paced.
     if identity_gate is not None and custom_views_registry is not None:
         from web_interface.custom_views_routes import create_custom_views_blueprint
+        from custom_views.page_store import DraftViews, PageStore, record_in_brain
+        from identity import audit as _page_audit
+
+        _drafts_holder = {}
+
+        def _page_store():
+            if not _pages_on():
+                return None
+            return PageStore(identity_gate.connection(), audit=_page_audit.record)
+
+        def _draft_views():
+            state = app.extensions.get('agents_view')
+            if not _pages_on() or not state:
+                return None
+            if 'drafts' not in _drafts_holder:
+                _drafts_holder['drafts'] = DraftViews(state['load_draft'])
+            return _drafts_holder['drafts']
+
+        def _page_brain_record(user, page_id):
+            state = app.extensions.get('agents_view') or {}
+            key = state['person_key'](user) if state else None
+            if key is None:
+                return {'status': 'failed', 'reason': 'no_person'}
+            return record_in_brain(_page_store(), page_id, lambda: state['brain_writes'](key))
 
         app.register_blueprint(create_custom_views_blueprint(
             gate=identity_gate,
@@ -2941,6 +2973,11 @@ def create_app(config_path: Optional[str] = None):
                 'csrf_token': _ensure_csrf_token(), 'asset_version': _static_asset_version(),
             },
             csrf_valid=_csrf_token_is_valid,
+            # «Seiten» (SS-1612 E16): pages from the database, proposals under review from the Agents
+            # service; both only while _pages_on (decided per request, the thread view registers first).
+            pages=_page_store if custom_views_settings.pages_enabled else None,
+            drafts=_draft_views if custom_views_settings.pages_enabled else None,
+            brain_record=_page_brain_record,
         ))
 
     # Brain views (PMVP-30a): the dossier of one thing, read as the person signed in; off unless brain_views.enabled.

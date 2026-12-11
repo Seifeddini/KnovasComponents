@@ -133,13 +133,13 @@
                 lock(false);
                 if (r.status === 200 || r.status === 202) {
                     // SS-1599 (E15): an approved change set was written as the person; its result stays readable.
-                    say('[data-ki-card-error]', (r.data && r.data.write && r.data.write.text) || '');
+                    say('[data-ki-card-error]', (r.data && ((r.data.write && r.data.write.text) || (r.data.page && r.data.page.text))) || '');
                     box.removeAttribute('data-q'); openTag = null; refreshOpen(); }
                 else { say('[data-ki-card-error]', (r.data && r.data.text) || 'Die Antwort wurde nicht angenommen.');
                        if (r.data && r.data.reason === 'question_changed') { box.removeAttribute('data-q'); openTag = null; refreshOpen(); } }
             });
         };
-        window.KnovasCards.render(q, box, send);
+        window.KnovasCards.render(q, box, send, { threadId: t.id });
     }
 
     // -- panels -----------------------------------------------------------------------------------------------

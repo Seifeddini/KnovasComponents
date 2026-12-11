@@ -1,0 +1,23 @@
+{
+  "format": 1,
+  "title": {"de": "Datenflüsse", "en": "Data flows"},
+  "description": {"de": "Wie Daten durch die Systeme gehen: Eingänge, Abschnitte, Ziele und ihre Belege, gelesen aus dem Brain.",
+                  "en": "How data moves through the systems: entry points, hops, targets and their proof, read from the Brain."},
+  "roles": [],
+  "entry": "index.html",
+  "scripts": ["page.js"],
+  "styles": ["page.css"],
+  "reads": {
+    "DataFlow": ["key", "status", "transport", "trigger", "encryption", "crosses", "proof_state"],
+    "EntryPoint": ["key", "status"],
+    "Service": ["key"],
+    "DataStore": ["key"],
+    "System": ["key"],
+    "Component": ["key"],
+    "DataSet": ["key"],
+    "Environment": ["key"],
+    "FlowStep": ["key"],
+    "Interface": ["key"],
+    "Setting": ["key"]
+  }
+}

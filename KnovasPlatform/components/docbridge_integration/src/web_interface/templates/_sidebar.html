@@ -62,6 +62,10 @@
         <a href="{{ url_for('ki_zugaenge') }}" class="app-nav-item{% if active_nav is defined and active_nav == 'ki_zugaenge' %} active{% endif %}"
            {% if active_nav is defined and active_nav == 'ki_zugaenge' %}aria-current="page"{% endif %}>Meine KI-Zugänge</a>
         {% endif %}
+        {% if pages_nav is defined and pages_nav %}
+        <a href="{{ url_for('custom_views.library') }}" class="app-nav-item{% if active_nav is defined and active_nav == 'seiten' %} active{% endif %}"
+           {% if active_nav is defined and active_nav == 'seiten' %}aria-current="page"{% endif %}>Seiten</a>
+        {% endif %}
     </nav>
     {% endif %}
     {# Narrow windows: the entries stand in a row that scrolls in itself (shell.css). Move the current entry to
