@@ -205,3 +205,11 @@ node_types:
   - {name: produces, datatype: text}
   - {name: requires, datatype: text}
   - {name: exit_criteria, datatype: text}
+
+- name: Project
+  description: Eine Arbeit, die eine Person oder der KI-Orchestrator im KI-Chat eröffnet (z. B. eine Mandantenanfrage vorbereiten). Wird von der Plattform geschrieben, nicht aus der KanzleiDB.
+  id_prefixes: ['^PROJ-[a-z0-9-]+$']
+  attributes:
+  - {name: status, datatype: enum, enum_values: [active, archived], required: true}
+  - {name: created_by, datatype: text, required: true}
+  - {name: created_on, datatype: date}

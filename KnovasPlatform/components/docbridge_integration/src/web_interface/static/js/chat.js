@@ -436,6 +436,15 @@
             $('[data-chat-title]').textContent = name;
             if (hint) text.placeholder = hint;
         },
+        // A new chat about something brought in from elsewhere (an e-mail in the Posteingang): the preamble goes with
+        // the first message, the prefill stands in the box for the person to change and send.
+        compose: function (name, preamble, prefill) {
+            openNew();
+            cur.name = name; cur.preamble = preamble || '';
+            main.classList.remove('chat-is-new'); show($('[data-chat-empty]'), false); show($('[data-chat-head]'), true);
+            $('[data-chat-title]').textContent = name;
+            text.value = prefill || ''; grow(); text.focus();
+        },
         openNew: openNew
     };
     $('[data-chat-new]').addEventListener('click', function () { text.placeholder = 'Nachricht an Knovas …'; });

@@ -164,7 +164,30 @@ def install_chat(app: Flask, view: Dict[str, Any], *, page_context: Callable[[],
         key = person_key(user)
         return render_template("chat.html", **page_context(), active_nav="chat", has_person=key is not None,
                                chat_is_admin=is_admin(user),
-                               me_name=(getattr(user, "display_name", None) or getattr(user, "email", "") or ""))
+                               me_name=(getattr(user, "display_name", None) or getattr(user, "email", "") or ""),
+                               has_inbox=bool(_inbox_path()))
+
+    def _inbox_path():
+        # Local demo only (branch local/platform-live): mail is not a source yet (demo/kanzlei decision D-B4), so a
+        # demo instance reads incoming client e-mails from a JSON file (PLATFORM_DEMO_INBOX). Unset: no inbox.
+        import os
+        path = (os.environ.get("PLATFORM_DEMO_INBOX") or "").strip()
+        return path if path and os.path.isfile(path) else None
+
+    @app.route("/chat/api/inbox", methods=["GET"], endpoint="chat_inbox")
+    def inbox():
+        user = person_or_404()
+        path = _inbox_path()
+        if not path:
+            return jsonify({"mails": []})
+        import json as _json
+        with open(path, encoding="utf-8") as fh:
+            mails = _json.load(fh).get("mails", [])
+        me = (getattr(user, "email", "") or "").lower()
+        mine = [m for m in mails if not m.get("to") or str(m.get("to")).lower() == me]
+        resp = jsonify({"mails": mine})
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
 
     @app.route("/chat/api/projects", methods=["GET"], endpoint="chat_projects")
     def list_projects():
