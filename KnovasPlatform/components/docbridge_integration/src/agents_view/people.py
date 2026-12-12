@@ -25,13 +25,15 @@ PERSON_TYPE = "Person"
 PROJECT_TYPE = "Project"
 
 
-def _open_facts(facts: Any) -> Dict[str, str]:
+def _open_facts(facts: Any, names: Optional[Dict[str, str]] = None) -> Dict[str, str]:
     out: Dict[str, str] = {}
     rows = [f for f in facts or [] if isinstance(f, dict) and not f.get("valid_to")
             and f.get("curation_status") != "rejected"]
     rows.sort(key=lambda f: str(f.get("valid_from") or f.get("created_at") or ""), reverse=True)
     for f in rows:
-        label = str(f.get("label") or "")
+        # A fact written by attribute id alone (the chat's own Project facts) comes back without a label: name it
+        # by its attribute (local fix, 12 Dec 2026: the demo tenant listed no projects).
+        label = str(f.get("label") or (names or {}).get(str(f.get("attribute_id") or "")) or "")
         if label and label not in out and f.get("value") is not None:
             out[label] = str(f.get("value"))
     return out
@@ -48,8 +50,19 @@ def _type_id(client: Any, name: str) -> Optional[str]:
     return None
 
 
-def _facts(client: Any, ids: List[str]) -> Dict[str, Dict[str, str]]:
+def _attribute_names(client: Any, type_id: Optional[str]) -> Dict[str, str]:
+    if not type_id:
+        return {}
+    try:
+        return {str(a.get("id") or a.get("attribute_id") or ""): str(a["name"])
+                for a in client.graph_schema(type_id) or [] if isinstance(a, dict) and a.get("name")}
+    except Exception:  # noqa: BLE001 - without names only labelled facts count, as before
+        return {}
+
+
+def _facts(client: Any, ids: List[str], type_id: Optional[str] = None) -> Dict[str, Dict[str, str]]:
     out: Dict[str, Dict[str, str]] = {}
+    names = _attribute_names(client, type_id)
     for start in range(0, len(ids), 500):
         status, payload = client.graph_facts_batch(ids[start:start + 500])
         if status >= 400 or not isinstance(payload, dict):
@@ -57,7 +70,7 @@ def _facts(client: Any, ids: List[str]) -> Dict[str, Dict[str, str]]:
         data = payload.get("data") if isinstance(payload.get("data"), dict) else payload
         by_node = data.get("facts_by_node") if isinstance(data.get("facts_by_node"), dict) else {}
         for nid in ids[start:start + 500]:
-            out[nid] = _open_facts(by_node.get(nid))
+            out[nid] = _open_facts(by_node.get(nid), names)
     return out
 
 
@@ -165,7 +178,7 @@ def projects_of(client: Any, person: str, *, limit: int = 100) -> List[Dict[str,
     if type_id is None:
         return []
     nodes = [n for n in client.graph_nodes(node_type_id=type_id) or [] if isinstance(n, dict) and _id(n)]
-    facts = _facts(client, [_id(n) for n in nodes])
+    facts = _facts(client, [_id(n) for n in nodes], type_id)
     out = []
     for node in nodes:
         f = facts.get(_id(node), {})

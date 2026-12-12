@@ -1,4 +1,9 @@
-/* «KI-Chat» (SS-1242 E11; web_interface/chat_routes.py), simplified 12 Dec 2026: one orchestrator chat per project.
+/* «KI-Chat» (SS-1242 E11; web_interface/chat_routes.py). 12 Dec 2026 (Siran: "one orchestrator chat that can spawn
+ * independent threads, just like claude"): each person has ONE chat, the orchestrator of their own project MAIN_NAME.
+ * The threads it starts are listed under it on the left and as cards in the chat; each opens on its own. A finished
+ * orchestrator is followed by a new one in the same project with the next message. Older chats are not listed.
+ *
+ * Earlier header, still accurate for the mechanics:
  *
  * Left: the person's chats. Each chat is a project (GET /chat/api/projects) and its «Projekt-Chat», the open thread of
  * kind orch; the threads that chat started fold under it while it is open. «Neuer Chat» opens an empty conversation:
@@ -28,7 +33,11 @@
                    failed: 'abgebrochen', stopped: 'angehalten' };
     var ENDED = { done: 1, failed: 1, stopped: 1 };
 
+    var MAIN_NAME = 'Knovas-Chat';
     var projects = [], threads = [], listTag = null, models = [];
+    function mainProject() {
+        return projects.filter(function (p) { return p.name === MAIN_NAME && p.status !== 'archived'; })[0] || null;
+    }
     // cur: the open chat. {id, project, kind, draft: bool, tag, steps, card, thread}
     var cur = null, listTimer = null, openTimer = null;
 
@@ -56,6 +65,7 @@
     function cardOf(t) { return t && t.state === 'waiting' ? t.open_question : null; }
     function needsYou(t) { var q = cardOf(t); return !!q && !ENDED[t.state]; }
     function title(t) {
+        if (t.title) return t.title;
         if (t.goal) return t.goal;
         var d = t.created_at ? new Date(t.created_at) : null;
         return 'Thread' + (d && !isNaN(d) ? ' vom ' + d.toLocaleDateString('de-CH') : '');
@@ -75,37 +85,40 @@
     function drawSide() {
         var nav = $('[data-chat-projects]');
         nav.textContent = '';
-        var live = projects.filter(function (p) { return p.status !== 'archived'; });
-        if (!live.length) return;
-        nav.appendChild(el('div', 'Chats', 'chat-list-label'));
-        live.forEach(function (p) {
-            var mine = threads.filter(function (t) { return t.project === p.key; });
-            var b = el('button', null, 'chat-item');
-            b.type = 'button';
-            var name = el('span', p.name, 'chat-item-title'); name.setAttribute('dir', 'auto');
-            b.appendChild(name);
-            if (mine.some(needsYou)) b.appendChild(el('span', null, 'chat-dot'));
-            else if (mine.some(function (t) { return t.state === 'running' || t.state === 'queued'; })) b.appendChild(el('span', null, 'chat-dot chat-dot-run'));
-            var open = cur && cur.project === p.key;
-            if (open && (cur.draft || cur.kind === 'orch')) b.setAttribute('aria-current', 'true');
-            b.addEventListener('click', function () { openProject(p.key); });
-            nav.appendChild(b);
-            var subs = mine.filter(function (t) { return t.kind !== 'orch'; });
-            if (open && subs.length) {
-                var sub = el('div', null, 'chat-sub');
-                subs.forEach(function (t) {
-                    var s = el('button', null, 'chat-item');
-                    s.type = 'button';
-                    var n = el('span', title(t), 'chat-item-title'); n.setAttribute('dir', 'auto');
-                    s.appendChild(n);
-                    if (needsYou(t)) s.appendChild(el('span', null, 'chat-dot'));
-                    if (cur.id === t.id) s.setAttribute('aria-current', 'true');
-                    s.addEventListener('click', function () { openThread(t.id); });
-                    sub.appendChild(s);
-                });
-                nav.appendChild(sub);
-            }
+        var mp = mainProject();
+        var mainBtn = $('[data-chat-new]');
+        var onMain = cur && (cur.draft || cur.kind === 'orch');
+        if (onMain) mainBtn.setAttribute('aria-current', 'true'); else mainBtn.removeAttribute('aria-current');
+        if (!mp) return;
+        var subs = threads.filter(function (t) { return t.project === mp.key && t.kind !== 'orch'; });
+        if (!subs.length) return;
+        nav.appendChild(el('div', 'Threads', 'chat-list-label'));
+        subs.forEach(function (t) {
+            var s = el('button', null, 'chat-item');
+            s.type = 'button';
+            var n = el('span', title(t), 'chat-item-title'); n.setAttribute('dir', 'auto');
+            s.appendChild(n);
+            if (needsYou(t)) s.appendChild(el('span', null, 'chat-dot'));
+            else if (t.state === 'running' || t.state === 'queued') s.appendChild(el('span', null, 'chat-dot chat-dot-run'));
+            else s.appendChild(el('span', t.state === 'done' ? '✓' : t.state === 'failed' ? '!' : '', 'chat-item-end'));
+            if (cur && cur.id === t.id) s.setAttribute('aria-current', 'true');
+            s.addEventListener('click', function () { openThread(t.id); });
+            nav.appendChild(s);
         });
+    }
+    // The threads the orchestrator started, as cards in its chat (newest last).
+    function threadCards(project) {
+        var subs = threads.filter(function (t) { return t.project === project && t.kind !== 'orch'; }).slice().reverse();
+        if (!subs.length) return null;
+        var li = el('li', null, 'chat-threads');
+        subs.forEach(function (t) {
+            var c = el('button', null, 'chat-thread-card'); c.type = 'button';
+            c.appendChild(el('span', title(t), 'chat-thread-title'));
+            c.appendChild(el('span', STATES[t.state] || (needsYou(t) ? 'wartet auf Sie' : t.state), 'chat-thread-state chat-thread-' + t.state));
+            c.addEventListener('click', function () { openThread(t.id); });
+            li.appendChild(c);
+        });
+        return li;
     }
 
     function loadProjects() {
@@ -118,7 +131,7 @@
     function pollList() {
         clearTimeout(listTimer);
         return call('GET', chatApi, null, listTag).then(function (r) {
-            if (r.status === 200) { listTag = r.etag; threads = r.data.threads || []; drawSide(); }
+            if (r.status === 200) { listTag = r.etag; threads = r.data.threads || []; drawSide(); drawThreadCards(); }
         }).then(scheduleList, scheduleList);
     }
     function scheduleList() { clearTimeout(listTimer); listTimer = setTimeout(pollList, document.hidden ? 60000 : 5000); }
@@ -191,9 +204,15 @@
         show($('[data-chat-stop]'), false);
         setComposer(true, '');
     }
+    // The one chat: the open orchestrator of the person's project, or a draft in it (or before it exists).
     function openNew() {
+        var mp = mainProject();
+        if (mp) {
+            var o = orchOf(mp.key);
+            if (o && !ENDED[o.state]) return openThread(o.id);
+        }
         clearTimeout(openTimer);
-        cur = { project: null, kind: 'orch', draft: true };
+        cur = { project: mp ? mp.key : null, kind: 'orch', draft: true, name: MAIN_NAME };
         reset(true); remember(); drawSide();
         text.focus();
     }
@@ -292,9 +311,30 @@
                         ': ohne Ergebnis', 'chat-tool chat-tool-error'));
                 }
             });
+            // A thread's answer (its result) closes its view, with the documents it names.
+            var res = mine.kind === 'task' && mine.thread && mine.thread.result;
+            if (res && res.text) {
+                log.appendChild(bubble('model', res.text, 'Ergebnis'));
+                if ((res.sources || []).length) {
+                    var src = el('li', null, 'chat-sources');
+                    src.appendChild(el('div', 'Quellen', 'chat-sources-label'));
+                    res.sources.forEach(function (x) { src.appendChild(el('div', String(x).split('/').pop(), 'chat-source')); });
+                    log.appendChild(src);
+                }
+            }
             drawPending(mine.thread);
+            drawThreadCards();
+            if (mine.attached && mine.preamble) log.appendChild(mine.attached);
             toBottom();
         });
+    }
+    function drawThreadCards() {
+        Array.prototype.forEach.call(log.querySelectorAll('.chat-threads'), function (n) { n.remove(); });
+        if (!cur || cur.kind !== 'orch' || !cur.project) return;
+        var cards = threadCards(cur.project);
+        if (!cards) return;
+        var pend = log.querySelector('.chat-pending');
+        if (pend) log.insertBefore(cards, pend); else log.appendChild(cards);
     }
     function drawPending(t) {
         Array.prototype.forEach.call(log.querySelectorAll('.chat-pending'), function (n) { n.remove(); });
@@ -316,7 +356,12 @@
     }
     function drawCard(t) {
         var q = cardOf(t);
-        if (ENDED[t.state]) setComposer(false, 'Beendet. Starten Sie einen neuen Chat.');
+        if (ENDED[t.state] && t.kind === 'orch') {
+            // A new orchestrator in the same project picks up with the next message.
+            setComposer(true, ''); cur.draft = true; cur.kind = 'orch'; cur.name = MAIN_NAME;
+            cur.card = null; card.textContent = ''; show(card, false); return;
+        }
+        if (ENDED[t.state]) setComposer(false, 'Dieser Thread ist beendet.');
         else if (q && q.kind !== 'message') setComposer(false, 'Bitte zuerst die Frage oben beantworten.');
         else setComposer(true, '');
         cur.card = q;
@@ -371,8 +416,9 @@
         }
         var q = mine.card;
         var seen = q && q.kind === 'message' ? q.question_id : null;
-        return call('POST', cUrl(mine.id, '/messages'), { text: value, seen_question_id: seen }).then(function (r) {
-            if (r.status === 202 || r.status === 200) { say('[data-chat-error]', ''); mine.tag = null; refreshOpen(); listTag = null; return true; }
+        var full = (mine.preamble ? mine.preamble + '\n\n' : '') + value;
+        return call('POST', cUrl(mine.id, '/messages'), { text: full, seen_question_id: seen }).then(function (r) {
+            if (r.status === 202 || r.status === 200) { mine.preamble = ''; say('[data-chat-error]', ''); mine.tag = null; refreshOpen(); listTag = null; return true; }
             if (r.data.reason === 'question_changed' && !retried) {     // the turn moved on while typing: once more
                 return call('GET', tUrl(mine.id)).then(function (g) {
                     if (g.status === 200) { mine.thread = g.data; mine.card = cardOf(g.data); }
@@ -425,42 +471,37 @@
 
     // The shell (shell.js) opens a chat by its name: «Brain Builder» is the Begleiter's chat. An existing project of
     // that name opens; otherwise a draft that gets the name when the first message is sent.
+    // The shell (shell.js) brings things into the one chat: the Begleiter's step (Brain Builder) or an e-mail from the
+    // Posteingang. The preamble goes with the next message; the prefill stands in the box for the person to send.
+    function bringIn(preamble, prefill, shown, hint) {
+        openNew();
+        cur.preamble = preamble || '';
+        if (shown) {
+            var att = document.createElement('details'); att.className = 'chat-attached'; att.open = true;
+            var sum = document.createElement('summary'); sum.textContent = shown.title; att.appendChild(sum);
+            var pre = document.createElement('div'); pre.className = 'chat-attached-body'; pre.textContent = shown.body; att.appendChild(pre);
+            main.classList.remove('chat-is-new'); show($('[data-chat-empty]'), false);
+            log.appendChild(att); show(log, true); toBottom();
+            cur.attached = att;
+        }
+        if (hint) text.placeholder = hint;
+        text.value = prefill || ''; grow(); text.focus();
+    }
     window.KnovasChat = {
         openNamed: function (name, hint) {
-            var p = projects.filter(function (x) { return x.name === name && x.status !== 'archived'; })[0];
-            if (p) return openProject(p.key);
-            openNew();
-            cur.name = name;
-            cur.preamble = name === 'Brain Builder' ? 'Brain Builder: Datenflüsse, Datenzugriff, Personen und Agenten dieses Mandanten. Ändere nichts ohne meine Bestätigung.' : '';
-            main.classList.remove('chat-is-new'); show($('[data-chat-empty]'), false); show($('[data-chat-head]'), true);
-            $('[data-chat-title]').textContent = name;
-            if (hint) text.placeholder = hint;
+            bringIn(name === 'Brain Builder' ? 'Brain Builder: Datenflüsse, Datenzugriff, Personen und Agenten dieses Mandanten. Ändere nichts ohne meine Bestätigung.' : '', '', null, hint);
         },
-        // A new chat about something brought in from elsewhere (an e-mail in the Posteingang): the preamble goes with
-        // the first message, the prefill stands in the box for the person to change and send.
-        compose: function (name, preamble, prefill, shown) {
-            openNew();
-            cur.name = name; cur.preamble = preamble || '';
-            main.classList.remove('chat-is-new'); show($('[data-chat-empty]'), false); show($('[data-chat-head]'), true);
-            if (shown) {
-                var att = document.createElement('details'); att.className = 'chat-attached'; att.open = true;
-                var sum = document.createElement('summary'); sum.textContent = shown.title; att.appendChild(sum);
-                var pre = document.createElement('div'); pre.className = 'chat-attached-body'; pre.textContent = shown.body; att.appendChild(pre);
-                log.appendChild(att); show(log, true);
-            }
-            $('[data-chat-title]').textContent = name;
-            text.value = prefill || ''; grow(); text.focus();
-        },
+        compose: function (name, preamble, prefill, shown) { bringIn(preamble, prefill, shown); },
         openNew: openNew
     };
     $('[data-chat-new]').addEventListener('click', function () { text.placeholder = 'Nachricht an Knovas …'; });
 
     document.addEventListener('visibilitychange', function () { if (!document.hidden) { pollList(); if (cur && !cur.draft) refreshOpen(); } });
     loadModels();
+    var q = new URLSearchParams(location.search);       // read before openNew() rewrites the address
     openNew();
     loadProjects().then(pollList).then(function () {
-        var q = new URLSearchParams(location.search);
         if (q.get('thread')) openThread(q.get('thread'));
-        else if (q.get('project')) openProject(q.get('project'));
+        else if (!cur || !cur.preamble) openNew();
     });
 })();
