@@ -192,3 +192,36 @@
 .tov-run .tov-wait { color: #2563eb; }
 .tov-meta { display: flex; flex-direction: column; align-items: flex-end; gap: .15rem; font-size: .72rem; color: var(--k-gray-400, #94a3b8);
             white-space: nowrap; }
+
+/* Question cards, quiet like Claude's (Siran 12 Dec: "this question field looks unbelievably terrible") */
+.chat-card.ki-card { border: 1px solid var(--k-gray-200, #e2e8f0); border-radius: 14px; background: var(--k-gray-50, #f8fafc);
+                     padding: 1rem 1.1rem; margin: 0 auto 1rem; max-width: 46rem; box-shadow: none; }
+.chat-card .ki-card-question { font-weight: 400; font-size: .95rem; line-height: 1.5; color: var(--k-gray-800, #1e293b);
+                               margin: 0 0 .8rem; white-space: pre-wrap; }
+.chat-card .ki-choices { display: flex; flex-direction: column; gap: .35rem; }
+.chat-card .ki-choice { display: flex; align-items: center; gap: .7rem; width: 100%; margin: 0; text-align: start;
+                        font: inherit; font-size: .9rem; color: var(--k-gray-800, #1e293b); background: #fff;
+                        border: 1px solid var(--k-gray-200, #e2e8f0); border-radius: 10px; padding: .55rem .75rem;
+                        cursor: pointer; box-sizing: border-box; }
+.chat-card button.ki-choice:hover { border-color: var(--k-gray-400, #94a3b8); background: var(--k-gray-50, #f8fafc); }
+.chat-card .ki-choice-n { flex: none; width: 1.4rem; height: 1.4rem; display: inline-flex; align-items: center; justify-content: center;
+                          border-radius: 6px; background: var(--k-gray-100, #f1f5f9); color: var(--k-gray-500, #64748b);
+                          font-size: .75rem; font-weight: 600; }
+.chat-card .ki-choice-label { flex: 1; }
+.chat-card .ki-choice-tag { font-size: .72rem; color: var(--k-gray-500, #64748b); }
+.chat-card .ki-choice-own { cursor: text; }
+.chat-card .ki-choice-own input { flex: 1; border: 0; outline: none; background: transparent; font: inherit; color: inherit; padding: 0; }
+.chat-card .ki-choice-send { flex: none; width: 1.8rem; height: 1.8rem; border-radius: 999px; border: 0; cursor: pointer;
+                             background: var(--k-gray-800, #1e293b); color: #fff; font-size: .9rem; }
+.chat-card .ki-card-note { font-size: .8rem; color: var(--k-gray-500, #64748b); }
+.chat-card .ki-option:not(.ki-choice), .chat-card form button[type="submit"]:not(.ki-choice-send) {
+    font: inherit; font-size: .85rem; border-radius: 999px; padding: .4rem 1rem; margin: .4rem .4rem 0 0; cursor: pointer;
+    border: 1px solid var(--k-gray-300, #cbd5e1); background: #fff; color: var(--k-gray-800, #1e293b); }
+.chat-card .ki-option:not(.ki-choice):first-of-type, .chat-card form button[type="submit"]:not(.ki-choice-send) {
+    background: var(--k-gray-800, #1e293b); color: #fff; border-color: var(--k-gray-800, #1e293b); }
+.chat-card input:not([type]), .chat-card input[type="text"]:not(.ki-choice-own input), .chat-card input[type="number"],
+.chat-card input[type="date"], .chat-card select, .chat-card textarea {
+    font: inherit; font-size: .9rem; border: 1px solid var(--k-gray-200, #e2e8f0); border-radius: 10px; padding: .5rem .7rem;
+    background: #fff; box-sizing: border-box; width: 100%; }
+.chat-card .ki-changes { width: 100%; border-collapse: collapse; font-size: .82rem; margin: .4rem 0; }
+.chat-card .ki-changes th, .chat-card .ki-changes td { text-align: start; padding: .35rem .4rem; border-bottom: 1px solid var(--k-gray-200, #e2e8f0); }

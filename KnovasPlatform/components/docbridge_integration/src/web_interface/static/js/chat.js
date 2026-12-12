@@ -89,13 +89,11 @@
         var mainBtn = $('[data-chat-new]');
         var onMain = cur && !cur.overview && (cur.draft || cur.kind === 'orch');
         if (onMain) mainBtn.setAttribute('aria-current', 'true'); else mainBtn.removeAttribute('aria-current');
-        if (!mp) return;
-        var subs = threads.filter(function (t) { return t.project === mp.key && t.kind !== 'orch'; });
-        if (!subs.length) return;
+        var subs = mp ? threads.filter(function (t) { return t.project === mp.key && t.kind !== 'orch'; }) : [];
         var all = el('button', null, 'chat-list-label chat-list-all'); all.type = 'button';
         all.appendChild(el('span', 'Threads'));
         var waiting = subs.filter(needsYou).length;
-        all.appendChild(el('span', waiting ? waiting + ' warten auf Sie' : 'alle ansehen', 'chat-list-all-hint' + (waiting ? ' is-due' : '')));
+        all.appendChild(el('span', waiting ? waiting + ' warten auf Sie' : (subs.length ? 'alle ansehen' : 'noch keine'), 'chat-list-all-hint' + (waiting ? ' is-due' : '')));
         if (cur && cur.overview) all.setAttribute('aria-current', 'true');
         all.addEventListener('click', openOverview);
         nav.appendChild(all);
@@ -438,6 +436,7 @@
         text.disabled = !on; $('[data-chat-send]').disabled = !on;
         hint.textContent = why || '';
     }
+    var FREE = function (q) { return q && ['choice','form','confirm_write','widget_preview','budget','message'].indexOf(q.kind) < 0; };
     function drawCard(t) {
         var q = cardOf(t);
         if (ENDED[t.state] && t.kind === 'orch') {
@@ -446,12 +445,14 @@
             cur.card = null; card.textContent = ''; show(card, false); return;
         }
         if (ENDED[t.state]) setComposer(false, 'Dieser Thread ist beendet.');
+        else if (FREE(q)) { setComposer(true, ''); text.placeholder = 'Ihre Antwort …'; }   // a free question: answer below, like Claude
         else if (q && q.kind !== 'message') setComposer(false, 'Bitte zuerst die Frage oben beantworten.');
         else setComposer(true, '');
         cur.card = q;
         if (!q || q.kind === 'message') { card.textContent = ''; show(card, false); card.removeAttribute('data-q'); return; }
         if (card.getAttribute('data-q') === q.question_id) return;      // the person may be typing in a form
         card.textContent = ''; card.setAttribute('data-q', q.question_id); show(card, true);
+        if (FREE(q)) { var qp = document.createElement('p'); qp.className = 'ki-card-question'; qp.textContent = q.question || ''; card.appendChild(qp); return; }
         var mine = cur, sending = false;
         window.KnovasCards.render(q, card, function (extra) {
             if (sending) return;
@@ -521,7 +522,14 @@
         if (!value) return;
         if (!cur) openNew();
         setComposer(false, 'wird gesendet …');
-        send(value).then(function (ok) {
+        var fq = cur && !cur.draft && FREE(cur.card) ? cur.card : null;
+        var done = fq ? call('POST', tUrl(cur.id, '/answer'), { question_id: fq.question_id, answer: value }).then(function (r) {
+            var ok = r.status === 200 || r.status === 202;
+            if (!ok) say('[data-chat-error]', r.data.text || 'Die Antwort wurde nicht angenommen.');
+            card.removeAttribute('data-q'); cur.tag = null; refreshOpen(); listTag = null; pollList();
+            return ok;
+        }) : send(value);
+        done.then(function (ok) {
             if (ok) { text.value = ''; grow(); }
             if (cur && cur.thread) drawCard(cur.thread); else setComposer(true, '');
             text.focus();

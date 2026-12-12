@@ -19,12 +19,25 @@
         if (kind === 'message') {
             box.appendChild(el('p', 'Du bist dran: schreiben Sie dem Thread im KI-Chat.', 'k-muted'));
         } else if (kind === 'choice') {
+            // Options as quiet rows, numbered, plus one row for an own answer (the service takes {answer} for any kind).
+            var list = el('div', null, 'ki-choices');
             (q.options || []).forEach(function (label, i) {
-                var b = el('button', label + (q.recommended === i ? ' (empfohlen)' : ''), 'ki-option');
-                b.type = 'button';
+                var b = el('button', null, 'ki-option ki-choice'); b.type = 'button';
+                b.appendChild(el('span', String(i + 1), 'ki-choice-n'));
+                b.appendChild(el('span', label, 'ki-choice-label'));
+                if (q.recommended === i) b.appendChild(el('span', 'empfohlen', 'ki-choice-tag'));
                 b.addEventListener('click', function () { send({ option: i }); });
-                box.appendChild(b);
+                list.appendChild(b);
             });
+            var own = el('form', null, 'ki-choice ki-choice-own');
+            own.appendChild(el('span', String((q.options || []).length + 1), 'ki-choice-n'));
+            var inp0 = el('input'); inp0.type = 'text'; inp0.maxLength = 4000; inp0.placeholder = 'Etwas anderes …';
+            inp0.setAttribute('aria-label', 'Eigene Antwort');
+            var go0 = el('button', '↑', 'ki-choice-send'); go0.type = 'submit'; go0.setAttribute('aria-label', 'Senden');
+            own.appendChild(inp0); own.appendChild(go0);
+            own.addEventListener('submit', function (ev) { ev.preventDefault(); if (inp0.value.trim()) send({ answer: inp0.value.trim() }); });
+            list.appendChild(own);
+            box.appendChild(list);
         } else if (kind === 'form') {
             var form = el('form', null, 'ki-form');
             (q.fields || []).forEach(function (f) {
