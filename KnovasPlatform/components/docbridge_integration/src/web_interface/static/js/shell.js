@@ -227,17 +227,167 @@
         });
         into.appendChild(ul);
     }
+    /* -- changes: every write goes through a card that says what will happen; nothing is written before «Bestätigen» */
+    var API = '/builder/api/access';
+    function post(url, payload) {
+        return fetch(url, {
+            method: 'POST', credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-Token': root.getAttribute('data-csrf') },
+            body: JSON.stringify(payload)
+        }).then(function (r) { return r.json().catch(function () { return {}; }).then(function (d) { return { status: r.status, data: d }; }); })
+          .catch(function () { return { status: 599, data: {} }; });
+    }
+    function ok(r) { return r.status >= 200 && r.status < 300 && r.data.success !== false; }
+    var modal = null;
+    function card(title) {
+        closeCard();
+        modal = el('div', null, 'shell-search bb-modal');
+        var box = el('div', null, 'bb-card');
+        box.appendChild(el('h3', title));
+        var content = el('div', null, 'bb-card-body'); box.appendChild(content);
+        var err = el('p', null, 'bb-error'); err.hidden = true; box.appendChild(err);
+        var bar = el('div', null, 'bb-card-bar'); box.appendChild(bar);
+        modal.appendChild(box);
+        modal.addEventListener('click', function (ev) { if (ev.target === modal) closeCard(); });
+        document.body.appendChild(modal);
+        return { content: content, bar: bar, fail: function (t) { err.textContent = t; err.hidden = !t; } };
+    }
+    function closeCard() { if (modal) { modal.remove(); modal = null; } }
+    document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') closeCard(); });
+    function button(text, cls, fn) { var b = el('button', text, cls); b.type = 'button'; b.addEventListener('click', fn); return b; }
+    // ask: a card with fields; «Weiter» hands the values on (to a preview or straight to the confirmation).
+    function ask(title, fields, next) {
+        var c = card(title), inputs = {};
+        fields.forEach(function (f) {
+            var lab = el('label', null, 'bb-field'); lab.appendChild(el('span', f.label));
+            var i;
+            if (f.options) {
+                i = el('select');
+                f.options.forEach(function (o) { var op = el('option', o[1]); op.value = o[0]; i.appendChild(op); });
+            } else { i = el('input'); i.type = f.type || 'text'; if (f.placeholder) i.placeholder = f.placeholder; }
+            if (f.value) i.value = f.value;
+            inputs[f.name] = i; lab.appendChild(i); c.content.appendChild(lab);
+        });
+        c.bar.appendChild(button('Abbrechen', 'bb-btn', closeCard));
+        c.bar.appendChild(button('Weiter', 'bb-btn bb-btn-main', function () {
+            var v = {}; Object.keys(inputs).forEach(function (k) { v[k] = inputs[k].value.trim(); });
+            var miss = fields.filter(function (f) { return f.required && !v[f.name]; })[0];
+            if (miss) { c.fail(miss.label + ' fehlt.'); return; }
+            next(v, c);
+        }));
+        var first = c.content.querySelector('input, select'); if (first) first.focus();
+    }
+    // confirm: what will happen, in lines; «Bestätigen» runs it, then the page is read again.
+    function confirmCard(title, lines, run) {
+        var c = card(title);
+        var ul = el('ul', null, 'bb-card-lines');
+        lines.forEach(function (l) { ul.appendChild(el('li', l)); });
+        c.content.appendChild(ul);
+        c.bar.appendChild(button('Abbrechen', 'bb-btn', closeCard));
+        var yes = button('Bestätigen', 'bb-btn bb-btn-main', function () {
+            yes.disabled = true; c.fail('');
+            run().then(function (r) {
+                if (ok(r)) { closeCard(); refresh(); return; }
+                yes.disabled = false;
+                c.fail(r.data.error || r.data.text || ('Nicht gespeichert (' + r.status + ').'));
+            });
+        });
+        c.bar.appendChild(yes);
+    }
+    function impactLines(im) {
+        var out = [im.what];
+        (im.gains || []).forEach(function (g) { out.push('Sieht mehr: ' + g.name + (g.items ? ' (' + g.items + ' Einträge)' : '')); });
+        (im.losses || []).forEach(function (g) { out.push('Sieht weniger: ' + g.name + ' (' + g.items + ' Einträge)'); });
+        if (im.nobody) out.push('Niemand sieht dadurch mehr oder weniger.');
+        return out;
+    }
+    function structural(change, title) {
+        post(API + '/preview', change).then(function (r) {
+            if (!ok(r)) { var c = card(title); c.fail(r.data.error || 'Die Wirkung konnte nicht berechnet werden.'); c.bar.appendChild(button('Schliessen', 'bb-btn', closeCard)); return; }
+            confirmCard(title, impactLines(r.data.impact), function () {
+                var body = { confirmed: true }; Object.keys(change).forEach(function (k) { body[k] = change[k]; });
+                return post(API + '/apply', body);
+            });
+        });
+    }
+    function isAdminGroup(gid) {
+        var found = false;
+        (function walk(ns) { ns.forEach(function (n) { if (n.id === gid && n.is_admin) found = true; walk(n.children || []); }); })(data.access.tree || []);
+        return found;
+    }
+    function below(gid) {
+        var out = [];
+        (function walk(ns, inside) { ns.forEach(function (n) { var me = inside || n.id === gid; if (inside) out.push(n.id); walk(n.children || [], me); }); })(data.access.tree || [], false);
+        return out;
+    }
     function groupDetail(gid) {
-        var a = data.access, d = el('div', null, 'bb-detail');
+        var a = data.access, d = el('div', null, 'bb-detail'), name = groupName(gid), admin = isAdminGroup(gid);
         var members = (a.people || []).filter(function (p) {
             return (p.grants || []).some(function (g) { return g.group_id === gid; });
         });
-        d.appendChild(el('div', 'Mitglieder: ' + (members.map(function (p) { return p.name; }).join(', ') || 'niemand direkt'), 'bb-small'));
+        var mrow = el('div', null, 'bb-small bb-chips');
+        mrow.appendChild(el('span', 'Mitglieder:'));
+        if (!members.length) mrow.appendChild(el('span', 'niemand direkt', 'bb-muted'));
+        members.forEach(function (p) {
+            var g = p.grants.filter(function (x) { return x.group_id === gid; })[0] || {};
+            var chip = el('span', p.name + (g.ends_on ? ' (bis ' + g.ends_on.split('-').reverse().join('.') + ')' : ''), 'bb-chip');
+            chip.appendChild(button('×', 'bb-chip-x', function () {
+                confirmCard('Aus «' + name + '» nehmen', [p.name + ' ist nicht mehr in «' + name + '».',
+                    'Was nur über diese Gruppe sichtbar war, sieht ' + p.name + ' nicht mehr.'],
+                    function () { return post(API + '/members', { group: gid, user: p.id, remove: true }); });
+            }));
+            mrow.appendChild(chip);
+        });
+        d.appendChild(mrow);
         var rules = (a.rules || []).filter(function (r) { return (r.access_groups || []).indexOf(gid) >= 0; });
         if (rules.length) d.appendChild(el('div', 'Regeln: ' + rules.map(ruleWhat).join(', '), 'bb-small'));
         var types = (a.node_types || []).filter(function (t) { return t.groups.indexOf(gid) >= 0; });
         if (types.length) d.appendChild(el('div', 'Einträge: ' + types.map(function (t) { return t.name; }).join(', '), 'bb-small'));
         d.appendChild(el('div', 'Sieht ausserdem alles, was die Gruppen darunter sehen.', 'bb-muted bb-small'));
+
+        var acts = el('div', null, 'bb-acts');
+        acts.appendChild(button('Person hinzufügen', 'bb-btn', function () {
+            var out = (a.people || []).filter(function (p) { return members.indexOf(p) < 0; });
+            if (!out.length) { var c = card('Person hinzufügen'); c.fail('Alle Konten sind schon in dieser Gruppe.'); c.bar.appendChild(button('Schliessen', 'bb-btn', closeCard)); return; }
+            ask('Person in «' + name + '»', [
+                { name: 'user', label: 'Person', options: out.map(function (p) { return [p.id, p.name + ' · ' + p.email]; }) },
+                { name: 'ends_on', label: 'Bis (leer: unbefristet)', type: 'date' }
+            ], function (v) {
+                var who = out.filter(function (p) { return p.id === v.user; })[0];
+                confirmCard('Person in «' + name + '»', [who.name + ' kommt in «' + name + '»' + (v.ends_on ? ' bis ' + v.ends_on.split('-').reverse().join('.') : ', unbefristet') + '.',
+                    who.name + ' sieht dann alles, was «' + name + '» und die Gruppen darunter sehen.'],
+                    function () { return post(API + '/members', { group: gid, user: v.user, ends_on: v.ends_on || null }); });
+            });
+        }));
+        acts.appendChild(button('Untergruppe anlegen', 'bb-btn', function () {
+            ask('Neue Gruppe unter «' + name + '»', [{ name: 'name', label: 'Name', required: true, placeholder: 'z. B. Buchhaltung' }],
+                function (v) { structural({ op: 'create', parent: gid, name: v.name }, 'Gruppe anlegen'); });
+        }));
+        acts.appendChild(button('Ordner zuordnen', 'bb-btn', function () {
+            ask('Ordner für «' + name + '»', [{ name: 'prefix', label: 'Ordner (Pfad)', required: true, placeholder: '/Mandate/Meier' }],
+                function (v, c) {
+                    if (v.prefix.charAt(0) !== '/') { c.fail('Der Pfad beginnt mit «/».'); return; }
+                    confirmCard('Ordner zuordnen', ['Der Ordner ' + v.prefix + ' gehört künftig zu «' + name + '».',
+                        'Sehen werden ihn nur «' + name + '» und die Gruppen darüber.'],
+                        function () { return post(API + '/rules', { prefix: v.prefix, group: gid }); });
+                });
+        }));
+        if (!admin) {
+            acts.appendChild(button('Umbenennen', 'bb-btn', function () {
+                ask('«' + name + '» umbenennen', [{ name: 'name', label: 'Neuer Name', required: true, value: name }],
+                    function (v) { structural({ op: 'rename', group: gid, name: v.name }, 'Umbenennen'); });
+            }));
+            acts.appendChild(button('Verschieben', 'bb-btn', function () {
+                var no = below(gid).concat([gid]);
+                var opts = (a.groups || []).filter(function (g) { return no.indexOf(g.id) < 0; }).map(function (g) { return [g.id, g.path]; });
+                ask('«' + name + '» verschieben', [{ name: 'parent', label: 'Neu unter', options: opts }],
+                    function (v) { structural({ op: 'move', group: gid, parent: v.parent }, 'Verschieben'); });
+            }));
+            acts.appendChild(button('Löschen', 'bb-btn bb-btn-danger', function () {
+                structural({ op: 'delete', group: gid }, '«' + name + '» löschen');
+            }));
+        }
+        d.appendChild(acts);
         return d;
     }
     function ruleWhat(r) {
@@ -264,11 +414,17 @@
         drawTree(a.tree || [], s);
         var r = section('Regeln', 'Was wem zugeordnet ist. Die Gruppe darüber sieht es mit.');
         var rows = (a.rules || []).map(function (x) {
-            return [ruleWhat(x), (x.access_groups || []).map(groupName).join(', ')];
+            var p = x.pointer_prefix || x.prefix || '';
+            var end = p === '__acl_default_rule__' ? el('span', 'fest', 'bb-muted bb-small') : button('Entfernen', 'bb-link', function () {
+                confirmCard('Regel entfernen', [ruleWhat(x) + ' gehört dann keiner Gruppe mehr.',
+                    'Er fällt unter «Alles ohne eigene Regel».'],
+                    function () { return post(API + '/rules/remove', { rule: x.rule_id || x.id }); });
+            });
+            return [ruleWhat(x), (x.access_groups || []).map(groupName).join(', '), end];
         }).concat((a.node_types || []).map(function (t) {
-            return ['Einträge «' + t.name + '»', t.groups.map(groupName).join(', ')];
+            return ['Einträge «' + t.name + '»', t.groups.map(groupName).join(', '), el('span', 'im Brain', 'bb-muted bb-small')];
         }));
-        if (rows.length) r.appendChild(table(['Was', 'Wer sieht es'], rows));
+        if (rows.length) r.appendChild(table(['Was', 'Wer sieht es', ''], rows));
         else r.appendChild(el('p', 'Keine Regeln: alles ist für alle Gruppen sichtbar, die es lesen dürfen.', 'bb-muted'));
         var m = section('Modelle', 'Welche Sprachmodelle der KI-Chat verwenden darf.');
         if (modelsList && modelsList.length) {
@@ -276,6 +432,7 @@
                 return [modelName(x), modelProvider(x), x.groups && x.groups.length ? x.groups.map(groupName).join(', ') : 'alle mit KI-Chat'];
             })));
         } else m.appendChild(el('p', 'Keine Modelle gelesen.', 'bb-muted'));
+        m.appendChild(el('p', 'Was ein Modell lesen darf, steht im Brain (Regel «may_read»). Das wird über die Steuerungsdateien geändert, nicht hier.', 'bb-muted bb-small'));
     }
 
     /* ---------------------------------------------------------------- 3 Personen und Agenten */

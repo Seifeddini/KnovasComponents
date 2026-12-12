@@ -107,3 +107,26 @@
 .bb-region-count { font-weight: 400; font-size: .78rem; color: var(--k-gray-500, #64748b); background: #fff;
                    border: 1px solid var(--k-gray-200, #e2e8f0); border-radius: 999px; padding: 0 .45rem; }
 .bb-region-body { display: flex; flex-direction: column; gap: .45rem; padding: 0 .7rem .7rem; }
+
+/* Changes in Datenzugriff (12 Dec): a card says what happens; nothing is written before «Bestätigen». */
+.bb-card { width: min(30rem, 92vw); background: #fff; border-radius: 14px; box-shadow: 0 20px 50px rgba(15, 23, 42, .2);
+           padding: 1rem 1.2rem; }
+.bb-card h3 { margin: 0 0 .6rem; font-size: 1rem; }
+.bb-card-lines { margin: 0 0 .6rem; padding-inline-start: 1.1rem; font-size: .9rem; line-height: 1.5; }
+.bb-card-bar { display: flex; justify-content: flex-end; gap: .5rem; margin-top: .8rem; }
+.bb-field { display: flex; flex-direction: column; gap: .25rem; margin-bottom: .7rem; font-size: .85rem; color: var(--k-gray-600, #475569); }
+.bb-field input, .bb-field select { font: inherit; font-size: .95rem; padding: .45rem .55rem; border: 1px solid var(--k-gray-300, #cbd5e1);
+                                    border-radius: 8px; color: var(--k-gray-800, #1e293b); }
+.bb-btn { border: 1px solid var(--k-gray-300, #cbd5e1); background: #fff; font: inherit; font-size: .82rem; padding: .3rem .7rem;
+          border-radius: 999px; cursor: pointer; }
+.bb-btn:hover { background: var(--k-gray-100, #f1f5f9); }
+.bb-btn:disabled { opacity: .5; cursor: default; }
+.bb-btn-main { background: var(--k-navy, #0a1628); border-color: var(--k-navy, #0a1628); color: #fff; }
+.bb-btn-main:hover { background: var(--k-gray-800, #1e293b); }
+.bb-btn-danger { color: var(--k-danger, #b91c1c); }
+.bb-acts { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .6rem; }
+.bb-chips { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
+.bb-chip { display: inline-flex; align-items: center; gap: .2rem; background: var(--k-gray-100, #f1f5f9); border-radius: 999px;
+           padding: .1rem .2rem .1rem .55rem; }
+.bb-chip-x { border: 0; background: none; cursor: pointer; color: var(--k-gray-500, #64748b); font-size: .9rem; padding: 0 .3rem; border-radius: 50%; }
+.bb-chip-x:hover { background: var(--k-gray-200, #e2e8f0); color: var(--k-danger, #b91c1c); }
