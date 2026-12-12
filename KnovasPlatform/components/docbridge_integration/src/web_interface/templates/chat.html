@@ -24,7 +24,8 @@
         {% else %}
         <div class="chat" data-chat data-csrf="{{ csrf_token }}" data-admin="{{ 'true' if chat_is_admin else 'false' }}"
              data-api="{{ url_for('chat_threads') }}" data-threads-api="{{ url_for('ki_threads_list') }}"
-             data-projects-api="{{ url_for('chat_projects') }}" data-models-api="{{ url_for('chat_models') }}">
+             data-projects-api="{{ url_for('chat_projects') }}" data-models-api="{{ url_for('chat_models') }}"
+             data-artifacts-api="{{ url_for('chat_artifacts') }}">
             <aside class="chat-side" aria-label="Projekte und Chats">
                 <div class="chat-side-head">
                     <button type="button" class="chat-new-project" data-chat-new-project>+ Neues Projekt</button>
@@ -45,7 +46,8 @@
             <main class="chat-main" aria-labelledby="chat-title">
                 <header class="chat-head">
                     <h1 id="chat-title" dir="auto" data-chat-title>KI-Chat</h1>
-                    <p class="k-muted k-small" data-chat-state></p>
+                    <p class="k-muted k-small"><span class="chat-status" data-chat-status hidden></span>
+                        <span data-chat-state></span></p>
                     <div class="chat-head-actions">
                         <label class="chat-model" data-chat-model-box hidden>Modell
                             <select data-chat-model aria-label="Modell"></select>
@@ -79,7 +81,34 @@
                 </form>
             </main>
 
+            {# Artifacts (Siran, 12 Dec 2026): Markdown files the threads saved; preview, edit, download. #}
+            <main class="chat-artifact" aria-labelledby="chat-art-heading" data-art hidden>
+                <header class="chat-head">
+                    <h1 id="chat-art-heading" class="visually-hidden">Artefakt</h1>
+                    <label class="visually-hidden" for="chat-art-title">Titel</label>
+                    <input id="chat-art-title" class="chat-art-title" maxlength="200" dir="auto" data-art-title>
+                    <p class="k-muted k-small"><span data-art-meta></span>
+                        <button type="button" class="chat-linkish" data-art-thread hidden>Zum Thread</button></p>
+                    <div class="chat-head-actions" role="toolbar" aria-label="Artefakt">
+                        <button type="button" data-art-mode="preview" aria-pressed="true">Vorschau</button>
+                        <button type="button" data-art-mode="edit" aria-pressed="false">Bearbeiten</button>
+                        <button type="button" data-art-save disabled>Speichern</button>
+                        <a class="chat-art-download" data-art-download href="#" download>Herunterladen (.md)</a>
+                        <button type="button" data-art-close>Schliessen</button>
+                    </div>
+                </header>
+                <p class="ki-error" role="alert" data-art-error hidden></p>
+                <div class="chat-art-body" data-art-body>
+                    <label class="visually-hidden" for="chat-art-text">Markdown</label>
+                    <textarea id="chat-art-text" class="chat-art-text" dir="auto" spellcheck="true" maxlength="200000"
+                              data-art-text hidden></textarea>
+                    <div class="chat-md chat-art-preview" dir="auto" data-art-preview aria-live="polite"></div>
+                </div>
+            </main>
+
             <aside class="chat-panel" aria-label="Zum Chat" data-chat-panel hidden>
+                <h2>Artefakte</h2>
+                <ul class="chat-art-list" data-chat-thread-artifacts></ul>
                 <h2>Schritte</h2>
                 <ol class="ki-checklist" data-chat-checklist></ol>
                 <p class="k-muted k-small" data-chat-cost></p>

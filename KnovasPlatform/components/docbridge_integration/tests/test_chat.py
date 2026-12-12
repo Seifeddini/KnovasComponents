@@ -317,3 +317,97 @@ class TestScripts:
         chat = (SRC / "web_interface" / "static" / "js" / "chat.js").read_text(encoding="utf-8")
         lines = [ln for ln in chat.splitlines() if "innerHTML" in ln]
         assert len(lines) == 1 and "KnovasMarkdown.render" in lines[0]
+
+
+# ── artifacts and thread status (Siran, 12 Dec 2026) ───────────────────────────
+
+ART = str(uuid.uuid4())
+DOC = "# Bericht\n\n| Frist | Quelle |\n|---|---|\n| 3 Monate | DOC-17 |"
+
+
+class TestArtifacts:
+    def test_list_relays_project_and_thread(self):
+        api = FakeApi({("GET", "/artifacts"): (200, {"artifacts": [{"id": ART, "title": "Bericht"}]})}, BRAIN)
+        r = chat_app(api, ANNA).test_client().get(f"/chat/api/artifacts?project=PROJ-a&thread={THREAD}&person=x")
+        assert r.status_code == 200 and r.get_json()["artifacts"][0]["id"] == ART
+        assert api.sent[0][2]["params"] == {"project": "PROJ-a", "thread": THREAD}
+
+    def test_show_needs_a_uuid(self):
+        api = FakeApi({}, BRAIN)
+        assert chat_app(api, ANNA).test_client().get("/chat/api/artifacts/nope").status_code == 404
+        assert api.sent == []
+
+    def test_edit_relays_title_content_and_version_only(self):
+        api = FakeApi({("PUT", f"/artifacts/{ART}"): (200, {"id": ART, "version": 3})}, BRAIN)
+        r = chat_app(api, ANNA).test_client().put(f"/chat/api/artifacts/{ART}",
+                                                  json={"title": " Bericht ", "content": DOC, "version": 2,
+                                                        "person": "PERS-boss"})
+        assert r.status_code == 200 and r.get_json()["version"] == 3
+        assert api.sent[0][1] == "/agents/v1/artifacts/{id}"
+        assert api.sent[0][2]["json"] == {"title": "Bericht", "content": DOC, "version": 2}
+
+    @pytest.mark.parametrize("body", [{"title": "", "content": DOC, "version": 1},
+                                      {"title": "x" * 201, "content": DOC, "version": 1},
+                                      {"title": "a", "content": " ", "version": 1},
+                                      {"title": "a", "content": "x" * 200_001, "version": 1},
+                                      {"title": "a", "content": DOC, "version": "1"},
+                                      {"title": "a", "content": DOC, "version": True}])
+    def test_edit_is_checked(self, body):
+        api = FakeApi({}, BRAIN)
+        assert chat_app(api, ANNA).test_client().put(f"/chat/api/artifacts/{ART}", json=body).status_code == 422
+        assert api.sent == []
+
+    def test_a_conflict_is_told_in_german(self):
+        api = FakeApi({("PUT", f"/artifacts/{ART}"): (409, {"reason": "version_conflict"})}, BRAIN)
+        r = chat_app(api, ANNA).test_client().put(f"/chat/api/artifacts/{ART}",
+                                                  json={"title": "a", "content": DOC, "version": 1})
+        assert r.status_code == 409 and "inzwischen" in r.get_json()["text"]
+
+    def test_download_is_markdown_with_a_safe_name(self):
+        api = FakeApi({("GET", f"/artifacts/{ART}"): (200, {"id": ART, "title": 'Frist "Müller" / AG', "content": DOC})},
+                      BRAIN)
+        r = chat_app(api, ANNA).test_client().get(f"/chat/api/artifacts/{ART}/download")
+        assert r.status_code == 200 and r.mimetype == "text/markdown" and r.get_data(as_text=True) == DOC
+        assert r.headers["Content-Disposition"] == 'attachment; filename="Frist-Muller-AG.md"'
+
+    def test_thread_list_passes_the_status_filter(self):
+        api = FakeApi({("GET", "/threads"): (200, {"threads": []})}, BRAIN)
+        chat_app(api, ANNA).test_client().get("/chat/api/threads?status=waiting")
+        assert api.sent[0][2]["params"] == {"status": "waiting"}
+
+    def test_page_names_the_artifacts_api_and_the_editor(self):
+        html = chat_app(FakeApi({}, BRAIN), ANNA).test_client().get("/chat").get_data(as_text=True)
+        assert 'data-artifacts-api="/chat/api/artifacts"' in html
+        assert "data-art-text" in html and "data-art-preview" in html and "data-chat-status" in html
+
+
+class TestMarkdown:
+    def _render(self, text):
+        import json
+        import shutil
+        import subprocess
+
+        node = shutil.which("node")
+        if node is None:
+            pytest.skip("node is not installed")
+        js = SRC / "web_interface" / "static" / "js" / "markdown.js"
+        script = (f"global.window={{}};require({json.dumps(str(js))});"
+                  f"process.stdout.write(window.KnovasMarkdown.render({json.dumps(text)}));")
+        return subprocess.run([node, "-e", script], capture_output=True, text=True, check=True).stdout
+
+    def test_tables_with_alignment_and_no_inline_style(self):
+        out = self._render("| a | b |\n|:--|--:|\n| **x** | 2 |")
+        assert "<table>" in out and "<th class=\"md-left\">a</th>" in out and "<td class=\"md-right\">2</td>" in out
+        assert "<strong>x</strong>" in out and "style=" not in out
+
+    def test_escapes_first_everywhere(self):
+        out = self._render("<img src=x onerror=alert(1)>\n\n| <b> | c |\n|---|---|\n| <script> | d |\n\n```\n<i>\n```\n"
+                           "> <u>q\n\n[x](javascript:alert(1))")
+        assert "<img" not in out and "<b>" not in out and "<script>" not in out and "<i>" not in out
+        assert "<u>" not in out and "javascript:" not in out and "&lt;script&gt;" in out
+
+    def test_lists_code_quotes(self):
+        out = self._render("1. eins\n2. zwei\n\n- [x] fertig\n\n```py\n**kein fett**\n```\n> Zitat\n\n---")
+        assert "<ol><li>eins</li><li>zwei</li></ol>" in out and "md-task" in out
+        assert "<pre><code data-lang=\"py\">**kein fett**</code></pre>" in out
+        assert "<blockquote>Zitat</blockquote>" in out and "<hr>" in out

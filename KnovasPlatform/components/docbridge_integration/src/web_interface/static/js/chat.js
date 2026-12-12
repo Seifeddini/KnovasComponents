@@ -9,6 +9,11 @@
  * card (ki_cards.js), never by a message. A new chat or project chat is started with its first message.
  * Polling: the list every 5 s and the open thread every 3 s with If-None-Match (304 when nothing changed); 60 s while
  * the tab is hidden. Model text goes through KnovasMarkdown (escapes first); everything else is textContent.
+ *
+ * Status and artifacts (Siran, 12 Dec 2026): every thread is active, waiting or completed (``status`` from the
+ * Agents service; the orchestrator may mark a waiting thread). Threads save Markdown artifacts, listed apart from the
+ * threads under each project («Artefakte») and beside the open thread; one opens in the middle with a preview, an
+ * editor with live preview (saved as a new version, refused when someone saved in between) and a download.
  */
 (function () {
     'use strict';
@@ -20,15 +25,18 @@
     var threadsApi = root.getAttribute('data-threads-api');
     var projectsApi = root.getAttribute('data-projects-api');
     var modelsApi = root.getAttribute('data-models-api');
+    var artifactsApi = root.getAttribute('data-artifacts-api');
     var $ = function (sel) { return root.querySelector(sel); };
     var el = window.KnovasCards.el;
 
     var STATES = { queued: 'wartet auf Start', running: 'denkt …', waiting: 'wartet auf Sie', done: 'fertig',
                    failed: 'abgebrochen', stopped: 'angehalten' };
     var ENDED = { done: 1, failed: 1, stopped: 1 };
-    var GROUPS = [['need', 'Braucht dich'], ['turn', 'Du bist dran'], ['run', 'Läuft'], ['end', 'Beendet']];
+    var GROUPS = [['waiting', 'Wartet auf Sie'], ['active', 'Aktiv'], ['completed', 'Erledigt']];
+    var STATUS = { active: 'aktiv', waiting: 'wartet', completed: 'erledigt' };
 
     var projects = [], threads = [], listTag = null, models = [];
+    var artifacts = [], artTag = null, artTimer = null, art = null;    // art: the open artifact
     // cur: the open chat. {id, project, kind, draft: bool, tag, steps, card}
     var cur = null, listTimer = null, openTimer = null, filter = '';
     var collapsed = {};
@@ -60,6 +68,21 @@
         var q = cardOf(t);
         if (q) return q.kind === 'message' ? 'turn' : 'need';
         return 'run';
+    }
+    function statusOf(t) {
+        return t.status || (ENDED[t.state] ? 'completed' : t.state === 'waiting' ? 'waiting' : 'active');
+    }
+    function meta(t) {
+        var s = statusOf(t), q = cardOf(t);
+        if (s === 'waiting' && q) return q.kind === 'message' ? 'Sie sind dran' : 'Frage offen';
+        if (s === 'completed' && !ENDED[t.state]) return 'erledigt (Projekt-Chat)';
+        return s === 'active' ? (STATES[t.state] || t.state) : STATUS[s];
+    }
+    function md(node, value) {
+        node.innerHTML = window.KnovasMarkdown.render(value || '');    // escaped first in markdown.js
+        Array.prototype.forEach.call(node.querySelectorAll('a'), function (a) {
+            try { a.after(document.createTextNode(' (' + new URL(a.href).host + ')')); } catch (e) { /* keep */ }
+        });
     }
     function title(t) {
         if (t.kind === 'orch') return 'Projekt-Chat';
@@ -100,12 +123,17 @@
                 var mine = threads.filter(function (t) { return t.project === p.key && t !== orch; });
                 GROUPS.forEach(function (g) {
                     var inG = mine.filter(function (t) {
-                        return group(t) === g[0] && (!filter || title(t).toLowerCase().indexOf(filter) >= 0);
+                        return statusOf(t) === g[0] && (!filter || title(t).toLowerCase().indexOf(filter) >= 0);
                     });
                     if (!inG.length) return;
                     ul.appendChild(el('li', g[1] + ' (' + inG.length + ')', 'chat-group chat-group-' + g[0]));
                     inG.forEach(function (t) { ul.appendChild(item(t)); });
                 });
+                var arts = artifacts.filter(function (a) { return a.project_key === p.key; });
+                if (arts.length) {
+                    ul.appendChild(el('li', 'Artefakte (' + arts.length + ')', 'chat-group chat-group-art'));
+                    arts.forEach(function (a) { ul.appendChild(artItem(a)); });
+                }
                 if (p.status !== 'archived') {
                     var add = el('li');
                     var b = el('button', '+ Neuer Chat', 'chat-item chat-add');
@@ -126,12 +154,43 @@
         var name = el('span', t.draft ? 'Projekt-Chat (neu)' : title(t), 'chat-item-title');
         name.setAttribute('dir', 'auto');
         b.appendChild(name);
-        if (!t.draft) b.appendChild(el('span', STATES[t.state] || t.state, 'chat-item-meta k-muted k-small'));
+        if (!t.draft) b.appendChild(el('span', meta(t), 'chat-item-meta k-muted k-small'));
         var active = cur && ((t.id && cur.id === t.id) || (t.draft && cur.draft && cur.project === t.project && cur.kind === t.kind));
         if (active) b.setAttribute('aria-current', 'true');
         b.addEventListener('click', function () { t.draft ? openDraft(t.project, t.kind) : openThread(t.id); });
         li.appendChild(b);
         return li;
+    }
+
+    function artItem(a) {
+        var li = el('li');
+        var b = el('button', null, 'chat-item chat-art-item');
+        b.type = 'button';
+        var name = el('span', '\u{1F4C4} ' + a.title, 'chat-item-title');
+        name.setAttribute('dir', 'auto');
+        b.appendChild(name);
+        var from = threads.filter(function (t) { return t.id === a.thread_id; })[0];
+        b.appendChild(el('span', 'v' + a.version + (from ? ' · ' + title(from) : ''), 'chat-item-meta k-muted k-small'));
+        if (art && art.id === a.id) b.setAttribute('aria-current', 'true');
+        b.addEventListener('click', function () { openArtifact(a.id); });
+        li.appendChild(b);
+        return li;
+    }
+    function pollArtifacts() {
+        clearTimeout(artTimer);
+        return call('GET', artifactsApi, null, artTag).then(function (r) {
+            if (r.status === 200) {
+                artTag = r.etag; artifacts = r.data.artifacts || [];
+                drawSide(); if (cur && cur.thread) drawThreadArtifacts(cur.thread);
+                if (art && !art.dirty) {
+                    var mine = artifacts.filter(function (a) { return a.id === art.id; })[0];
+                    if (mine && mine.version !== art.version) openArtifact(art.id);    // the thread saved a new one
+                }
+            }
+        }).then(scheduleArtifacts, scheduleArtifacts);
+    }
+    function scheduleArtifacts() {
+        clearTimeout(artTimer); artTimer = setTimeout(pollArtifacts, document.hidden ? 60000 : 15000);
     }
 
     function loadProjects() {
@@ -226,6 +285,7 @@
         history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q.toString() : ''));
     }
     function openPane() {
+        closeArtifact(true);
         show($('[data-chat-empty]'), false); show(log, true); show(composer, true); show($('[data-chat-panel]'), !cur.draft);
         say('[data-chat-error]', '');
         log.textContent = ''; card.textContent = ''; show(card, false); card.removeAttribute('data-q');
@@ -281,9 +341,23 @@
         var state = STATES[t.state] || t.state;
         if (t.end_reason) state += ' · ' + t.end_reason;
         $('[data-chat-state]').textContent = state;
+        var badge = $('[data-chat-status]'), st = statusOf(t);
+        badge.textContent = STATUS[st] || st; badge.className = 'chat-status chat-status-' + st; show(badge, true);
         show($('[data-chat-stop]'), !ENDED[t.state]);
     }
+    function drawThreadArtifacts(t) {
+        var ul = $('[data-chat-thread-artifacts]'); ul.textContent = '';
+        var mine = artifacts.filter(function (a) { return a.thread_id === t.id; });
+        if (!mine.length) ul.appendChild(el('li', 'Noch keine.', 'k-muted k-small'));
+        mine.forEach(function (a) {
+            var li = el('li'), b = el('button', a.title + ' (v' + a.version + ')', 'chat-linkish');
+            b.type = 'button'; b.setAttribute('dir', 'auto');
+            b.addEventListener('click', function () { openArtifact(a.id); });
+            li.appendChild(b); ul.appendChild(li);
+        });
+    }
     function drawPanel(t) {
+        drawThreadArtifacts(t);
         var ol = $('[data-chat-checklist]'); ol.textContent = '';
         (t.checklist || []).forEach(function (c) {
             var li = el('li', c.text, 'ki-step ki-step-' + c.state); li.setAttribute('dir', 'auto');
@@ -300,10 +374,7 @@
         var li = el('li', null, 'chat-msg chat-msg-' + who);
         if (who === 'model') {
             var div = el('div', null, 'chat-md'); div.setAttribute('dir', 'auto');
-            div.innerHTML = window.KnovasMarkdown.render(textValue || '');    // escaped first in markdown.js
-            Array.prototype.forEach.call(div.querySelectorAll('a'), function (a) {
-                try { a.after(document.createTextNode(' (' + new URL(a.href).host + ')')); } catch (e) { /* keep */ }
-            });
+            md(div, textValue);
             li.appendChild(div);
         } else {
             var p = el('p', textValue); p.setAttribute('dir', 'auto'); li.appendChild(p);
@@ -324,7 +395,9 @@
                 } else if (s.kind === 'model_turn') {
                     if (s.text) log.appendChild(bubble('model', s.text));
                     (s.tools || []).forEach(function (name) {
-                        log.appendChild(el('li', 'liest im Brain: ' + name, 'chat-tool k-muted k-small'));
+                        log.appendChild(el('li', name === 'save_artifact' ? 'speichert ein Artefakt'
+                                                                          : 'liest im Brain: ' + name,
+                                           'chat-tool k-muted k-small'));
                     });
                 } else if (s.kind === 'tool_result') {
                     var bad = (s.results || []).filter(function (x) { return x.is_error; });
@@ -378,6 +451,84 @@
             });
         });
     }
+
+    // -- the artifact view (Siran, 12 Dec 2026) ------------------------------------------------------------------
+    var artView = $('[data-art]'), artText = $('[data-art-text]'), artTitle = $('[data-art-title]');
+    var artPreview = $('[data-art-preview]'), artSave = $('[data-art-save]'), artBody = $('[data-art-body]');
+    function aUrl(id, tail) { return artifactsApi + '/' + encodeURIComponent(id) + (tail || ''); }
+    function artMode(mode) {
+        var editing = mode === 'edit';
+        show(artText, editing); artBody.classList.toggle('chat-art-editing', editing);
+        Array.prototype.forEach.call(root.querySelectorAll('[data-art-mode]'), function (b) {
+            b.setAttribute('aria-pressed', b.getAttribute('data-art-mode') === mode ? 'true' : 'false');
+        });
+        if (editing) artText.focus();
+    }
+    function artDirty(on) { if (art) art.dirty = on; artSave.disabled = !on; }
+    function openArtifact(id) {
+        if (art && art.dirty && art.id !== id && !window.confirm('Ungespeicherte Änderungen verwerfen?')) return;
+        call('GET', aUrl(id)).then(function (r) {
+            if (r.status !== 200) { say('[data-chat-side-error]', r.data.text || 'Das Artefakt ist nicht lesbar.'); return; }
+            var a = r.data;
+            clearTimeout(openTimer);
+            var wasEditing = art && art.id === a.id && !artText.hidden;
+            art = { id: a.id, version: a.version, thread: a.thread_id, dirty: false };
+            show($('.chat-main'), false); show($('[data-chat-panel]'), false); show(artView, true);
+            root.classList.add('chat-art-open');
+            artTitle.value = a.title; artText.value = a.content; md(artPreview, a.content);
+            var from = threads.filter(function (t) { return t.id === a.thread_id; })[0];
+            $('[data-art-meta]').textContent = 'Version ' + a.version + ' · ' +
+                new Date(a.updated_at).toLocaleString('de-CH') + (from ? ' · aus «' + title(from) + '»' : '');
+            show($('[data-art-thread]'), !!a.thread_id);
+            $('[data-art-download]').href = aUrl(a.id, '/download');
+            say('[data-art-error]', ''); artDirty(false); artMode(wasEditing ? 'edit' : 'preview');
+            cur = null;
+            var q = new URLSearchParams(); q.set('artefakt', a.id);
+            history.replaceState(null, '', location.pathname + '?' + q.toString());
+            drawSide();
+        });
+    }
+    function closeArtifact(quiet) {
+        if (!art) return true;
+        if (!quiet && art.dirty && !window.confirm('Ungespeicherte Änderungen verwerfen?')) return false;
+        art = null; show(artView, false); show($('.chat-main'), true); root.classList.remove('chat-art-open');
+        return true;
+    }
+    root.querySelectorAll('[data-art-mode]').forEach(function (b) {
+        b.addEventListener('click', function () { artMode(b.getAttribute('data-art-mode')); });
+    });
+    var previewTimer = null;
+    artText.addEventListener('input', function () {
+        artDirty(true);
+        clearTimeout(previewTimer);
+        previewTimer = setTimeout(function () { md(artPreview, artText.value); }, 150);
+    });
+    artTitle.addEventListener('input', function () { artDirty(true); });
+    artText.addEventListener('keydown', function (ev) {
+        if ((ev.ctrlKey || ev.metaKey) && ev.key === 's') { ev.preventDefault(); if (!artSave.disabled) artSave.click(); }
+    });
+    artSave.addEventListener('click', function () {
+        if (!art) return;
+        var mine = art;
+        artSave.disabled = true;
+        call('PUT', aUrl(mine.id), { title: artTitle.value, content: artText.value, version: mine.version }).then(function (r) {
+            if (r.status !== 200) { say('[data-art-error]', r.data.text || 'Nicht gespeichert.'); artSave.disabled = false; return; }
+            mine.version = r.data.version; mine.dirty = false; artTag = null;
+            say('[data-art-error]', '');
+            $('[data-art-meta]').textContent = 'Version ' + mine.version + ' · gespeichert';
+            pollArtifacts();
+        });
+    });
+    $('[data-art-close]').addEventListener('click', function () {
+        if (!closeArtifact(false)) return;
+        history.replaceState(null, '', location.pathname);
+        show($('[data-chat-empty]'), true); show(log, false); show(composer, false); drawSide();
+    });
+    $('[data-art-thread]').addEventListener('click', function () {
+        var from = art && art.thread;
+        if (from && closeArtifact(false)) openThread(from);
+    });
+    window.addEventListener('beforeunload', function (ev) { if (art && art.dirty) { ev.preventDefault(); ev.returnValue = ''; } });
 
     function send(value, retried) {
         var mine = cur;
@@ -440,11 +591,14 @@
         });
     });
 
-    document.addEventListener('visibilitychange', function () { if (!document.hidden) { pollList(); if (cur && !cur.draft) refreshOpen(); } });
+    document.addEventListener('visibilitychange', function () {
+        if (!document.hidden) { pollList(); pollArtifacts(); if (cur && !cur.draft) refreshOpen(); }
+    });
     loadModels();
-    loadProjects().then(pollList).then(function () {
+    loadProjects().then(pollList).then(pollArtifacts).then(function () {
         var q = new URLSearchParams(location.search);
-        if (q.get('thread')) openThread(q.get('thread'));
+        if (q.get('artefakt')) openArtifact(q.get('artefakt'));
+        else if (q.get('thread')) openThread(q.get('thread'));
         else if (q.get('project')) openDraft(q.get('project'), q.get('neu') === 'chat' || q.get('neu') === 'task' ? q.get('neu') : 'orch');
     });
 })();

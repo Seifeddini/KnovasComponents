@@ -60,7 +60,24 @@ REASONS_DE = {
     "effort_invalid": "Diese Denkstufe kennt das Modell nicht.",
     "not_admin": "Nur Administratoren dürfen das.",
     "kind_invalid": "Diese Art von Chat gibt es nicht.",
+    # artifacts and thread status (Siran, 12 Dec 2026)
+    "version_conflict": "Das Artefakt wurde inzwischen geändert. Bitte neu laden und Ihre Änderung erneut einfügen.",
+    "title_invalid": "Bitte einen Titel mit höchstens 200 Zeichen.",
+    "content_invalid": "Das Artefakt ist leer oder zu lang (höchstens 200 000 Zeichen).",
+    "version_invalid": "Die Version fehlt. Bitte neu laden.",
+    "status_invalid": "Diesen Status gibt es nicht.",
 }
+
+MAX_ARTIFACT = 200_000
+MAX_ARTIFACT_BODY = 1024 * 1024
+_FILE_NAME = re.compile(r"[^A-Za-z0-9._-]+")
+
+
+def artifact_file_name(title: str) -> str:
+    """A safe download name from the artifact's title: ASCII letters, digits, dot, dash, underscore; ``.md``."""
+    plain = unicodedata.normalize("NFKD", title or "").encode("ascii", "ignore").decode("ascii")
+    stem = _FILE_NAME.sub("-", plain).strip("-.")[:80] or "artefakt"
+    return stem + ".md"
 
 #: Content Security Policy of the chat page (E11 review P1-13): no remote image, no remote fetch, no form elsewhere.
 CSP = ("default-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; "
@@ -195,7 +212,7 @@ def install_chat(app: Flask, view: Dict[str, Any], *, page_context: Callable[[],
 
     @app.route("/chat/api/threads", methods=["GET"], endpoint="chat_threads")
     def list_threads():
-        params = {k: request.args[k] for k in ("state", "project") if request.args.get(k)}
+        params = {k: request.args[k] for k in ("state", "project", "status") if request.args.get(k)}
         resp = relay("GET", "/threads", "/threads", params=params or None)
         if children and not isinstance(resp, tuple) and resp.status_code == 200:
             nudge_children(resp.get_json(silent=True) or {})
@@ -232,6 +249,53 @@ def install_chat(app: Flask, view: Dict[str, Any], *, page_context: Callable[[],
                         conn.close()
             except Exception as exc:  # noqa: BLE001 - the job signs it at its next round anyway
                 logger.warning("Chat: child grant not signed now (%s)", type(exc).__name__)
+
+    # -- artifacts (Siran, 12 Dec 2026): Markdown files the threads saved, listed apart from the threads ------------
+
+    @app.route("/chat/api/artifacts", methods=["GET"], endpoint="chat_artifacts")
+    def list_artifacts():
+        params = {}
+        if request.args.get("project"):
+            params["project"] = request.args["project"]
+        if request.args.get("thread"):
+            params["thread"] = _uuid(request.args["thread"])
+        return relay("GET", "/artifacts", "/artifacts", params=params or None)
+
+    def artifact_path(artifact_id: str) -> str:
+        return "/artifacts/" + _uuid(artifact_id)
+
+    @app.route("/chat/api/artifacts/<artifact_id>", methods=["GET"], endpoint="chat_artifact")
+    def show_artifact(artifact_id):
+        return relay("GET", artifact_path(artifact_id), "/artifacts/{id}")
+
+    @app.route("/chat/api/artifacts/<artifact_id>", methods=["PUT"], endpoint="chat_artifact_edit")
+    def edit_artifact(artifact_id):
+        if (request.content_length or 0) > MAX_ARTIFACT_BODY:      # 200,000 characters, UTF-8 and JSON escaped
+            abort(413)
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            abort(400)
+        title, content, version = body.get("title"), body.get("content"), body.get("version")
+        if not isinstance(title, str) or not title.strip() or len(title.strip()) > 200:
+            return jsonify({"reason": "title_invalid", "text": REASONS_DE["title_invalid"]}), 422
+        if not isinstance(content, str) or not content.strip() or len(content) > MAX_ARTIFACT:
+            return jsonify({"reason": "content_invalid", "text": REASONS_DE["content_invalid"]}), 422
+        if isinstance(version, bool) or not isinstance(version, int):
+            return jsonify({"reason": "version_invalid", "text": REASONS_DE["version_invalid"]}), 422
+        return relay("PUT", artifact_path(artifact_id), "/artifacts/{id}",
+                     body={"title": title.strip(), "content": content, "version": version})
+
+    @app.route("/chat/api/artifacts/<artifact_id>/download", methods=["GET"], endpoint="chat_artifact_download")
+    def download_artifact(artifact_id):
+        resp = relay("GET", artifact_path(artifact_id), "/artifacts/{id}")
+        if isinstance(resp, tuple) or resp.status_code != 200:
+            return resp
+        art = resp.get_json(silent=True) or {}
+        out = app.response_class(str(art.get("content") or ""), mimetype="text/markdown")
+        out.headers["Content-Disposition"] = f'attachment; filename="{artifact_file_name(art.get("title"))}"'
+        out.headers["Cache-Control"] = "no-store"
+        out.headers["X-Content-Type-Options"] = "nosniff"
+        return out
 
     @app.route("/chat/api/threads", methods=["POST"], endpoint="chat_threads_start")
     def start():
