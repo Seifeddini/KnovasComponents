@@ -1,0 +1,100 @@
+# Component card (format 2) of L2-PLATFORM-PAGES; written with the code by SS-1612 (AI center E16,
+# BET-2026-12-ai-center), DEC-0068. Plan: KnowledgeBase docs/epics/SS-1612/. Edit this file, then `brain-runner card render`.
+card: 2
+id: L2-PLATFORM-PAGES
+name: Seiten (pages built in the AI center) and their preview
+kind: code
+owner: ROLE-ENGINE-OWNER
+status: planned
+level: 2
+parent: L1-WORKSPACE
+source_paths:
+- KnovasPlatform/components/docbridge_integration/src/custom_views/page_store.py
+- KnovasPlatform/components/docbridge_integration/src/identity/migrations/0030_pages.sql
+- KnovasPlatform/components/docbridge_integration/src/web_interface/templates/seiten.html
+- KnovasPlatform/components/docbridge_integration/src/web_interface/static/js/seiten.js
+- KnovasPlatform/examples/pages/datenfluesse/view.json
+- KnovasPlatform/examples/pages/datenfluesse/index.html
+- KnovasPlatform/examples/pages/datenfluesse/page.js
+- KnovasPlatform/examples/pages/datenfluesse/page.css
+purpose: Keeps the pages that AI center threads built and their people saved, as versions named by the digest the person
+  approved, shows them as custom views in the custom views' sandbox (read as the viewer), previews a proposal under review
+  the same way, shares a version with Platform roles only once an administrator approved exactly that version, and
+  records each page as a Page node in the Brain, written as the person.
+responsible_for:
+- id: L2-PLATFORM-PAGES/R-1
+  statement: Store a saved page as a new page, or the next version of the page its thread saved before, only after
+    recomputing the Agents service's digest from the draft and checking the bundle like a folder view (manifest, files,
+    entry markup, no outside link hosts).
+- id: L2-PLATFORM-PAGES/R-2
+  statement: Serve page-<hex> and draft-<thread>-<digest> as custom views - the owner sees the current version, others
+    only the version an administrator approved for one of their roles; a draft only for the person whose thread it is.
+- id: L2-PLATFORM-PAGES/R-3
+  statement: The library «Seiten» (/seiten) - versions, roll back, a share request with the owner's own roles, an
+    administrator's approval or refusal of exactly the requested version, taking a share back, retiring a page.
+- id: L2-PLATFORM-PAGES/R-4
+  statement: Record each page as a Page node (PAGE-<uuid>) with status, version, bundle_sha256, reads, made_in_thread,
+    platform_page, owned_by the person and coded_by the agent, through the approved-writes executor as the signed-in
+    person; a failed Brain write leaves the page saved and marked not recorded.
+not_responsible_for:
+- 'The sandbox, the policy, the bridge and the read: the custom views (custom_views/document.py, read.py, query.py).'
+- 'What an agent may build: the Agents service''s propose_page tool, offered only through may_use and checked against
+  the map the agent sees (KnowledgeBase L2-AGENTS-RUNTIME).'
+- 'Drawing the page review card and saving from it: L2-PLATFORM-THREAD-VIEW.'
+operations:
+- id: call.custom_views.page_store.PageStore
+  name: PageStore - the pages and their versions over the identity connection
+  entrance: call
+  ref: KnovasPlatform/components/docbridge_integration/src/custom_views/page_store.py#PageStore
+- id: call.custom_views.page_store.record_in_brain
+  name: record_in_brain - writes the page's Page node as the person
+  entrance: call
+  ref: KnovasPlatform/components/docbridge_integration/src/custom_views/page_store.py#record_in_brain
+- id: call.custom_views.page_store.DraftViews
+  name: DraftViews - a proposal under review as a custom view, loaded from the Agents service as the person
+  entrance: call
+  ref: KnovasPlatform/components/docbridge_integration/src/custom_views/page_store.py#DraftViews
+contract:
+  '*':
+    needs:
+    - id: L2-PLATFORM-PAGES/*/N-1
+      statement: CUSTOM_VIEWS_ENABLED and CUSTOM_VIEWS_PAGES_ENABLED are on, the thread view is on (AGENTS_VIEW_ENABLED),
+        ONTOLOGY_SOURCE is graph and the Brain has the type Page.
+    promises:
+    - id: L2-PLATFORM-PAGES/*/P-1
+      statement: A page is stored only as exactly the bundle whose digest the person saved on the card.
+      risk_class: critical
+      evidence:
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_pages.py::TestBundle::test_a_draft_is_checked_against_the_digest_the_person_saw
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_pages.py::TestSaveRoute::test_another_digest_saves_nothing
+    - id: L2-PLATFORM-PAGES/*/P-2
+      statement: Nobody but the owner sees a page until an administrator approves one version for one of their roles,
+        and then they see exactly that version.
+      risk_class: critical
+      evidence:
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_pages.py::TestStore::test_sharing_is_approved_per_version_by_an_admin
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_pages.py::TestViewRoutes::test_a_page_is_a_view_for_its_owner_only
+    - id: L2-PLATFORM-PAGES/*/P-3
+      statement: A page passes the same checks as a folder view and may not name outside link hosts.
+      risk_class: critical
+      evidence:
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_pages.py::TestBundle::test_what_a_folder_view_may_not_do_a_page_may_not_either
+    limits:
+    - id: L2-PLATFORM-PAGES/*/L-1
+      statement: At most 12 files, 256 KiB a file and 768 KiB a page; 20 roles per share; drafts cached 10 minutes per
+        person.
+uses:
+- component: EXT-BRAIN-API
+  method: the Page node's writes (/secured/graph/nodes, facts, edges) as the person, and the Agents service's draft route
+    GET /agents/v1/threads/{id}/pages/{digest}
+  protocol: https (mTLS)
+hides:
+- The German texts of the library and its refusals.
+review:
+- at: /status
+  why: planned until the 19 Dec weekend page's Step E16 runs it on server01
