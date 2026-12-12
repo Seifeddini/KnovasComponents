@@ -248,7 +248,11 @@
         map.appendChild(right);
 
         var s = section('Datenflüsse', 'Woher Daten kommen und wohin sie gehen. Bereiche lassen sich auf- und zuklappen.');
+        var bar0 = el('div', null, 'bb-acts');
+        bar0.appendChild(button('+ Verbindung anmelden', 'bb-btn bb-btn-main', function () { connect(); }));
+        s.appendChild(bar0);
         s.appendChild(map);
+        drawFound(s);
         var bad = comps.filter(function (c) { return c.state !== 'online'; });
         if (bad.length) {
             var w = section('Braucht Aufmerksamkeit');
@@ -260,6 +264,160 @@
                 ul.appendChild(li);
             });
         }
+    }
+
+    /* -- «Verbindung anmelden» (12 Dec): one step per card; what the Brain knows is offered first ------------------ */
+    var cands = null;
+    function loadCands() {
+        return get('/builder/api/connections/candidates').then(function (r) { cands = r.status === 200 ? r.data : { found: [], registered: [], elsewhere: [], errors: { found: 'Nicht lesbar.' } }; return cands; });
+    }
+    function drawFound(into) {
+        var holder = el('div', null, 'bb-found'); into.appendChild(holder);
+        (cands ? Promise.resolve(cands) : loadCands()).then(function (c) {
+            holder.textContent = '';
+            var open = (c.found || []).filter(function (f) { return !f.adopted; });
+            if (c.errors && c.errors.found) holder.appendChild(el('p', c.errors.found, 'bb-muted'));
+            if (!open.length) return;
+            holder.appendChild(el('h3', 'Im Brain gefunden, noch nicht angemeldet · ' + open.length, 'bb-found-title'));
+            open.forEach(function (f) {
+                var row = el('div', null, 'bb-found-row');
+                var t = el('div', null, 'bb-found-text');
+                t.appendChild(el('strong', f.name));
+                t.appendChild(el('span', f.why || f.description || '', 'bb-muted'));
+                row.appendChild(t);
+                row.appendChild(button('Übernehmen', 'bb-btn', function () { connect(f); }));
+                holder.appendChild(row);
+            });
+            if ((c.elsewhere || []).length) {
+                var d = el('details', null, 'bb-found-else');
+                d.appendChild(el('summary', (c.elsewhere.length) + ' weitere im Brain werden anderswo verbunden'));
+                c.elsewhere.forEach(function (f) { d.appendChild(el('p', f.name + ': ' + f.why, 'bb-muted')); });
+                holder.appendChild(d);
+            }
+        });
+    }
+    var WAYS = [
+        ['link', 'Knovas Link (Standort)', 'Ein Paket für einen Rechner bei Ihnen: liest Dateiablagen, GitHub und Schnittstellen. Empfohlen.'],
+        ['knovas_connector', 'Dateiablage / DMS (Connector)', 'Ein einzelner Connector für einen Ordner.'],
+        ['github_runner', 'GitHub-Repository', 'Eine Komponente nur für ein Repository.'],
+        ['sync_component', 'Sync-Komponente', 'Liest Datensätze einer Schnittstelle, z. B. Jira.']
+    ];
+    var SITE_OPTS = [['share', 'Dateiablage'], ['github', 'GitHub'], ['http_json', 'HTTP/JSON-Schnittstelle']];
+    function connect(found) {
+        if (found && found.suggest) { details(found.via === 'link' ? 'link' : found.suggest, found); return; }
+        var c = card('Verbindung anmelden');
+        c.content.appendChild(el('p', found ? ('«' + found.name + '»: wie verbindet sie sich?') : 'Wie kommt die Verbindung zu Knovas?', 'bb-muted'));
+        var list = el('div', null, 'ki-choices bb-ways');
+        WAYS.forEach(function (w, i) {
+            var b = el('button', null, 'ki-choice'); b.type = 'button';
+            b.appendChild(el('span', String(i + 1), 'ki-choice-n'));
+            var tx = el('span', null, 'ki-choice-label'); tx.appendChild(el('strong', w[1])); tx.appendChild(el('span', ' · ' + w[2], 'bb-muted'));
+            b.appendChild(tx);
+            b.addEventListener('click', function () { details(w[0], found); });
+            list.appendChild(b);
+        });
+        c.content.appendChild(list);
+        c.bar.appendChild(button('Abbrechen', 'bb-btn', closeCard));
+    }
+    function details(way, found) {
+        var name = found ? found.name : '';
+        if (way === 'link') {
+            ask('Standort für Knovas Link', [
+                { name: 'name', label: 'Name des Standorts', required: true, placeholder: 'z. B. Büro Zürich', value: found && found.via === 'link' ? '' : name },
+                { name: 'option', label: 'Was dort gelesen wird', options: SITE_OPTS, value: found && found.via === 'link' ? found.suggest : 'share' },
+                { name: 'owner', label: 'Verantwortlich', placeholder: 'optional' }
+            ], function (v) {
+                var opt = SITE_OPTS.filter(function (o) { return o[0] === v.option; })[0];
+                preview('Standort anlegen', [
+                    'Standort «' + v.name + '» mit Knovas Link, liest: ' + (opt ? opt[1] : v.option) + '.',
+                    found ? 'Aus dem Brain übernommen: «' + found.name + '».' : 'Neue Verbindung.',
+                    'Wird in dieser Plattform angelegt. Im Brain wird nichts geändert, gelesen wird erst nach der Installation.',
+                    'Danach laden Sie das Installationspaket herunter.'
+                ], function () { return post('/builder/api/sites', { name: v.name, owner: v.owner, options: [v.option] }); },
+                function (r) { linkDone(r.data, v.name); });
+            });
+            return;
+        }
+        var label = (WAYS.filter(function (w) { return w[0] === way; })[0] || [0, way])[1];
+        ask(label, [
+            { name: 'name', label: 'Name', required: true, value: name, placeholder: 'z. B. Jira Knovas' },
+            { name: 'site', label: 'Standort', placeholder: 'wo sie läuft, optional' },
+            { name: 'owner', label: 'Verantwortlich', placeholder: 'optional' }
+        ], function (v) {
+            preview(label + ' anmelden', [
+                '«' + v.name + '» als ' + label + (v.site ? ', Standort ' + v.site : '') + '.',
+                found ? 'Aus dem Brain übernommen: «' + found.name + '».' : 'Neue Verbindung.',
+                'Wird in dieser Plattform angelegt und wartet auf ihre erste Anmeldung. Im Brain wird nichts geändert.',
+                'Danach bekommen Sie ein Einmal-Token (24 h gültig) und den Befehl zum Starten.'
+            ], function () { return post('/builder/api/components/enrol', { kind: way, name: v.name, site: v.site, owner: v.owner }); },
+            function (r) { tokenDone(r.data, way, v.name); });
+        });
+    }
+    function preview(title, lines, run, done) {
+        var c = card(title);
+        var ul = el('ul', null, 'bb-card-lines');
+        lines.forEach(function (l) { ul.appendChild(el('li', l)); });
+        c.content.appendChild(ul);
+        c.bar.appendChild(button('Abbrechen', 'bb-btn', closeCard));
+        var yes = button('Anlegen', 'bb-btn bb-btn-main', function () {
+            yes.disabled = true; c.fail('');
+            run().then(function (r) {
+                if (ok(r)) { cands = null; done(r); return; }
+                yes.disabled = false;
+                c.fail(r.data.error || ('Nicht angelegt (' + r.status + ').'));
+            });
+        });
+        c.bar.appendChild(yes);
+    }
+    function steps(c, list) {
+        var ol = el('ol', null, 'bb-steps');
+        list.forEach(function (t) { ol.appendChild(el('li', t)); });
+        c.content.appendChild(ol);
+    }
+    function finish(c) { c.bar.appendChild(button('Fertig', 'bb-btn bb-btn-main', function () { closeCard(); refresh(); })); }
+    function linkDone(d, name) {
+        var c = card('Standort «' + name + '» ist angelegt');
+        steps(c, ['Installationspaket herunterladen (enthält ein Einmal-Token, 24 h gültig).',
+                  'Auf dem Rechner beim Standort entpacken und dort «docker compose up -d» starten.',
+                  'Knovas Link meldet sich selbst an. Hier steht er dann auf «online»; was er liest, zeigt seine Seite.']);
+        var dl = button('Installationspaket herunterladen', 'bb-btn', function () {
+            dl.disabled = true;
+            fetch('/builder/api/sites/' + encodeURIComponent(d.id) + '/package', {
+                method: 'POST', credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': root.getAttribute('data-csrf') },
+                body: JSON.stringify({ platform_url: location.origin + '/api/connectors/v1' })
+            }).then(function (r) {
+                if (!r.ok) { dl.disabled = false; c.fail('Das Paket konnte nicht erstellt werden (' + r.status + ').'); return null; }
+                return r.blob();
+            }).then(function (b) {
+                if (!b) return;
+                var a = document.createElement('a'); a.href = URL.createObjectURL(b);
+                a.download = 'knovas-site-' + name.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '.zip';
+                document.body.appendChild(a); a.click(); a.remove();
+                dl.textContent = 'Heruntergeladen';
+            });
+        });
+        c.content.appendChild(dl);
+        finish(c);
+    }
+    function tokenDone(d, kind, name) {
+        var slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'verbindung';
+        var url = location.origin + '/api/connectors/v1';
+        var lines = kind === 'knovas_connector'
+            ? ['docker run -d --name connector-' + slug + ' --restart unless-stopped', '  -v connector-' + slug + ':/var/rc-state',
+               '  -v /PFAD/ZUR/ABLAGE:/sources:ro', '  -e RC_PLATFORM_URL=' + url, '  -e RC_ENROL_TOKEN=' + d.token,
+               '  -e RC_ENROL_NAME=' + slug, '  knovas-connector:0.1.1']
+            : ['docker run -d --name sync-' + slug + ' --restart unless-stopped', '  -v sync-' + slug + ':/data']
+              .concat(kind === 'github_runner' ? ['  -e SYNC_CREDENTIAL_GITHUB=LESE_TOKEN'] : [])
+              .concat(['  -e SYNC_NAME=' + slug, '  -e SYNC_PLATFORM_URL=' + url, '  -e SYNC_ENROL_TOKEN=' + d.token, '  sync-component:0.1.0']);
+        var c = card('«' + name + '» ist angemeldet');
+        steps(c, ['Diesen Befehl auf dem Rechner starten, auf dem die Verbindung laufen soll. Das Token sehen Sie nur jetzt.',
+                  'Die Komponente erzeugt dort ihren eigenen Schlüssel und meldet sich an.',
+                  'Beim ersten signierten Aufruf steht sie hier auf «online».']);
+        var ta = el('textarea', null, 'bb-code'); ta.readOnly = true; ta.wrap = 'off'; ta.rows = lines.length + 1; ta.value = lines.join(' \\\n');
+        c.content.appendChild(ta);
+        c.content.appendChild(button('Kopieren', 'bb-btn', function () { ta.select(); try { navigator.clipboard.writeText(ta.value); } catch (e) { document.execCommand('copy'); } }));
+        finish(c);
     }
 
     /* ---------------------------------------------------------------- 2 Datenzugriff */

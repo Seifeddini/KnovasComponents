@@ -225,3 +225,22 @@
     background: #fff; box-sizing: border-box; width: 100%; }
 .chat-card .ki-changes { width: 100%; border-collapse: collapse; font-size: .82rem; margin: .4rem 0; }
 .chat-card .ki-changes th, .chat-card .ki-changes td { text-align: start; padding: .35rem .4rem; border-bottom: 1px solid var(--k-gray-200, #e2e8f0); }
+
+/* «Verbindung anmelden» (12 Dec) */
+.bb-found { margin-top: 1.4rem; }
+.bb-found-title { font-size: .78rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--k-gray-500, #64748b); margin: 0 0 .5rem; }
+.bb-found-row { display: flex; align-items: center; gap: 1rem; border: 1px solid var(--k-gray-200, #e2e8f0); border-radius: 12px;
+                padding: .65rem .85rem; margin-bottom: .45rem; background: #fff; }
+.bb-found-text { display: flex; flex-direction: column; gap: .15rem; flex: 1; min-width: 0; font-size: .88rem; }
+.bb-found-else { margin-top: .6rem; font-size: .82rem; color: var(--k-gray-500, #64748b); }
+.bb-found-else summary { cursor: pointer; }
+.bb-ways { display: flex; flex-direction: column; gap: .4rem; margin-top: .6rem; }
+.bb-ways .ki-choice { display: flex; align-items: center; gap: .7rem; width: 100%; text-align: start; font: inherit; font-size: .88rem;
+                      background: #fff; border: 1px solid var(--k-gray-200, #e2e8f0); border-radius: 10px; padding: .6rem .75rem; cursor: pointer; }
+.bb-ways .ki-choice:hover { border-color: var(--k-gray-400, #94a3b8); }
+.bb-ways .ki-choice-n { flex: none; width: 1.4rem; height: 1.4rem; display: inline-flex; align-items: center; justify-content: center;
+                        border-radius: 6px; background: var(--k-gray-100, #f1f5f9); color: var(--k-gray-500, #64748b); font-size: .75rem; font-weight: 600; }
+.bb-steps { margin: .2rem 0 .9rem 1.1rem; padding: 0; font-size: .88rem; line-height: 1.55; }
+.bb-code { width: 100%; box-sizing: border-box; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .78rem;
+           border: 1px solid var(--k-gray-200, #e2e8f0); border-radius: 10px; padding: .6rem .7rem; background: var(--k-gray-50, #f8fafc);
+           margin-bottom: .5rem; resize: vertical; }
