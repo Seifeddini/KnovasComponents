@@ -171,3 +171,24 @@
 .chat-sources { list-style: none; font-size: .78rem; color: var(--k-gray-600, #475569); margin: .2rem 0 1rem; }
 .chat-sources-label { font-weight: 600; margin-bottom: .2rem; }
 .chat-source { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Threads overview (Siran, 12 Dec: "an elegant way to see what threads we have") */
+.chat-list-all { font-size: .72rem !important; display: flex; align-items: baseline; justify-content: space-between; width: 100%; border: 0; background: none;
+                 cursor: pointer; font: inherit; padding-inline: .6rem; border-radius: 8px; }
+.chat-list-all:hover, .chat-list-all[aria-current="true"] { background: var(--k-gray-100, #f1f5f9); }
+.chat-list-all-hint { font-size: .7rem; text-transform: none; letter-spacing: 0; color: var(--k-gray-400, #94a3b8); }
+.chat-list-all-hint.is-due { color: #c2410c; font-weight: 600; }
+.tov-group { list-style: none; margin: 0 0 1.6rem; }
+.tov-label { font-size: .72rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--k-gray-500, #64748b);
+             margin-bottom: .4rem; }
+.tov-due .tov-label { color: #c2410c; }
+.tov-row { display: flex; align-items: center; gap: 1rem; width: 100%; text-align: start; font: inherit; cursor: pointer;
+           background: #fff; border: 1px solid var(--k-gray-200, #e2e8f0); border-radius: 12px; padding: .7rem .9rem; margin-bottom: .45rem; }
+.tov-row:hover { border-color: var(--k-gray-400, #94a3b8); }
+.tov-due .tov-row { border-color: #fdba74; background: #fff7ed; }
+.tov-main { display: flex; flex-direction: column; gap: .15rem; min-width: 0; flex: 1; }
+.tov-title { font-weight: 600; font-size: .9rem; color: var(--k-gray-800, #1e293b); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tov-wait { font-size: .8rem; color: var(--k-gray-500, #64748b); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tov-run .tov-wait { color: #2563eb; }
+.tov-meta { display: flex; flex-direction: column; align-items: flex-end; gap: .15rem; font-size: .72rem; color: var(--k-gray-400, #94a3b8);
+            white-space: nowrap; }

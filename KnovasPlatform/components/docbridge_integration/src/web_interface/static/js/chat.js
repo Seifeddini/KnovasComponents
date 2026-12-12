@@ -87,12 +87,18 @@
         nav.textContent = '';
         var mp = mainProject();
         var mainBtn = $('[data-chat-new]');
-        var onMain = cur && (cur.draft || cur.kind === 'orch');
+        var onMain = cur && !cur.overview && (cur.draft || cur.kind === 'orch');
         if (onMain) mainBtn.setAttribute('aria-current', 'true'); else mainBtn.removeAttribute('aria-current');
         if (!mp) return;
         var subs = threads.filter(function (t) { return t.project === mp.key && t.kind !== 'orch'; });
         if (!subs.length) return;
-        nav.appendChild(el('div', 'Threads', 'chat-list-label'));
+        var all = el('button', null, 'chat-list-label chat-list-all'); all.type = 'button';
+        all.appendChild(el('span', 'Threads'));
+        var waiting = subs.filter(needsYou).length;
+        all.appendChild(el('span', waiting ? waiting + ' warten auf Sie' : 'alle ansehen', 'chat-list-all-hint' + (waiting ? ' is-due' : '')));
+        if (cur && cur.overview) all.setAttribute('aria-current', 'true');
+        all.addEventListener('click', openOverview);
+        nav.appendChild(all);
         subs.forEach(function (t) {
             var s = el('button', null, 'chat-item');
             s.type = 'button';
@@ -106,6 +112,69 @@
             nav.appendChild(s);
         });
     }
+    // -- the overview of all threads (Siran: "an elegant way to see what threads we have") --------------------
+    var GROUPS = [
+        ['due', 'Warten auf Sie', function (t) { return needsYou(t); }],
+        ['run', 'Laufen', function (t) { return !needsYou(t) && (t.state === 'running' || t.state === 'queued' || t.state === 'waiting'); }],
+        ['done', 'Fertig', function (t) { return t.state === 'done'; }],
+        ['end', 'Abgebrochen oder angehalten', function (t) { return t.state === 'failed' || t.state === 'stopped'; }]
+    ];
+    function ago(iso) {
+        var d = iso ? new Date(iso) : null;
+        if (!d || isNaN(d)) return '';
+        var m = Math.round((Date.now() - d.getTime()) / 60000);
+        if (m < 1) return 'gerade eben';
+        if (m < 60) return 'vor ' + m + ' Min.';
+        if (m < 1440) return 'vor ' + Math.round(m / 60) + ' Std.';
+        return d.toLocaleDateString('de-CH');
+    }
+    function waitsOn(t) {
+        var q = cardOf(t);
+        if (q && !ENDED[t.state]) return (q.kind === 'message' ? 'Wartet auf Ihre Nachricht' : 'Wartet auf Ihre Antwort') +
+            (q.question ? ': ' + String(q.question).slice(0, 140) : '');
+        if (t.state === 'running') return 'arbeitet …';
+        if (t.state === 'queued') return 'startet …';
+        if (t.state === 'failed') return 'abgebrochen' + (t.end_reason ? ' (' + t.end_reason + ')' : '');
+        if (t.state === 'done') return t.verdict === 'rejected' ? 'fertig, vom Chat abgelehnt' : 'fertig';
+        return STATES[t.state] || t.state;
+    }
+    function drawOverview() {
+        var mp = mainProject();
+        var subs = mp ? threads.filter(function (t) { return t.project === mp.key && t.kind !== 'orch'; }) : [];
+        log.textContent = '';
+        if (!subs.length) { log.appendChild(el('li', 'Noch keine Threads. Der Chat startet sie, wenn eine Aufgabe es braucht.', 'chat-tool')); return; }
+        GROUPS.forEach(function (g) {
+            var rows = subs.filter(g[2]);
+            if (!rows.length) return;
+            var sec = el('li', null, 'tov-group tov-' + g[0]);
+            sec.appendChild(el('div', g[1] + ' · ' + rows.length, 'tov-label'));
+            rows.forEach(function (t) {
+                var r = el('button', null, 'tov-row'); r.type = 'button';
+                var main1 = el('div', null, 'tov-main');
+                main1.appendChild(el('span', title(t), 'tov-title'));
+                main1.appendChild(el('span', waitsOn(t), 'tov-wait'));
+                r.appendChild(main1);
+                var meta = el('div', null, 'tov-meta');
+                meta.appendChild(el('span', ago(t.updated_at)));
+                meta.appendChild(el('span', 'CHF ' + Number(t.spent_chf || 0).toFixed(2)));
+                r.appendChild(meta);
+                r.addEventListener('click', function () { openThread(t.id); });
+                sec.appendChild(r);
+            });
+            log.appendChild(sec);
+        });
+    }
+    function openOverview() {
+        clearTimeout(openTimer);
+        cur = { overview: true };
+        reset(false);
+        $('[data-chat-title]').textContent = 'Threads';
+        $('[data-chat-state]').textContent = '';
+        show(composer, false);
+        history.replaceState(null, '', location.pathname + '?threads=1' + location.hash);
+        drawSide(); drawOverview();
+    }
+
     // The threads the orchestrator started, as cards in its chat (newest last).
     function threadCards(project) {
         var subs = threads.filter(function (t) { return t.project === project && t.kind !== 'orch'; }).slice().reverse();
@@ -131,7 +200,7 @@
     function pollList() {
         clearTimeout(listTimer);
         return call('GET', chatApi, null, listTag).then(function (r) {
-            if (r.status === 200) { listTag = r.etag; threads = r.data.threads || []; drawSide(); drawThreadCards(); }
+            if (r.status === 200) { listTag = r.etag; threads = r.data.threads || []; drawSide(); drawThreadCards(); if (cur && cur.overview) drawOverview(); }
         }).then(scheduleList, scheduleList);
     }
     function scheduleList() { clearTimeout(listTimer); listTimer = setTimeout(pollList, document.hidden ? 60000 : 5000); }
@@ -202,6 +271,7 @@
         $('[data-chat-checklist]').textContent = ''; $('[data-chat-cost]').textContent = '';
         $('[data-chat-reads]').open = false;
         show($('[data-chat-stop]'), false);
+        show(composer, true); text.placeholder = 'Nachricht an Knovas …';
         setComposer(true, '');
     }
     // The one chat: the open orchestrator of the person's project, or a draft in it (or before it exists).
@@ -261,7 +331,8 @@
         $('[data-chat-state]').textContent = (STATES[t.state] || '') + (t.end_reason ? ' · ' + t.end_reason : '');
         var running = t.state === 'running' || t.state === 'queued';
         show($('[data-chat-stop]'), running);
-        show($('[data-chat-send]'), !running);
+        show($('[data-chat-send]'), true);
+        text.placeholder = t.kind === 'orch' ? 'Nachricht an Knovas …' : 'Nachricht an diesen Thread …';
     }
     function drawPanel(t) {
         var ol = $('[data-chat-checklist]'); ol.textContent = '';
@@ -298,13 +369,26 @@
             if (cur !== mine || r.status !== 200) return;
             log.textContent = '';
             if (mine.thread && mine.thread.goal && mine.kind === 'task') log.appendChild(bubble('person', mine.thread.goal, 'Ziel'));
+            // Tool use between two texts folds into one quiet line: «liest im Brain · 12 Abfragen (2 ohne Ergebnis)».
+            var fold = null;
+            function tools(n, bad) {
+                if (!fold) { fold = { calls: 0, bad: 0, li: el('li', '', 'chat-tool') }; log.appendChild(fold.li); }
+                fold.calls += n; fold.bad += bad;
+                fold.li.textContent = 'liest im Brain · ' + fold.calls + (fold.calls === 1 ? ' Abfrage' : ' Abfragen') +
+                    (fold.bad ? ' (' + fold.bad + ' ohne Ergebnis)' : '');
+            }
             (r.data.steps || []).forEach(function (s) {
+                if (s.kind === 'model_turn' && !s.text && (s.tools || []).length) { tools(s.tools.length, 0); return; }
+                if (s.kind === 'tool_result') {
+                    tools(0, (s.results || []).filter(function (x) { return x.is_error; }).length); return;
+                }
+                fold = null;
                 if (s.kind === 'user_message') {
                     log.appendChild(bubble(s.from === 'person' ? 'person' : 'orch', s.text,
                                            s.from === 'person' ? null : 'vom Projekt-Chat'));
                 } else if (s.kind === 'model_turn') {
                     if (s.text) log.appendChild(bubble('model', s.text));
-                    if ((s.tools || []).length) log.appendChild(el('li', 'liest im Brain: ' + s.tools.join(', '), 'chat-tool'));
+                    if ((s.tools || []).length) tools(s.tools.length, 0);
                 } else if (s.kind === 'tool_result') {
                     var bad = (s.results || []).filter(function (x) { return x.is_error; });
                     if (bad.length) log.appendChild(el('li', bad.map(function (x) { return x.tool; }).join(', ') +
@@ -502,6 +586,7 @@
     openNew();
     loadProjects().then(pollList).then(function () {
         if (q.get('thread')) openThread(q.get('thread'));
+        else if (q.get('threads')) openOverview();
         else if (!cur || !cur.preamble) openNew();
     });
 })();
