@@ -87,7 +87,7 @@
         nav.textContent = '';
         var mp = mainProject();
         var mainBtn = $('[data-chat-new]');
-        var onMain = cur && !cur.overview && (cur.draft || cur.kind === 'orch');
+        var onMain = cur && !cur.overview && !cur.artifact && (cur.draft || cur.kind === 'orch');
         if (onMain) mainBtn.setAttribute('aria-current', 'true'); else mainBtn.removeAttribute('aria-current');
         var subs = mp ? threads.filter(function (t) { return t.project === mp.key && t.kind !== 'orch'; }) : [];
         var all = el('button', null, 'chat-list-label chat-list-all'); all.type = 'button';
@@ -109,7 +109,103 @@
             s.addEventListener('click', function () { openThread(t.id); });
             nav.appendChild(s);
         });
+        drawSideArtifacts(nav);
     }
+    // -- artifacts (E17, cherry-picked 12 Dec): Markdown files the threads saved; preview, edit as a new version, download
+    var artifactsApi = root.getAttribute('data-artifacts-api'), artifacts = [], artTag = null, artTimer = null;
+    function mdInto(node, value) { node.innerHTML = window.KnovasMarkdown.render(value || ''); node.classList.add('chat-md'); }
+    function myArtifacts() {
+        var mp = mainProject();
+        return artifacts.filter(function (a) { return !mp || !a.project_key || a.project_key === mp.key; });
+    }
+    function drawSideArtifacts(nav) {
+        var mine = myArtifacts();
+        if (!mine.length) return;
+        nav.appendChild(el('div', 'Artefakte', 'chat-list-label'));
+        mine.forEach(function (a) {
+            var b = el('button', null, 'chat-item chat-art-item'); b.type = 'button';
+            b.appendChild(el('span', a.title, 'chat-item-title'));
+            b.appendChild(el('span', 'v' + a.version, 'chat-item-end'));
+            if (cur && cur.artifact === a.id) b.setAttribute('aria-current', 'true');
+            b.addEventListener('click', function () { openArtifact(a.id); });
+            nav.appendChild(b);
+        });
+    }
+    function pollArtifacts() {
+        clearTimeout(artTimer);
+        if (!artifactsApi) return Promise.resolve();
+        return call('GET', artifactsApi, null, artTag).then(function (r) {
+            if (r.status === 200) { artTag = r.etag; artifacts = r.data.artifacts || []; drawSide(); }
+        }).then(later, later);
+        function later() { artTimer = setTimeout(pollArtifacts, document.hidden ? 60000 : 15000); }
+    }
+    function threadArtifacts(t) {
+        var mine = artifacts.filter(function (a) { return a.thread_id === t.id; });
+        if (!mine.length) return;
+        var li = el('li', null, 'chat-threads');
+        mine.forEach(function (a) {
+            var b = el('button', null, 'chat-thread-card'); b.type = 'button';
+            b.appendChild(el('span', '\u{1F4C4} ' + a.title, 'chat-thread-title'));
+            b.appendChild(el('span', 'Artefakt · Version ' + a.version, 'chat-thread-state'));
+            b.addEventListener('click', function () { openArtifact(a.id); });
+            li.appendChild(b);
+        });
+        log.appendChild(li);
+    }
+    function openArtifact(id) {
+        if (cur && cur.artifactDirty && !window.confirm('Ungespeicherte Änderungen verwerfen?')) return;
+        call('GET', artifactsApi + '/' + encodeURIComponent(id)).then(function (r) {
+            if (r.status !== 200) { say('[data-chat-error]', r.data.text || 'Das Artefakt ist nicht lesbar.'); return; }
+            var a = r.data;
+            clearTimeout(openTimer);
+            cur = { artifact: a.id, version: a.version };
+            reset(false); show(composer, false);
+            $('[data-chat-title]').textContent = a.title;
+            var from = threads.filter(function (t) { return t.id === a.thread_id; })[0];
+            $('[data-chat-state]').textContent = 'Version ' + a.version + (from ? ' · aus «' + title(from) + '»' : '');
+            history.replaceState(null, '', location.pathname + '?artefakt=' + encodeURIComponent(a.id));
+            var wrap = el('li', null, 'art-view');
+            var bar = el('div', null, 'art-bar');
+            var tIn = el('input', null, 'art-title'); tIn.value = a.title; tIn.maxLength = 200; tIn.setAttribute('aria-label', 'Titel');
+            var bPrev = el('button', 'Vorschau', 'art-tab'), bEdit = el('button', 'Bearbeiten', 'art-tab');
+            var bSave = el('button', 'Speichern', 'art-save'), dl = el('a', 'Herunterladen', 'art-link');
+            [bPrev, bEdit, bSave].forEach(function (b) { b.type = 'button'; });
+            dl.href = artifactsApi + '/' + encodeURIComponent(a.id) + '/download'; dl.setAttribute('download', '');
+            bSave.disabled = true;
+            bar.appendChild(tIn); bar.appendChild(bPrev); bar.appendChild(bEdit); bar.appendChild(bSave); bar.appendChild(dl);
+            if (from) { var back = el('button', 'Zum Thread', 'art-link'); back.type = 'button';
+                        back.addEventListener('click', function () { openThread(from.id); }); bar.appendChild(back); }
+            var body = el('div', null, 'art-body');
+            var ta = el('textarea', null, 'art-text'); ta.value = a.content; ta.hidden = true; ta.maxLength = 200000;
+            var pv = el('div', null, 'art-preview'); mdInto(pv, a.content);
+            body.appendChild(ta); body.appendChild(pv);
+            wrap.appendChild(bar); wrap.appendChild(body); log.appendChild(wrap);
+            function mode(edit) { ta.hidden = !edit; body.classList.toggle('art-editing', edit);
+                                  bPrev.setAttribute('aria-pressed', String(!edit)); bEdit.setAttribute('aria-pressed', String(edit));
+                                  if (edit) ta.focus(); }
+            function dirty() { cur.artifactDirty = true; bSave.disabled = false; }
+            var timer = null;
+            ta.addEventListener('input', function () { dirty(); clearTimeout(timer); timer = setTimeout(function () { mdInto(pv, ta.value); }, 150); });
+            tIn.addEventListener('input', dirty);
+            ta.addEventListener('keydown', function (ev) { if ((ev.ctrlKey || ev.metaKey) && ev.key === 's') { ev.preventDefault(); if (!bSave.disabled) bSave.click(); } });
+            bPrev.addEventListener('click', function () { mode(false); });
+            bEdit.addEventListener('click', function () { mode(true); });
+            bSave.addEventListener('click', function () {
+                var mine = cur; bSave.disabled = true;
+                call('PUT', artifactsApi + '/' + encodeURIComponent(a.id), { title: tIn.value, content: ta.value, version: mine.version }).then(function (r2) {
+                    if (r2.status !== 200) { say('[data-chat-error]', r2.data.text || 'Nicht gespeichert.'); bSave.disabled = false; return; }
+                    mine.version = r2.data.version; mine.artifactDirty = false; artTag = null; say('[data-chat-error]', '');
+                    $('[data-chat-title]').textContent = tIn.value;
+                    $('[data-chat-state]').textContent = 'Version ' + mine.version + ' · gespeichert';
+                    pollArtifacts();
+                });
+            });
+            mode(false);
+            drawSide();
+        });
+    }
+    window.addEventListener('beforeunload', function (ev) { if (cur && cur.artifactDirty) { ev.preventDefault(); ev.returnValue = ''; } });
+
     // -- the overview of all threads (Siran: "an elegant way to see what threads we have") --------------------
     var GROUPS = [
         ['due', 'Warten auf Sie', function (t) { return needsYou(t); }],
@@ -404,6 +500,7 @@
                     log.appendChild(src);
                 }
             }
+            if (mine.thread) threadArtifacts(mine.thread);
             drawPending(mine.thread);
             drawThreadCards();
             if (mine.attached && mine.preamble) log.appendChild(mine.attached);
@@ -593,7 +690,9 @@
     var q = new URLSearchParams(location.search);       // read before openNew() rewrites the address
     openNew();
     loadProjects().then(pollList).then(function () {
-        if (q.get('thread')) openThread(q.get('thread'));
+        pollArtifacts();
+        if (q.get('artefakt')) openArtifact(q.get('artefakt'));
+        else if (q.get('thread')) openThread(q.get('thread'));
         else if (q.get('threads')) openOverview();
         else if (!cur || !cur.preamble) openNew();
     });
