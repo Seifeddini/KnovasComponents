@@ -1535,6 +1535,23 @@ def create_app(config_path: Optional[str] = None):
             build_id=DOCBRIDGE_BUILD_ID,
         )
 
+    # Local single shell (12 Dec 2026, Siran: "one clean dashboard manageable from the chat view"): with
+    # PLATFORM_SINGLE_SHELL=true every page a browser opens is the chat view; the old pages are not reachable.
+    # Only page navigations are sent there (GET asking for HTML); the APIs, assets and the login stay as they are.
+    _single_shell = os.environ.get('PLATFORM_SINGLE_SHELL', '').strip().lower() in ('1', 'true', 'yes', 'on')
+    _shell_keep = ('/chat', '/login', '/logout', '/account/', '/static/', '/favicon')
+
+    @app.before_request
+    def single_shell():
+        if not _single_shell or request.method != 'GET':
+            return None
+        path = request.path or '/'
+        if path.startswith(_shell_keep) or '/api/' in path or path.startswith('/api'):
+            return None
+        if 'text/html' not in (request.headers.get('Accept') or ''):
+            return None
+        return redirect('/chat#builder' if path.startswith('/builder') else '/chat')
+
     @app.before_request
     def refuse_cortex_when_switched_off():
         """One gate over every Cortex route, page and API alike.

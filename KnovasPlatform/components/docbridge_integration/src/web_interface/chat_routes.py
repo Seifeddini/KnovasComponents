@@ -163,7 +163,8 @@ def install_chat(app: Flask, view: Dict[str, Any], *, page_context: Callable[[],
         user = person_or_404()
         key = person_key(user)
         return render_template("chat.html", **page_context(), active_nav="chat", has_person=key is not None,
-                               chat_is_admin=is_admin(user))
+                               chat_is_admin=is_admin(user),
+                               me_name=(getattr(user, "display_name", None) or getattr(user, "email", "") or ""))
 
     @app.route("/chat/api/projects", methods=["GET"], endpoint="chat_projects")
     def list_projects():

@@ -13,26 +13,38 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v={{ asset_version }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/ki_threads.css') }}?v={{ asset_version }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/chat.css') }}?v={{ asset_version }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/one_shell.css') }}?v={{ asset_version }}">
 </head>
 <body class="chat-body">
 {% if not has_person %}
 <main class="chat-blocked">
     <p role="status">Ihr Konto ist keiner Person im Brain zugeordnet. Der KI-Chat steht Ihnen zur Verfügung, sobald
         Ihre E-Mail-Adresse bei genau einer Person im Brain steht.</p>
-    <a href="{{ url_for('index') }}">Zurück zur Suche</a>
+    <form method="post" action="{{ url_for('logout') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit">Abmelden</button></form>
 </main>
 {% else %}
 <div class="chat" data-chat data-csrf="{{ csrf_token }}" data-admin="{{ 'true' if chat_is_admin else 'false' }}"
      data-api="{{ url_for('chat_threads') }}" data-threads-api="{{ url_for('ki_threads_list') }}"
-     data-projects-api="{{ url_for('chat_projects') }}" data-models-api="{{ url_for('chat_models') }}">
+     data-projects-api="{{ url_for('chat_projects') }}" data-models-api="{{ url_for('chat_models') }}" data-overview-api="/builder/api/overview" data-search-api="/api/search">
     <aside class="chat-side" aria-label="Chats">
-        <a class="chat-brand" href="{{ url_for('index') }}" aria-label="Zur Suche">
+        <a class="chat-brand" href="/chat" aria-label="Knovas">
             <img src="{{ url_for('static', filename='img/knovas-logo.svg') }}" alt="Knovas" width="96" height="13">
         </a>
         <button type="button" class="chat-new" data-chat-new><span aria-hidden="true">+</span> Neuer Chat</button>
         <p class="chat-side-error" role="alert" data-chat-side-error hidden></p>
         <nav class="chat-list" data-chat-projects aria-live="polite"></nav>
-        <a class="chat-side-foot" href="{{ url_for('index') }}">Suche</a>
+        <nav class="shell-nav" aria-label="Bereiche">
+            <button type="button" class="shell-nav-item" data-shell-go="search"><span aria-hidden="true">⌕</span> Suchen</button>
+            <button type="button" class="shell-nav-item" data-shell-go="builder"><span aria-hidden="true">◇</span> Brain Builder</button>
+        </nav>
+        <div class="shell-me">
+            <span class="shell-avatar" aria-hidden="true">{{ (me_name or '?')[:1]|upper }}</span>
+            <span class="shell-me-name" dir="auto">{{ me_name }}</span>
+            <form method="post" action="{{ url_for('logout') }}" class="shell-logout">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <button type="submit" title="Abmelden" aria-label="Abmelden">⏻</button>
+            </form>
+        </div>
     </aside>
 
     <main class="chat-main" data-chat-main>
@@ -77,10 +89,34 @@
             </form>
         </div>
     </main>
+
+    <section class="shell-view" data-shell-view="builder" hidden aria-label="Brain Builder">
+        <header class="bb-head">
+            <h1>Brain Builder</h1>
+            <nav class="bb-tabs" role="tablist">
+                <button type="button" role="tab" data-bb-tab="fluesse">Datenflüsse</button>
+                <button type="button" role="tab" data-bb-tab="zugriff">Datenzugriff</button>
+                <button type="button" role="tab" data-bb-tab="personen">Personen und Agenten</button>
+            </nav>
+            <button type="button" class="bb-guide" data-bb-guide>Mit dem Begleiter besprechen</button>
+        </header>
+        <div class="bb-body" data-bb-body><p class="bb-muted">Wird gelesen …</p></div>
+    </section>
+
+    <div class="shell-search" data-shell-search hidden role="dialog" aria-modal="true" aria-label="Suchen">
+        <div class="shell-search-box">
+            <form data-shell-search-form>
+                <input type="search" placeholder="Dokumente durchsuchen …" data-shell-search-q autocomplete="off" aria-label="Suchbegriff">
+            </form>
+            <p class="bb-muted" data-shell-search-note></p>
+            <ol class="shell-search-list" data-shell-search-list></ol>
+        </div>
+    </div>
 </div>
 <script src="{{ url_for('static', filename='js/markdown.js') }}?v={{ asset_version }}"></script>
 <script src="{{ url_for('static', filename='js/ki_cards.js') }}?v={{ asset_version }}"></script>
 <script src="{{ url_for('static', filename='js/chat.js') }}?v={{ asset_version }}"></script>
+<script src="{{ url_for('static', filename='js/shell.js') }}?v={{ asset_version }}"></script>
 {% endif %}
 </body>
 </html>

@@ -178,7 +178,7 @@
         var q = new URLSearchParams();
         if (cur && cur.id) q.set('thread', cur.id);
         else if (cur && cur.project) q.set('project', cur.project);
-        history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q.toString() : ''));
+        history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q.toString() : '') + location.hash);
     }
     function reset(isNew) {
         main.classList.toggle('chat-is-new', !!isNew);
@@ -346,7 +346,7 @@
     }
     function ensureProject(mine, value) {
         if (mine.project) return Promise.resolve(true);
-        return call('POST', projectsApi, { name: nameFrom(value) }).then(function (r) {
+        return call('POST', projectsApi, { name: mine.name || nameFrom(value) }).then(function (r) {
             if (r.status !== 201) { say('[data-chat-error]', r.data.text || 'Der Chat wurde nicht angelegt.'); return false; }
             projects.unshift(r.data);
             mine.project = r.data.key;
@@ -359,7 +359,7 @@
         if (mine.draft) {
             return ensureProject(mine, value).then(function (ok) {
                 if (!ok) return false;
-                var body = { project: mine.project, kind: 'orch', goal: value };
+                var body = { project: mine.project, kind: 'orch', goal: (mine.preamble ? mine.preamble + '\n\n' : '') + value };
                 if (isAdmin && modelSel.value) { body.model = modelSel.value; if (effortSel.value) body.effort = effortSel.value; }
                 return call('POST', chatApi, body).then(function (r) {
                     if (r.status === 201) { listTag = null; pollList(); openThread(r.data.id); return true; }
@@ -422,6 +422,23 @@
             note.textContent = parts.join(' · ');
         });
     });
+
+    // The shell (shell.js) opens a chat by its name: «Brain Builder» is the Begleiter's chat. An existing project of
+    // that name opens; otherwise a draft that gets the name when the first message is sent.
+    window.KnovasChat = {
+        openNamed: function (name, hint) {
+            var p = projects.filter(function (x) { return x.name === name && x.status !== 'archived'; })[0];
+            if (p) return openProject(p.key);
+            openNew();
+            cur.name = name;
+            cur.preamble = name === 'Brain Builder' ? 'Brain Builder: Datenflüsse, Datenzugriff, Personen und Agenten dieses Mandanten. Ändere nichts ohne meine Bestätigung.' : '';
+            main.classList.remove('chat-is-new'); show($('[data-chat-empty]'), false); show($('[data-chat-head]'), true);
+            $('[data-chat-title]').textContent = name;
+            if (hint) text.placeholder = hint;
+        },
+        openNew: openNew
+    };
+    $('[data-chat-new]').addEventListener('click', function () { text.placeholder = 'Nachricht an Knovas …'; });
 
     document.addEventListener('visibilitychange', function () { if (!document.hidden) { pollList(); if (cur && !cur.draft) refreshOpen(); } });
     loadModels();

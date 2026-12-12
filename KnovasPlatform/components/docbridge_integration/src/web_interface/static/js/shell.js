@@ -1,0 +1,330 @@
+/* The one shell of the Platform (local, 12 Dec 2026; Siran: "one clean dashboard manageable from the chat view").
+ *
+ * The chat view is the only page. Its left column holds the chats and two more places: «Suchen» (an overlay over
+ * whatever is open) and «Brain Builder» (three steps in the main area: Datenflüsse, Datenzugriff, Personen und
+ * Agenten). The address says where one is: #builder/<step>, #suche, or nothing for the chat. The Builder reads
+ * GET /builder/api/overview (the tenant's groups, folder rules, people, agents and components) and the models from
+ * /chat/api/models; nothing is changed from here: a change goes through the Begleiter, the «Brain Builder» chat,
+ * which asks for a confirmation before anything is written.
+ */
+(function () {
+    'use strict';
+    var root = document.querySelector('[data-chat]');
+    if (!root) return;
+    var $ = function (sel) { return root.querySelector(sel); };
+    var main = $('[data-chat-main]'), view = $('[data-shell-view="builder"]'), body = $('[data-bb-body]');
+    var overlay = $('[data-shell-search]');
+    var data = null, loading = null, modelsList = null, step = 'fluesse', openGroup = null, folded = {};
+
+    function el(tag, text, cls) {
+        var n = document.createElement(tag);
+        if (text !== undefined && text !== null) n.textContent = text;
+        if (cls) n.className = cls;
+        return n;
+    }
+    function get(url) {
+        return fetch(url, { credentials: 'same-origin', headers: { Accept: 'application/json' } })
+            .then(function (r) { return r.json().then(function (d) { return { status: r.status, data: d }; }); })
+            .catch(function () { return { status: 599, data: {} }; });
+    }
+    function modelName(m) {
+        if (m.label) return m.label;
+        var k = String(m.key || '').replace(/^MODEL-/, '').replace(/^(anthropic|openai|mistral)-/, '');
+        return k.replace(/-(\d+)-(\d+)$/, ' $1.$2').split('-').map(function (w) {
+            return w.charAt(0).toUpperCase() + w.slice(1); }).join(' ');
+    }
+    function modelProvider(m) {
+        var k = String(m.provider || m.key || '').replace(/^MODEL-/, '');
+        return k.split('-')[0].replace(/^./, function (c) { return c.toUpperCase(); }) || '–';
+    }
+    function dot(state) { return el('span', null, 'bb-dot bb-dot-' + state); }
+
+    /* ---------------------------------------------------------------- where one is */
+    function route() {
+        var h = (location.hash || '').replace(/^#/, '');
+        var parts = h.split('/');
+        if (parts[0] === 'suche') { openSearch(); return; }
+        closeSearch(true);
+        var onBuilder = parts[0] === 'builder';
+        view.hidden = !onBuilder;
+        main.hidden = onBuilder;
+        Array.prototype.forEach.call(root.querySelectorAll('[data-shell-go]'), function (b) {
+            b.setAttribute('aria-current', b.getAttribute('data-shell-go') === parts[0] ? 'true' : 'false');
+        });
+        if (onBuilder) {
+            step = ['fluesse', 'zugriff', 'personen'].indexOf(parts[1]) >= 0 ? parts[1] : 'fluesse';
+            Array.prototype.forEach.call(view.querySelectorAll('[data-bb-tab]'), function (t) {
+                t.setAttribute('aria-selected', t.getAttribute('data-bb-tab') === step ? 'true' : 'false');
+            });
+            load().then(draw);
+        }
+    }
+    function go(hash) { if (location.hash !== hash) location.hash = hash; else route(); }
+
+    root.addEventListener('click', function (ev) {
+        var nav = ev.target.closest('[data-shell-go]');
+        if (nav) { go(nav.getAttribute('data-shell-go') === 'search' ? '#suche' : '#builder/' + step); return; }
+        var tab = ev.target.closest('[data-bb-tab]');
+        if (tab) { go('#builder/' + tab.getAttribute('data-bb-tab')); return; }
+        if (ev.target.closest('[data-chat-new]') || ev.target.closest('[data-chat-projects] .chat-item')) {
+            if (location.hash) history.pushState(null, '', location.pathname + location.search);
+            route();
+        }
+    });
+    window.addEventListener('hashchange', route);
+
+    /* ---------------------------------------------------------------- the Begleiter */
+    var GUIDE = {
+        fluesse: 'Was läuft bei den Datenflüssen nicht? Oder: welche Quelle soll neu dazukommen?',
+        zugriff: 'Wer soll was sehen oder ändern dürfen?',
+        personen: 'Wen soll ich hinzufügen, in welche Gruppe, bis wann?'
+    };
+    $('[data-bb-guide]').addEventListener('click', function () {
+        history.pushState(null, '', location.pathname + location.search);
+        route();
+        if (window.KnovasChat) window.KnovasChat.openNamed('Brain Builder', GUIDE[step]);
+        var t = $('[data-chat-text]'); if (t) t.focus();
+    });
+
+    /* ---------------------------------------------------------------- reading */
+    function load() {
+        if (data) return Promise.resolve(data);
+        if (loading) return loading;
+        body.textContent = ''; body.appendChild(el('p', 'Wird aus dem Brain gelesen …', 'bb-muted'));
+        loading = Promise.all([get(root.getAttribute('data-overview-api')), get(root.getAttribute('data-models-api'))])
+            .then(function (r) {
+                loading = null;
+                if (r[0].status !== 200) {
+                    data = { errors: { all: r[0].status === 403 ? 'Den Brain Builder öffnen Administratoren.' :
+                        'Der Brain Builder konnte nicht gelesen werden.' } };
+                } else data = r[0].data;
+                modelsList = r[1].status === 200 ? (r[1].data.models || []) : null;
+                return data;
+            });
+        return loading;
+    }
+    function refresh() { data = null; load().then(draw); }
+
+    function draw() {
+        body.textContent = '';
+        if (data.errors && data.errors.all) { body.appendChild(el('p', data.errors.all, 'bb-error')); return; }
+        ({ fluesse: drawFlows, zugriff: drawAccess, personen: drawPeople })[step]();
+        var foot = el('p', null, 'bb-foot');
+        var again = el('button', 'Neu lesen', 'bb-link'); again.type = 'button'; again.addEventListener('click', refresh);
+        foot.appendChild(el('span', 'Gelesen aus dem Brain. Ändern: über den Begleiter, mit Bestätigung. '));
+        foot.appendChild(again);
+        body.appendChild(foot);
+    }
+    function section(title, note) {
+        var s = el('section', null, 'bb-section');
+        s.appendChild(el('h2', title));
+        if (note) s.appendChild(el('p', note, 'bb-muted'));
+        body.appendChild(s);
+        return s;
+    }
+    function failed(part) {
+        var why = data.errors && data.errors[part];
+        if (why) body.appendChild(el('p', why, 'bb-error'));
+        return !!why;
+    }
+
+    /* ---------------------------------------------------------------- 1 Datenflüsse */
+    var STATE = { online: 'ok', degraded: 'warn', offline: 'bad', paused: 'off', pending: 'warn', revoked: 'off' };
+    function box(name, sub, state, cls) {
+        var b = el('div', null, 'bb-node' + (cls ? ' ' + cls : ''));
+        var head = el('div', null, 'bb-node-name');
+        if (state) head.appendChild(dot(state));
+        head.appendChild(el('span', name));
+        b.appendChild(head);
+        if (sub) b.appendChild(el('div', sub, 'bb-node-sub'));
+        return b;
+    }
+    function drawFlows() {
+        if (failed('components')) return;
+        var comps = data.components || [], sources = data.sources || [];
+        var map = el('div', null, 'bb-map');
+        var lanes = [['Bei Ihnen', []], ['Knovas (Schweiz)', []], ['Ausserhalb', []]];
+        sources.forEach(function (s) { lanes[0][1].push(box(s.name || s.key, s.kind, null, 'bb-ext')); });
+        comps.forEach(function (c) {
+            lanes[0][1].push(box(c.name, (c.kind_label || c.kind) + ' · ' + c.state_label, STATE[c.state] || 'off'));
+        });
+        if (!lanes[0][1].length) lanes[0][1].push(el('p', 'Noch keine Komponente angemeldet.', 'bb-muted'));
+        lanes[1][1].push(box('secure-api', 'nimmt signierte Aufrufe an', null));
+        lanes[1][1].push(box('Brain', 'Wissensgraph des Mandanten', null, 'bb-store'));
+        lanes[1][1].push(box('KI-Zentrum', 'Chat und Agenten', null));
+        var llm = (modelsList || []).map(modelName).join(', ');
+        lanes[2][1].push(box('Sprachmodelle', llm || 'keine eingerichtet', null, 'bb-ext'));
+        lanes.forEach(function (l, i) {
+            var lane = el('div', null, 'bb-lane');
+            lane.appendChild(el('div', l[0], 'bb-lane-title'));
+            l[1].forEach(function (n) { lane.appendChild(n); });
+            map.appendChild(lane);
+            if (i < lanes.length - 1) map.appendChild(el('div', '→', 'bb-arrow'));
+        });
+        var s = section('Datenflüsse', 'Woher Daten kommen und wohin sie gehen.');
+        s.appendChild(map);
+        var bad = comps.filter(function (c) { return c.state !== 'online'; });
+        if (bad.length) {
+            var w = section('Braucht Aufmerksamkeit');
+            var ul = el('ul', null, 'bb-list'); w.appendChild(ul);
+            bad.forEach(function (c) {
+                var li = el('li'); li.appendChild(dot(STATE[c.state] || 'off'));
+                li.appendChild(el('span', c.name + ': ' + c.state_label +
+                    (c.offline_minutes ? ' seit ' + Math.round(c.offline_minutes / 60) + ' h' : '')));
+                ul.appendChild(li);
+            });
+        }
+    }
+
+    /* ---------------------------------------------------------------- 2 Datenzugriff */
+    function groupName(id) {
+        var g = (data.access.groups || []).filter(function (x) { return x.id === id; })[0];
+        return g ? g.name : id;
+    }
+    function drawTree(nodes, into) {
+        var ul = el('ul', null, 'bb-tree');
+        nodes.forEach(function (n) {
+            var li = el('li');
+            var row = el('div', null, 'bb-tree-row' + (openGroup === n.id ? ' bb-on' : ''));
+            var kids = n.children || [];
+            var fold = el('button', kids.length ? (folded[n.id] ? '▸' : '▾') : '', 'bb-fold');
+            fold.type = 'button'; fold.disabled = !kids.length;
+            fold.setAttribute('aria-label', folded[n.id] ? 'Aufklappen' : 'Zuklappen');
+            fold.addEventListener('click', function () { folded[n.id] = !folded[n.id]; draw(); });
+            var name = el('button', n.name, 'bb-tree-name'); name.type = 'button';
+            name.addEventListener('click', function () { openGroup = openGroup === n.id ? null : n.id; draw(); });
+            var c = n.counts || {};
+            row.appendChild(fold); row.appendChild(name);
+            row.appendChild(el('span', (c.members || 0) + ' Pers.' + (c.folder_rules ? ' · ' + c.folder_rules + (c.folder_rules > 1 ? ' Regeln' : ' Regel') : ''), 'bb-muted'));
+            li.appendChild(row);
+            if (openGroup === n.id) li.appendChild(groupDetail(n.id));
+            if (kids.length && !folded[n.id]) drawTree(kids, li);
+            ul.appendChild(li);
+        });
+        into.appendChild(ul);
+    }
+    function groupDetail(gid) {
+        var a = data.access, d = el('div', null, 'bb-detail');
+        var members = (a.people || []).filter(function (p) {
+            return (p.grants || []).some(function (g) { return g.group_id === gid; });
+        });
+        d.appendChild(el('div', 'Mitglieder: ' + (members.map(function (p) { return p.name; }).join(', ') || 'niemand direkt'), 'bb-small'));
+        var rules = (a.rules || []).filter(function (r) { return (r.access_groups || []).indexOf(gid) >= 0; });
+        if (rules.length) d.appendChild(el('div', 'Regeln: ' + rules.map(ruleWhat).join(', '), 'bb-small'));
+        var types = (a.node_types || []).filter(function (t) { return t.groups.indexOf(gid) >= 0; });
+        if (types.length) d.appendChild(el('div', 'Einträge: ' + types.map(function (t) { return t.name; }).join(', '), 'bb-small'));
+        d.appendChild(el('div', 'Sieht ausserdem alles, was die Gruppen darunter sehen.', 'bb-muted bb-small'));
+        return d;
+    }
+    function ruleWhat(r) {
+        var p = r.pointer_prefix || r.prefix || '';
+        return p === '__acl_default_rule__' ? 'Alles ohne eigene Regel' : 'Ordner ' + p;
+    }
+    function table(head, rows) {
+        var t = el('table', null, 'bb-table'), tr = el('tr');
+        head.forEach(function (h) { tr.appendChild(el('th', h)); });
+        var th = el('thead'); th.appendChild(tr); t.appendChild(th);
+        var tb = el('tbody');
+        rows.forEach(function (r) {
+            var row = el('tr');
+            r.forEach(function (c) { var td = el('td'); if (c instanceof Node) td.appendChild(c); else td.textContent = c; row.appendChild(td); });
+            tb.appendChild(row);
+        });
+        t.appendChild(tb);
+        return t;
+    }
+    function drawAccess() {
+        if (failed('access')) return;
+        var a = data.access;
+        var s = section('Gruppen', 'Eine Gruppe sieht, was ihr zugeordnet ist, und alles der Gruppen darunter.');
+        drawTree(a.tree || [], s);
+        var r = section('Regeln', 'Was wem zugeordnet ist. Die Gruppe darüber sieht es mit.');
+        var rows = (a.rules || []).map(function (x) {
+            return [ruleWhat(x), (x.access_groups || []).map(groupName).join(', ')];
+        }).concat((a.node_types || []).map(function (t) {
+            return ['Einträge «' + t.name + '»', t.groups.map(groupName).join(', ')];
+        }));
+        if (rows.length) r.appendChild(table(['Was', 'Wer sieht es'], rows));
+        else r.appendChild(el('p', 'Keine Regeln: alles ist für alle Gruppen sichtbar, die es lesen dürfen.', 'bb-muted'));
+        var m = section('Modelle', 'Welche Sprachmodelle der KI-Chat verwenden darf.');
+        if (modelsList && modelsList.length) {
+            m.appendChild(table(['Modell', 'Anbieter', 'Für'], modelsList.map(function (x) {
+                return [modelName(x), modelProvider(x), x.groups && x.groups.length ? x.groups.map(groupName).join(', ') : 'alle mit KI-Chat'];
+            })));
+        } else m.appendChild(el('p', 'Keine Modelle gelesen.', 'bb-muted'));
+    }
+
+    /* ---------------------------------------------------------------- 3 Personen und Agenten */
+    function drawPeople() {
+        if (!failed('access')) {
+            var people = (data.access.people || []).slice().sort(function (x, y) { return x.name.localeCompare(y.name); });
+            var s = section('Personen', people.length + (people.length === 1 ? ' Konto' : ' Konten') + ' auf dieser Plattform.');
+            s.appendChild(table(['Name', 'Rolle', 'Gruppen'], people.map(function (p) {
+                var groups = (p.grants || []).map(function (g) {
+                    return groupName(g.group_id) + (g.ends_on ? ' (bis ' + g.ends_on.split('-').reverse().join('.') + ')' : '');
+                }).join(', ');
+                var who = el('div'); who.appendChild(el('div', p.name)); who.appendChild(el('div', p.email, 'bb-muted bb-small'));
+                return [who, (p.roles || []).join(', ') || '–', groups || '–'];
+            })));
+        }
+        if (!failed('agents')) {
+            var agents = data.agents || [];
+            var a = section('Agenten', 'Ein Agent sieht nie mehr als die Person, für die er arbeitet.');
+            if (agents.length) {
+                a.appendChild(table(['Name', 'Art', 'Handelt für', 'Stand'], agents.map(function (x) {
+                    return [x.name, x.kind_words || x.kind, x.acts_for || '–', x.revoked ? 'widerrufen' : 'aktiv'];
+                })));
+            } else a.appendChild(el('p', 'Noch keine Agenten.', 'bb-muted'));
+        }
+    }
+
+    /* ---------------------------------------------------------------- Suchen */
+    var searchFrom = '';
+    function openSearch() {
+        if (!overlay.hidden) return;
+        overlay.hidden = false;
+        var q = $('[data-shell-search-q]'); q.value = ''; q.focus();
+        $('[data-shell-search-list]').textContent = ''; $('[data-shell-search-note]').textContent = '';
+    }
+    function closeSearch(quiet) {
+        if (overlay.hidden) return;
+        overlay.hidden = true;
+        if (!quiet && location.hash === '#suche') history.back();
+    }
+    overlay.addEventListener('click', function (ev) { if (ev.target === overlay) closeSearch(); });
+    document.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Escape' && !overlay.hidden) closeSearch();
+        if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'k') { ev.preventDefault(); go('#suche'); }
+    });
+    $('[data-shell-search-form]').addEventListener('submit', function (ev) {
+        ev.preventDefault();
+        var q = $('[data-shell-search-q]').value.trim();
+        if (!q) return;
+        searchFrom = q;
+        var note = $('[data-shell-search-note]'), list = $('[data-shell-search-list]');
+        note.textContent = 'Sucht …'; list.textContent = '';
+        fetch(root.getAttribute('data-search-api'), {
+            method: 'POST', credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': root.getAttribute('data-csrf') },
+            body: JSON.stringify({ query: q, limit: 20 })
+        }).then(function (r) { return r.json().then(function (d) { return { status: r.status, data: d }; }); })
+          .catch(function () { return { status: 599, data: {} }; })
+          .then(function (r) {
+            if (searchFrom !== q) return;
+            var found = (r.data && r.data.results) || [];
+            if (r.status !== 200) { note.textContent = r.data.error || 'Die Suche hat nicht geantwortet.'; return; }
+            note.textContent = found.length ? found.length + ' Treffer' : 'Keine Treffer.';
+            found.forEach(function (x) {
+                var li = el('li');
+                li.appendChild(el('div', x.title || x.filename || x.doc_id || 'Dokument', 'shell-hit-title'));
+                var snip = x.snippet || x.content || x.text || '';
+                if (snip) li.appendChild(el('div', String(snip).slice(0, 220), 'shell-hit-text'));
+                var where = x.path || x.file_path || x.source || '';
+                if (where) li.appendChild(el('div', where, 'bb-muted bb-small'));
+                list.appendChild(li);
+            });
+        });
+    });
+
+    route();
+})();

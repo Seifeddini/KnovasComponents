@@ -29,7 +29,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Callable, Mapping, Optional
 
-from flask import (Blueprint, Response, abort, g, jsonify, redirect, render_template, request,
+from flask import (Blueprint, Response, abort, current_app, g, jsonify, redirect, render_template, request,
                    session, url_for)
 from markupsafe import Markup
 
@@ -2322,6 +2322,49 @@ def create_builder_blueprint(
             view = {"mode": mode, "error": exc.message}
         stage = STAGES[0]
         return _render("builder/access.html", stage=stage, stage_number=1, view=view)
+
+    @bp.route("/api/overview")
+    def shell_overview():
+        """Local single shell (12 Dec 2026): everything the chat view's «Brain Builder» shows, read-only, as JSON.
+
+        Three parts, each read on its own so one that fails does not hide the others: ``access`` (the tenant's group
+        tree, its folder rules and the node types each group guards, the people and their grants), ``agents`` and
+        ``components`` (what sends data to this tenant). Writes stay on the existing endpoints, behind a card."""
+        import json as _json
+
+        out: dict = {"errors": {}}
+        try:
+            backend = _access_backend("live")
+            view = _access_view("live")
+            view["rules"] = backend.rules()
+            view["node_types"] = [{"name": t.get("name"), "groups": t.get("required_groups") or []}
+                                  for t in backend.node_types() if t.get("required_groups")]
+            out["access"] = view
+        except access_rules.AccessError as exc:
+            out["errors"]["access"] = exc.message
+        except Exception as exc:  # noqa: BLE001 - the Brain did not answer: say so, show the rest
+            logger.warning("shell overview: access not readable (%s)", type(exc).__name__)
+            out["errors"]["access"] = "Die Zugriffsgruppen konnten nicht gelesen werden."
+        try:
+            from web_interface.admin_agents import agent_rows
+
+            directory = user_directory() if user_directory is not None else None
+            names = {u.id: (u.display_name or u.email) for u in (directory.list_all() if directory else [])}
+            out["agents"] = [{k: v for k, v in a.items() if k != "role_ids"} for a in agent_rows(gate.connection(), names, {})]
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("shell overview: agents not readable (%s)", type(exc).__name__)
+            out["errors"]["agents"] = "Die Agenten konnten nicht gelesen werden."
+        try:
+            store = _store()
+            out["components"] = [{k: v for k, v in r.items() if k != "settings"} for r in _component_overview(store)["rows"]]
+            workspace = _current_workspace(store) if store is not None else None
+            out["sources"] = [{"key": s.get("key"), "name": s.get("name"), "kind": s.get("kind"),
+                               "component": s.get("component")}
+                              for s in ((store.model(workspace.id) or {}).get("sources") or [])] if workspace else []
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("shell overview: components not readable (%s)", type(exc).__name__)
+            out["errors"]["components"] = "Die Komponenten konnten nicht gelesen werden."
+        return current_app.response_class(_json.dumps(out, default=str), mimetype="application/json")
 
     def _access_change(body: Mapping[str, Any]) -> dict:
         op = body.get("op")
