@@ -150,3 +150,7 @@
 .mail-meta { color: var(--k-gray-500, #64748b); font-size: .82rem; margin-bottom: 1.2rem; }
 .mail-body { white-space: pre-wrap; line-height: 1.6; font-size: .93rem; }
 .mail-bar { margin-top: 1.5rem; }
+.chat-attached { border: 1px solid var(--k-gray-200, #e2e8f0); border-radius: 12px; padding: .6rem .9rem; margin: 1rem 0;
+                 background: var(--k-gray-50, #f8fafc); font-size: .85rem; }
+.chat-attached summary { cursor: pointer; font-weight: 600; color: var(--k-gray-700, #334155); }
+.chat-attached-body { white-space: pre-wrap; line-height: 1.55; margin-top: .6rem; color: var(--k-gray-700, #334155); max-height: 16rem; overflow: auto; }

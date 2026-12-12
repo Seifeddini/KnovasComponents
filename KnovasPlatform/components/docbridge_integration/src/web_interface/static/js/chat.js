@@ -438,10 +438,16 @@
         },
         // A new chat about something brought in from elsewhere (an e-mail in the Posteingang): the preamble goes with
         // the first message, the prefill stands in the box for the person to change and send.
-        compose: function (name, preamble, prefill) {
+        compose: function (name, preamble, prefill, shown) {
             openNew();
             cur.name = name; cur.preamble = preamble || '';
             main.classList.remove('chat-is-new'); show($('[data-chat-empty]'), false); show($('[data-chat-head]'), true);
+            if (shown) {
+                var att = document.createElement('details'); att.className = 'chat-attached'; att.open = true;
+                var sum = document.createElement('summary'); sum.textContent = shown.title; att.appendChild(sum);
+                var pre = document.createElement('div'); pre.className = 'chat-attached-body'; pre.textContent = shown.body; att.appendChild(pre);
+                log.appendChild(att); show(log, true);
+            }
             $('[data-chat-title]').textContent = name;
             text.value = prefill || ''; grow(); text.focus();
         },
