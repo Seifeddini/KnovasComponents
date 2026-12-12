@@ -1,12 +1,13 @@
-/* «KI-Chat» (SS-1242 E11 M1: C7 shell, C8 projects, C9 wiring, C10 cards and panel; web_interface/chat_routes.py).
+/* «KI-Chat» (SS-1242 E11; web_interface/chat_routes.py), simplified 12 Dec 2026: one orchestrator chat per project.
  *
- * Left: the person's projects (GET /chat/api/projects), each with its pinned «Projekt-Chat» (the open thread of kind
- * orch) and its threads grouped «Braucht dich» (a card to answer), «Du bist dran» (the turn card), «Läuft», «Beendet».
+ * Left: the person's chats. Each chat is a project (GET /chat/api/projects) and its «Projekt-Chat», the open thread of
+ * kind orch; the threads that chat started fold under it while it is open. «Neuer Chat» opens an empty conversation:
+ * its first message creates the project (named after the message) and starts the project's chat with it.
  * Middle: the open chat. The transcript (/ki-threads/api/threads/<id>/transcript) gives the person's delivered
  * messages and the model's turns; the thread (…/<id>) gives the state, the open card and the messages not read yet.
  * A message goes to POST /chat/api/threads/<id>/messages with the turn card it answers (seen_question_id); a
  * question_changed answer re-reads and sends once more to the new turn (E8 O8). Any other card is answered on the
- * card (ki_cards.js), never by a message. A new chat or project chat is started with its first message.
+ * card (ki_cards.js), never by a message. Steps, cost and reads sit behind «Details».
  * Polling: the list every 5 s and the open thread every 3 s with If-None-Match (304 when nothing changed); 60 s while
  * the tab is hidden. Model text goes through KnovasMarkdown (escapes first); everything else is textContent.
  */
@@ -23,18 +24,16 @@
     var $ = function (sel) { return root.querySelector(sel); };
     var el = window.KnovasCards.el;
 
-    var STATES = { queued: 'wartet auf Start', running: 'denkt …', waiting: 'wartet auf Sie', done: 'fertig',
+    var STATES = { queued: 'startet …', running: 'denkt …', waiting: '', done: 'fertig',
                    failed: 'abgebrochen', stopped: 'angehalten' };
     var ENDED = { done: 1, failed: 1, stopped: 1 };
-    var GROUPS = [['need', 'Braucht dich'], ['turn', 'Du bist dran'], ['run', 'Läuft'], ['end', 'Beendet']];
 
     var projects = [], threads = [], listTag = null, models = [];
-    // cur: the open chat. {id, project, kind, draft: bool, tag, steps, card}
-    var cur = null, listTimer = null, openTimer = null, filter = '';
-    var collapsed = {};
+    // cur: the open chat. {id, project, kind, draft: bool, tag, steps, card, thread}
+    var cur = null, listTimer = null, openTimer = null;
 
     function show(node, on) { if (node) node.hidden = !on; }
-    function say(sel, text) { var n = $(sel); if (n) { n.textContent = text || ''; show(n, !!text); } }
+    function say(sel, value) { var n = $(sel); if (n) { n.textContent = value || ''; show(n, !!value); } }
 
     function call(method, url, body, tag) {
         var headers = { 'Accept': 'application/json' };
@@ -53,20 +52,13 @@
     function tUrl(id, tail) { return threadsApi + '/' + encodeURIComponent(id) + (tail || ''); }
     function cUrl(id, tail) { return chatApi + '/' + encodeURIComponent(id) + (tail || ''); }
 
-    // -- grouping and titles -----------------------------------------------------------------------------------
+    // -- threads ---------------------------------------------------------------------------------------------
     function cardOf(t) { return t && t.state === 'waiting' ? t.open_question : null; }
-    function group(t) {
-        if (ENDED[t.state]) return 'end';
-        var q = cardOf(t);
-        if (q) return q.kind === 'message' ? 'turn' : 'need';
-        return 'run';
-    }
+    function needsYou(t) { var q = cardOf(t); return !!q && !ENDED[t.state]; }
     function title(t) {
-        if (t.kind === 'orch') return 'Projekt-Chat';
         if (t.goal) return t.goal;
         var d = t.created_at ? new Date(t.created_at) : null;
-        return 'Chat' + (d && !isNaN(d) ? ' vom ' + d.toLocaleDateString('de-CH') + ' ' +
-            d.toLocaleTimeString('de-CH', { hour: '2-digit', minute: '2-digit' }) : '');
+        return 'Thread' + (d && !isNaN(d) ? ' vom ' + d.toLocaleDateString('de-CH') : '');
     }
     function orchOf(key) {
         var open = threads.filter(function (t) { return t.project === key && t.kind === 'orch' && !ENDED[t.state]; });
@@ -74,70 +66,52 @@
         var any = threads.filter(function (t) { return t.project === key && t.kind === 'orch'; });
         return any.length ? any[0] : null;
     }
+    function projectName(key) {
+        var p = projects.filter(function (x) { return x.key === key; })[0];
+        return p ? p.name : '';
+    }
 
-    // -- the sidebar (C7, C8) ----------------------------------------------------------------------------------
+    // -- the list of chats -----------------------------------------------------------------------------------
     function drawSide() {
         var nav = $('[data-chat-projects]');
         nav.textContent = '';
-        if (!projects.length) {
-            nav.appendChild(el('p', 'Noch kein Projekt. Legen Sie oben eines an.', 'k-muted k-small'));
-            return;
-        }
-        projects.forEach(function (p) {
-            if (filter && p.name.toLowerCase().indexOf(filter) < 0 &&
-                !threads.some(function (t) { return t.project === p.key && title(t).toLowerCase().indexOf(filter) >= 0; })) return;
-            var sec = el('section', null, 'chat-project' + (p.status === 'archived' ? ' chat-archived' : ''));
-            var head = el('button', p.name + (p.status === 'archived' ? ' (archiviert)' : ''), 'chat-project-name');
-            head.type = 'button';
-            head.setAttribute('dir', 'auto');
-            head.setAttribute('aria-expanded', collapsed[p.key] ? 'false' : 'true');
-            head.addEventListener('click', function () { collapsed[p.key] = !collapsed[p.key]; drawSide(); });
-            sec.appendChild(head);
-            if (!collapsed[p.key]) {
-                var ul = el('ul', null, 'chat-items');
-                var orch = orchOf(p.key);
-                ul.appendChild(item(orch ? orch : { project: p.key, kind: 'orch', draft: true }, 'chat-pinned'));
-                var mine = threads.filter(function (t) { return t.project === p.key && t !== orch; });
-                GROUPS.forEach(function (g) {
-                    var inG = mine.filter(function (t) {
-                        return group(t) === g[0] && (!filter || title(t).toLowerCase().indexOf(filter) >= 0);
-                    });
-                    if (!inG.length) return;
-                    ul.appendChild(el('li', g[1] + ' (' + inG.length + ')', 'chat-group chat-group-' + g[0]));
-                    inG.forEach(function (t) { ul.appendChild(item(t)); });
+        var live = projects.filter(function (p) { return p.status !== 'archived'; });
+        if (!live.length) return;
+        nav.appendChild(el('div', 'Chats', 'chat-list-label'));
+        live.forEach(function (p) {
+            var mine = threads.filter(function (t) { return t.project === p.key; });
+            var b = el('button', null, 'chat-item');
+            b.type = 'button';
+            var name = el('span', p.name, 'chat-item-title'); name.setAttribute('dir', 'auto');
+            b.appendChild(name);
+            if (mine.some(needsYou)) b.appendChild(el('span', null, 'chat-dot'));
+            else if (mine.some(function (t) { return t.state === 'running' || t.state === 'queued'; })) b.appendChild(el('span', null, 'chat-dot chat-dot-run'));
+            var open = cur && cur.project === p.key;
+            if (open && (cur.draft || cur.kind === 'orch')) b.setAttribute('aria-current', 'true');
+            b.addEventListener('click', function () { openProject(p.key); });
+            nav.appendChild(b);
+            var subs = mine.filter(function (t) { return t.kind !== 'orch'; });
+            if (open && subs.length) {
+                var sub = el('div', null, 'chat-sub');
+                subs.forEach(function (t) {
+                    var s = el('button', null, 'chat-item');
+                    s.type = 'button';
+                    var n = el('span', title(t), 'chat-item-title'); n.setAttribute('dir', 'auto');
+                    s.appendChild(n);
+                    if (needsYou(t)) s.appendChild(el('span', null, 'chat-dot'));
+                    if (cur.id === t.id) s.setAttribute('aria-current', 'true');
+                    s.addEventListener('click', function () { openThread(t.id); });
+                    sub.appendChild(s);
                 });
-                if (p.status !== 'archived') {
-                    var add = el('li');
-                    var b = el('button', '+ Neuer Chat', 'chat-item chat-add');
-                    b.type = 'button';
-                    b.addEventListener('click', function () { openDraft(p.key, 'chat'); });
-                    add.appendChild(b);
-                    ul.appendChild(add);
-                }
-                sec.appendChild(ul);
+                nav.appendChild(sub);
             }
-            nav.appendChild(sec);
         });
-    }
-    function item(t, extra) {
-        var li = el('li');
-        var b = el('button', null, 'chat-item chat-' + (t.draft ? 'draft' : group(t)) + (extra ? ' ' + extra : ''));
-        b.type = 'button';
-        var name = el('span', t.draft ? 'Projekt-Chat (neu)' : title(t), 'chat-item-title');
-        name.setAttribute('dir', 'auto');
-        b.appendChild(name);
-        if (!t.draft) b.appendChild(el('span', STATES[t.state] || t.state, 'chat-item-meta k-muted k-small'));
-        var active = cur && ((t.id && cur.id === t.id) || (t.draft && cur.draft && cur.project === t.project && cur.kind === t.kind));
-        if (active) b.setAttribute('aria-current', 'true');
-        b.addEventListener('click', function () { t.draft ? openDraft(t.project, t.kind) : openThread(t.id); });
-        li.appendChild(b);
-        return li;
     }
 
     function loadProjects() {
         return call('GET', projectsApi).then(function (r) {
             if (r.status === 200) { projects = r.data.projects || []; say('[data-chat-side-error]', ''); }
-            else say('[data-chat-side-error]', r.data.text || 'Die Projekte sind gerade nicht lesbar.');
+            else say('[data-chat-side-error]', r.data.text || 'Die Chats sind gerade nicht lesbar.');
             drawSide();
         });
     }
@@ -149,31 +123,17 @@
     }
     function scheduleList() { clearTimeout(listTimer); listTimer = setTimeout(pollList, document.hidden ? 60000 : 5000); }
 
-    var form = $('[data-chat-project-form]');
-    $('[data-chat-new-project]').addEventListener('click', function () { show(form, true); form.elements.name.focus(); });
-    $('[data-chat-project-cancel]').addEventListener('click', function () { form.reset(); show(form, false); });
-    form.addEventListener('submit', function (ev) {
-        ev.preventDefault();
-        var btn = form.querySelector('button[type=submit]');
-        btn.disabled = true;
-        call('POST', projectsApi, { name: form.elements.name.value }).then(function (r) {
-            btn.disabled = false;
-            if (r.status !== 201) { say('[data-chat-side-error]', r.data.text || 'Das Projekt wurde nicht angelegt.'); return; }
-            form.reset(); show(form, false); say('[data-chat-side-error]', '');
-            projects.unshift(r.data);
-            drawSide();
-            openDraft(r.data.key, 'orch');
-        });
-    });
-    $('[data-chat-filter]').addEventListener('input', function () { filter = this.value.trim().toLowerCase(); drawSide(); });
-
-    // -- models (admins only; Siran, 10 Dec 2026) --------------------------------------------------------------
+    // -- model and effort, inside the input (admins only; Siran, 10 Dec 2026) --------------------------------
     var modelSel = $('[data-chat-model]'), effortSel = $('[data-chat-effort]');
+    function modelLabel(m) {
+        var id = String(m.label || m.model || m.key).replace(/^MODEL-anthropic-/, '').replace(/^claude-/, '');
+        return id.replace(/-(\d+)-(\d+)$/, ' $1.$2').replace(/^./, function (c) { return c.toUpperCase(); });
+    }
     function fillEfforts(key, chosen) {
         effortSel.textContent = '';
         var m = models.filter(function (x) { return x.key === key; })[0];
         var efforts = (m && m.efforts) || [];
-        show($('[data-chat-effort-box]'), isAdmin && efforts.length > 0);
+        show(effortSel, isAdmin && efforts.length > 0);
         efforts.forEach(function (e) {
             var o = el('option', e); o.value = e;
             if (e === (chosen || (m && m.default_effort))) o.selected = true;
@@ -187,11 +147,11 @@
             models = r.data.models || [];
             modelSel.textContent = '';
             models.forEach(function (m) {
-                var o = el('option', (m.label || m.model || m.key) + (m.is_default ? ' (Standard)' : '')); o.value = m.key;
+                var o = el('option', modelLabel(m)); o.value = m.key;
                 if (m.is_default) o.selected = true;
                 modelSel.appendChild(o);
             });
-            show($('[data-chat-model-box]'), models.length > 0);
+            show(modelSel, models.length > 0);
             fillEfforts(modelSel.value);
         });
     }
@@ -200,59 +160,59 @@
         if (document.activeElement === modelSel || document.activeElement === effortSel) return;
         if (models.some(function (m) { return m.key === t.model; })) { modelSel.value = t.model; fillEfforts(t.model, t.effort); }
     }
-    function changeModel() {
-        fillEfforts(modelSel.value);
+    function patchModel(failText) {
         if (!cur || cur.draft) return;
         call('PATCH', cUrl(cur.id, '/model'), { model: modelSel.value, effort: effortSel.value || undefined }).then(function (r) {
-            say('[data-chat-error]', r.status === 200 ? '' : (r.data.text || 'Das Modell wurde nicht gewechselt.'));
+            say('[data-chat-error]', r.status === 200 ? '' : (r.data.text || failText));
         });
     }
-    modelSel.addEventListener('change', changeModel);
-    effortSel.addEventListener('change', function () {
-        if (!cur || cur.draft) return;
-        call('PATCH', cUrl(cur.id, '/model'), { model: modelSel.value, effort: effortSel.value }).then(function (r) {
-            say('[data-chat-error]', r.status === 200 ? '' : (r.data.text || 'Die Denkstufe wurde nicht gewechselt.'));
-        });
-    });
+    modelSel.addEventListener('change', function () { fillEfforts(modelSel.value); patchModel('Das Modell wurde nicht gewechselt.'); });
+    effortSel.addEventListener('change', function () { patchModel('Die Denkstufe wurde nicht gewechselt.'); });
 
-    // -- the pane (C7, C9, C10) --------------------------------------------------------------------------------
-    var log = $('[data-chat-log]'), card = $('[data-chat-card]'), composer = $('[data-chat-composer]');
-    var text = $('[data-chat-text]'), hint = $('[data-chat-hint]');
+    // -- the conversation ------------------------------------------------------------------------------------
+    var main = $('[data-chat-main]'), log = $('[data-chat-log]'), card = $('[data-chat-card]');
+    var composer = $('[data-chat-composer]'), text = $('[data-chat-text]'), hint = $('[data-chat-hint]');
+    var scroller = $('[data-chat-scroll]');
 
     function remember() {
         var q = new URLSearchParams();
         if (cur && cur.id) q.set('thread', cur.id);
-        else if (cur) { q.set('project', cur.project); q.set('neu', cur.kind); }
+        else if (cur && cur.project) q.set('project', cur.project);
         history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q.toString() : ''));
     }
-    function openPane() {
-        show($('[data-chat-empty]'), false); show(log, true); show(composer, true); show($('[data-chat-panel]'), !cur.draft);
+    function reset(isNew) {
+        main.classList.toggle('chat-is-new', !!isNew);
+        show($('[data-chat-empty]'), !!isNew); show(log, !isNew); show($('[data-chat-head]'), !isNew);
+        show($('[data-chat-panel]'), false); $('[data-chat-panel]').open = false;
         say('[data-chat-error]', '');
         log.textContent = ''; card.textContent = ''; show(card, false); card.removeAttribute('data-q');
         $('[data-chat-checklist]').textContent = ''; $('[data-chat-cost]').textContent = '';
         $('[data-chat-reads]').open = false;
-        remember(); drawSide();
-    }
-    function openDraft(project, kind) {
-        clearTimeout(openTimer);
-        if (kind === 'orch') { var existing = orchOf(project); if (existing && !ENDED[existing.state]) return openThread(existing.id); }
-        cur = { project: project, kind: kind, draft: true };
-        openPane();
-        var p = projects.filter(function (x) { return x.key === project; })[0];
-        $('[data-chat-title]').textContent = (kind === 'orch' ? 'Projekt-Chat' : 'Neuer Chat') + (p ? ' · ' + p.name : '');
-        $('[data-chat-state]').textContent = kind === 'orch'
-            ? 'Der Projekt-Chat plant mit Ihnen, startet Threads und fasst ihre Ergebnisse zusammen.'
-            : 'Ein Chat in diesem Projekt. Er liest im Brain und nennt seine Quellen.';
-        var sel = $('[data-chat-new-kind]'); show(sel, kind !== 'orch'); sel.value = '';
         show($('[data-chat-stop]'), false);
-        setComposer(true, kind === 'task' ? 'Beschreiben Sie das Ziel der Aufgabe. Der Thread arbeitet es ab und meldet sich.' : '');
+        setComposer(true, '');
+    }
+    function openNew() {
+        clearTimeout(openTimer);
+        cur = { project: null, kind: 'orch', draft: true };
+        reset(true); remember(); drawSide();
+        text.focus();
+    }
+    function openProject(key) {
+        var existing = orchOf(key);
+        if (existing) return openThread(existing.id);
+        clearTimeout(openTimer);
+        cur = { project: key, kind: 'orch', draft: true };
+        reset(false);
+        $('[data-chat-title]').textContent = projectName(key);
+        $('[data-chat-state]').textContent = '';
+        remember(); drawSide();
         text.focus();
     }
     function openThread(id) {
         clearTimeout(openTimer);
         cur = { id: id, tag: null, steps: -1, card: null, kind: null };
-        openPane();
-        show($('[data-chat-new-kind]'), false);
+        reset(false);
+        remember(); drawSide();
         refreshOpen();
     }
     function scheduleOpen() {
@@ -269,19 +229,20 @@
             if (r.status !== 200) { say('[data-chat-error]', r.data.text || 'Der Chat ist nicht lesbar.'); return; }
             mine.tag = r.etag;
             var t = r.data;
+            var first = mine.kind === null;
             mine.kind = t.kind; mine.project = t.project; mine.thread = t;
+            if (first) drawSide();
             drawHead(t); drawPanel(t); syncModel(t);
             if (t.steps !== mine.steps) { mine.steps = t.steps; loadTranscript(); } else drawPending(t);
             drawCard(t);
         }).then(scheduleOpen, scheduleOpen);
     }
     function drawHead(t) {
-        var p = projects.filter(function (x) { return x.key === t.project; })[0];
-        $('[data-chat-title]').textContent = title(t) + (p ? ' · ' + p.name : '');
-        var state = STATES[t.state] || t.state;
-        if (t.end_reason) state += ' · ' + t.end_reason;
-        $('[data-chat-state]').textContent = state;
-        show($('[data-chat-stop]'), !ENDED[t.state]);
+        $('[data-chat-title]').textContent = t.kind === 'orch' ? projectName(t.project) : title(t);
+        $('[data-chat-state]').textContent = (STATES[t.state] || '') + (t.end_reason ? ' · ' + t.end_reason : '');
+        var running = t.state === 'running' || t.state === 'queued';
+        show($('[data-chat-stop]'), running);
+        show($('[data-chat-send]'), !running);
     }
     function drawPanel(t) {
         var ol = $('[data-chat-checklist]'); ol.textContent = '';
@@ -290,27 +251,28 @@
             if (c.state === 'current') li.setAttribute('aria-current', 'step');
             ol.appendChild(li);
         });
-        if (!(t.checklist || []).length) ol.appendChild(el('li', 'Keine Schritte.', 'k-muted'));
         var used = (t.models_used || []).map(function (m) { return m.model; }).join(', ');
         $('[data-chat-cost]').textContent = t.steps + ' Schritte · CHF ' + Number(t.spent_chf || 0).toFixed(2) +
-            ' von ' + Number(t.budget_chf || 0).toFixed(2) + (used ? ' · ' + used : (t.model ? ' · ' + t.model : ''));
+            (used ? ' · ' + used : (t.model ? ' · ' + t.model : ''));
+        show($('[data-chat-panel]'), true);
     }
 
-    function bubble(who, textValue, note) {
+    function bubble(who, value, note) {
         var li = el('li', null, 'chat-msg chat-msg-' + who);
         if (who === 'model') {
             var div = el('div', null, 'chat-md'); div.setAttribute('dir', 'auto');
-            div.innerHTML = window.KnovasMarkdown.render(textValue || '');    // escaped first in markdown.js
+            div.innerHTML = window.KnovasMarkdown.render(value || '');    // escaped first in markdown.js
             Array.prototype.forEach.call(div.querySelectorAll('a'), function (a) {
                 try { a.after(document.createTextNode(' (' + new URL(a.href).host + ')')); } catch (e) { /* keep */ }
             });
             li.appendChild(div);
         } else {
-            var p = el('p', textValue); p.setAttribute('dir', 'auto'); li.appendChild(p);
+            var p = el('p', value); p.setAttribute('dir', 'auto'); li.appendChild(p);
         }
-        if (note) li.appendChild(el('p', note, 'chat-msg-note k-muted k-small'));
+        if (note) li.appendChild(el('p', note, 'chat-msg-note'));
         return li;
     }
+    function toBottom() { scroller.scrollTop = scroller.scrollHeight; }
     function loadTranscript() {
         var mine = cur;
         call('GET', tUrl(mine.id, '/transcript')).then(function (r) {
@@ -323,30 +285,28 @@
                                            s.from === 'person' ? null : 'vom Projekt-Chat'));
                 } else if (s.kind === 'model_turn') {
                     if (s.text) log.appendChild(bubble('model', s.text));
-                    (s.tools || []).forEach(function (name) {
-                        log.appendChild(el('li', 'liest im Brain: ' + name, 'chat-tool k-muted k-small'));
-                    });
+                    if ((s.tools || []).length) log.appendChild(el('li', 'liest im Brain: ' + s.tools.join(', '), 'chat-tool'));
                 } else if (s.kind === 'tool_result') {
                     var bad = (s.results || []).filter(function (x) { return x.is_error; });
                     if (bad.length) log.appendChild(el('li', bad.map(function (x) { return x.tool; }).join(', ') +
-                        ': ohne Ergebnis', 'chat-tool chat-tool-error k-small'));
+                        ': ohne Ergebnis', 'chat-tool chat-tool-error'));
                 }
             });
             drawPending(mine.thread);
-            log.scrollTop = log.scrollHeight;
-            log.lastChild && log.lastChild.scrollIntoView && log.lastChild.scrollIntoView({ block: 'end' });
+            toBottom();
         });
     }
     function drawPending(t) {
         Array.prototype.forEach.call(log.querySelectorAll('.chat-pending'), function (n) { n.remove(); });
         if (!t) return;
         (t.messages || []).forEach(function (m) {
-            var li = bubble('person', m.text, m.status === 'discarded' ? 'nicht mehr gelesen' : 'noch nicht gelesen');
+            var li = bubble('person', m.text, m.status === 'discarded' ? 'nicht mehr gelesen' : null);
             li.classList.add('chat-pending');
             log.appendChild(li);
         });
         if (t.state === 'running' || t.state === 'queued') {
-            log.appendChild(el('li', t.state === 'running' ? 'denkt …' : 'startet gleich …', 'chat-pending chat-typing k-muted'));
+            log.appendChild(el('li', t.state === 'running' ? 'denkt …' : 'startet …', 'chat-pending chat-typing'));
+            toBottom();
         }
     }
 
@@ -356,7 +316,7 @@
     }
     function drawCard(t) {
         var q = cardOf(t);
-        if (ENDED[t.state]) setComposer(false, 'Der Chat ist beendet. Weiterführen kommt mit dem nächsten Ausbau; starten Sie sonst einen neuen Chat.');
+        if (ENDED[t.state]) setComposer(false, 'Beendet. Starten Sie einen neuen Chat.');
         else if (q && q.kind !== 'message') setComposer(false, 'Bitte zuerst die Frage oben beantworten.');
         else setComposer(true, '');
         cur.card = q;
@@ -377,18 +337,36 @@
                 card.removeAttribute('data-q'); mine.tag = null; refreshOpen(); listTag = null; pollList();
             });
         });
+        toBottom();
     }
 
+    function nameFrom(value) {
+        var words = value.replace(/\s+/g, ' ').trim().split(' ').slice(0, 7).join(' ');
+        return (words.length > 60 ? words.slice(0, 60) + '…' : words) || 'Neuer Chat';
+    }
+    function ensureProject(mine, value) {
+        if (mine.project) return Promise.resolve(true);
+        return call('POST', projectsApi, { name: nameFrom(value) }).then(function (r) {
+            if (r.status !== 201) { say('[data-chat-error]', r.data.text || 'Der Chat wurde nicht angelegt.'); return false; }
+            projects.unshift(r.data);
+            mine.project = r.data.key;
+            drawSide();
+            return true;
+        });
+    }
     function send(value, retried) {
         var mine = cur;
         if (mine.draft) {
-            var body = { project: mine.project, kind: mine.kind, goal: value };
-            if (isAdmin && modelSel.value) { body.model = modelSel.value; if (effortSel.value) body.effort = effortSel.value; }
-            return call('POST', chatApi, body).then(function (r) {
-                if (r.status === 201) { listTag = null; pollList(); openThread(r.data.id); return true; }
-                if (r.data.reason === 'orchestrator_exists') { listTag = null; pollList().then(function () { openDraft(mine.project, 'orch'); }); }
-                say('[data-chat-error]', r.data.text || 'Der Chat wurde nicht gestartet.');
-                return false;
+            return ensureProject(mine, value).then(function (ok) {
+                if (!ok) return false;
+                var body = { project: mine.project, kind: 'orch', goal: value };
+                if (isAdmin && modelSel.value) { body.model = modelSel.value; if (effortSel.value) body.effort = effortSel.value; }
+                return call('POST', chatApi, body).then(function (r) {
+                    if (r.status === 201) { listTag = null; pollList(); openThread(r.data.id); return true; }
+                    if (r.data.reason === 'orchestrator_exists') { listTag = null; pollList().then(function () { openProject(mine.project); }); }
+                    say('[data-chat-error]', r.data.text || 'Der Chat wurde nicht gestartet.');
+                    return false;
+                });
             });
         }
         var q = mine.card;
@@ -405,24 +383,29 @@
             return false;
         });
     }
+    function grow() { text.style.height = 'auto'; text.style.height = Math.min(text.scrollHeight, 224) + 'px'; }
+    text.addEventListener('input', grow);
     composer.addEventListener('submit', function (ev) {
         ev.preventDefault();
         var value = text.value.trim();
-        if (!value || !cur) return;
+        if (!value) return;
+        if (!cur) openNew();
         setComposer(false, 'wird gesendet …');
         send(value).then(function (ok) {
-            if (ok) text.value = '';
-            if (cur && cur.draft) setComposer(true, '');
-            else if (cur && cur.thread) drawCard(cur.thread); else setComposer(true, '');
+            if (ok) { text.value = ''; grow(); }
+            if (cur && cur.thread) drawCard(cur.thread); else setComposer(true, '');
             text.focus();
         });
     });
     text.addEventListener('keydown', function (ev) {
-        if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); composer.requestSubmit ? composer.requestSubmit() : composer.dispatchEvent(new Event('submit')); }
+        if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) {
+            ev.preventDefault();
+            composer.requestSubmit ? composer.requestSubmit() : composer.dispatchEvent(new Event('submit'));
+        }
     });
-    $('[data-chat-new-kind]').addEventListener('change', function () { if (this.value && cur) openDraft(cur.project, this.value); });
+    $('[data-chat-new]').addEventListener('click', openNew);
     $('[data-chat-stop]').addEventListener('click', function () {
-        if (!cur || cur.draft || !window.confirm('Diesen Chat wirklich anhalten?')) return;
+        if (!cur || cur.draft) return;
         call('POST', tUrl(cur.id, '/stop'), {}).then(function () { cur.tag = null; refreshOpen(); listTag = null; pollList(); });
     });
     $('[data-chat-reads]').addEventListener('toggle', function () {
@@ -442,9 +425,10 @@
 
     document.addEventListener('visibilitychange', function () { if (!document.hidden) { pollList(); if (cur && !cur.draft) refreshOpen(); } });
     loadModels();
+    openNew();
     loadProjects().then(pollList).then(function () {
         var q = new URLSearchParams(location.search);
         if (q.get('thread')) openThread(q.get('thread'));
-        else if (q.get('project')) openDraft(q.get('project'), q.get('neu') === 'chat' || q.get('neu') === 'task' ? q.get('neu') : 'orch');
+        else if (q.get('project')) openProject(q.get('project'));
     });
 })();

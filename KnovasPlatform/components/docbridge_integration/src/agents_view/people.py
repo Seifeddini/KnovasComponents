@@ -117,10 +117,30 @@ class PersonDirectory:
             return by_email, by_key
 
     def person_for(self, email: str, reader: str = "") -> Optional[str]:
-        return self._map(reader)[0].get(str(email or "").strip().lower())
+        local = _local_people()
+        address = str(email or "").strip().lower()
+        if address in local:
+            return local[address]
+        return self._map(reader)[0].get(address)
 
     def email_of(self, key: str, reader: str = "") -> Optional[str]:
+        for address, person in _local_people().items():
+            if person == key:
+                return address
         return self._map(reader)[1].get(key)
+
+
+def _local_people() -> Dict[str, str]:
+    """Local development only (branch local/platform-live): LOCAL_PERSON_MAP="a@b.ch=PERS-x;c@d.ch=PERS-y" maps a
+    local account to its Brain Person while the Knovas tenant's Persons carry no ``email`` fact yet."""
+    import os
+
+    out: Dict[str, str] = {}
+    for pair in (os.environ.get("LOCAL_PERSON_MAP") or "").split(";"):
+        address, _, person = pair.partition("=")
+        if address.strip() and _PERSON.match(person.strip()):
+            out[address.strip().lower()] = person.strip()
+    return out
 
 
 _PERSON = re.compile(r"^PERS-[A-Za-z0-9._-]+$")

@@ -30,6 +30,9 @@ class AgentsClient:
     def call(self, method: str, path: str, *, token: str, body: Optional[Dict[str, Any]] = None,
              params: Optional[Dict[str, Any]] = None, etag: Optional[str] = None, template: str = "") -> Answer:
         endpoint = f"{self._prefix}{path}"
+        # Local development: AGENTS_URL may name a whole address (http://127.0.0.1:5882/agents/v1), a local
+        # Agents service behind a local stand-in for the secured-gateway, instead of a path on api.base_url.
+        base = "" if self._prefix.startswith(("http://", "https://")) else self._api.base_url
         headers = {"Content-Type": "application/json", "X-Knovas-Caller": token}
         if etag:
             headers["If-None-Match"] = etag
@@ -38,7 +41,7 @@ class AgentsClient:
             if callable(ensure):
                 ensure()
             response = self._api._send(method, self._prefix + (template or path),
-                                       url=f"{self._api.base_url}{endpoint}", json=body, params=params,
+                                       url=f"{base}{endpoint}", json=body, params=params,
                                        headers=headers, timeout=TIMEOUT_SECONDS, allow_redirects=False)
         except Exception as exc:  # noqa: BLE001 - no answer: one fixed status, the class logged
             logger.warning("Agents %s %s: no answer (%s)", method, template or "-", type(exc).__name__)
