@@ -104,7 +104,11 @@ def create_project(client: Any, *, name: str, person: str, today: Optional[date]
         raise LookupError("project_type_missing")
     key = project_key(name)
     node = client.graph_create_node(name, node_type_id=type_id)
-    node_id = str((node or {}).get("id") or (node or {}).get("node_id") or "")
+    # The Core answers {"node": {...}} (as approved_writes.py and builder/run_event.py read it); a bare id is kept
+    # for older answers. Reading only the top level left a Project node without facts behind (12 Dec 2026).
+    body = node or {}
+    inner = body.get("node") or (body.get("data") or {}).get("node") or body
+    node_id = str(inner.get("id") or inner.get("node_id") or "")
     if not node_id:
         raise LookupError("node_refused")
     facts = [("key", key), ("status", "active"), ("created_by", person)]
