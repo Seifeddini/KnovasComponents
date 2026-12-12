@@ -91,3 +91,19 @@
 .shell-hit-title { font-weight: 500; font-size: .95rem; }
 .shell-hit-text { font-size: .85rem; color: var(--k-gray-600, #475569); margin-top: .15rem; }
 @media (max-width: 900px) { .bb-map { grid-template-columns: 1fr; } .bb-arrow { transform: rotate(90deg); justify-self: center; } }
+
+/* Datenflüsse in regions (12 Dec): Knovas one box in the middle, the rest in regions that fold. */
+.bb-col { display: flex; flex-direction: column; gap: .6rem; min-width: 0; }
+.bb-col-core { align-self: center; }
+.bb-node.bb-core { background: var(--k-navy, #0a1628); border-color: var(--k-navy, #0a1628); color: #fff; padding: .9rem 1rem; }
+.bb-node.bb-core .bb-node-sub { color: rgba(255, 255, 255, .7); }
+.bb-region { background: var(--k-gray-50, #f8fafc); border: 1px solid var(--k-gray-200, #e2e8f0); border-radius: 12px; }
+.bb-region-head { display: flex; align-items: center; gap: .45rem; padding: .55rem .7rem; cursor: pointer; list-style: none;
+                  font-size: .85rem; font-weight: 600; color: var(--k-gray-700, #334155); }
+.bb-region-head::-webkit-details-marker { display: none; }
+.bb-region-head::before { content: '▸'; color: var(--k-gray-400, #94a3b8); font-size: .75rem; }
+.bb-region[open] > .bb-region-head::before { content: '▾'; }
+.bb-region-title { flex: 1; }
+.bb-region-count { font-weight: 400; font-size: .78rem; color: var(--k-gray-500, #64748b); background: #fff;
+                   border: 1px solid var(--k-gray-200, #e2e8f0); border-radius: 999px; padding: 0 .45rem; }
+.bb-region-body { display: flex; flex-direction: column; gap: .45rem; padding: 0 .7rem .7rem; }

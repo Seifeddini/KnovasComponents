@@ -139,29 +139,53 @@
         if (sub) b.appendChild(el('div', sub, 'bb-node-sub'));
         return b;
     }
+    // Regions (Siran, 12 Dec): Knovas itself is one box; everything else sits in regions that fold, one per site of
+    // the customer and one for what is outside. A folded region keeps its name, its count and its worst state.
+    var closedRegions = {};
+    var WORSE = ['bad', 'warn', 'off', 'ok'];
+    function region(id, title, nodes, states) {
+        var d = el('details', null, 'bb-region');
+        d.open = !closedRegions[id];
+        d.addEventListener('toggle', function () { closedRegions[id] = !d.open; });
+        var sum = el('summary', null, 'bb-region-head');
+        var worst = WORSE.filter(function (w) { return states.indexOf(w) >= 0; })[0];
+        if (worst) sum.appendChild(dot(worst));
+        sum.appendChild(el('span', title, 'bb-region-title'));
+        sum.appendChild(el('span', String(nodes.length), 'bb-region-count'));
+        d.appendChild(sum);
+        var inner = el('div', null, 'bb-region-body');
+        nodes.forEach(function (n) { inner.appendChild(n); });
+        if (!nodes.length) inner.appendChild(el('p', 'Noch nichts angemeldet.', 'bb-muted'));
+        d.appendChild(inner);
+        return d;
+    }
     function drawFlows() {
         if (failed('components')) return;
         var comps = data.components || [], sources = data.sources || [];
-        var map = el('div', null, 'bb-map');
-        var lanes = [['Bei Ihnen', []], ['Knovas (Schweiz)', []], ['Ausserhalb', []]];
-        sources.forEach(function (s) { lanes[0][1].push(box(s.name || s.key, s.kind, null, 'bb-ext')); });
+        var sites = {}, order = [];
+        function at(name) { if (!sites[name]) { sites[name] = { nodes: [], states: [] }; order.push(name); } return sites[name]; }
         comps.forEach(function (c) {
-            lanes[0][1].push(box(c.name, (c.kind_label || c.kind) + ' · ' + c.state_label, STATE[c.state] || 'off'));
+            var r = at(c.site || 'Bei Ihnen'), st = STATE[c.state] || 'off';
+            r.nodes.push(box(c.name, (c.kind_label || c.kind) + ' · ' + c.state_label, st)); r.states.push(st);
         });
-        if (!lanes[0][1].length) lanes[0][1].push(el('p', 'Noch keine Komponente angemeldet.', 'bb-muted'));
-        lanes[1][1].push(box('secure-api', 'nimmt signierte Aufrufe an', null));
-        lanes[1][1].push(box('Brain', 'Wissensgraph des Mandanten', null, 'bb-store'));
-        lanes[1][1].push(box('KI-Zentrum', 'Chat und Agenten', null));
-        var llm = (modelsList || []).map(modelName).join(', ');
-        lanes[2][1].push(box('Sprachmodelle', llm || 'keine eingerichtet', null, 'bb-ext'));
-        lanes.forEach(function (l, i) {
-            var lane = el('div', null, 'bb-lane');
-            lane.appendChild(el('div', l[0], 'bb-lane-title'));
-            l[1].forEach(function (n) { lane.appendChild(n); });
-            map.appendChild(lane);
-            if (i < lanes.length - 1) map.appendChild(el('div', '→', 'bb-arrow'));
-        });
-        var s = section('Datenflüsse', 'Woher Daten kommen und wohin sie gehen.');
+        sources.forEach(function (s) { at('Bei Ihnen').nodes.push(box(s.name || s.key, s.kind, null, 'bb-ext')); });
+        if (!order.length) at('Bei Ihnen');
+
+        var map = el('div', null, 'bb-map');
+        var left = el('div', null, 'bb-col');
+        order.forEach(function (name) { left.appendChild(region('site:' + name, name, sites[name].nodes, sites[name].states)); });
+        map.appendChild(left);
+        map.appendChild(el('div', '→', 'bb-arrow'));
+        var mid = el('div', null, 'bb-col bb-col-core');
+        mid.appendChild(box('Knovas (Schweiz)', 'nimmt signierte Daten an, hält das Brain, beantwortet Chat und Agenten', null, 'bb-core'));
+        map.appendChild(mid);
+        map.appendChild(el('div', '→', 'bb-arrow'));
+        var right = el('div', null, 'bb-col');
+        var llm = (modelsList || []).map(function (m) { return box(modelName(m), modelProvider(m), null, 'bb-ext'); });
+        right.appendChild(region('out:models', 'Sprachmodelle', llm, []));
+        map.appendChild(right);
+
+        var s = section('Datenflüsse', 'Woher Daten kommen und wohin sie gehen. Bereiche lassen sich auf- und zuklappen.');
         s.appendChild(map);
         var bad = comps.filter(function (c) { return c.state !== 'online'; });
         if (bad.length) {
