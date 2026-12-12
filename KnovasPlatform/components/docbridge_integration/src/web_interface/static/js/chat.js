@@ -89,7 +89,10 @@
         var mainBtn = $('[data-chat-new]');
         var onMain = cur && !cur.overview && !cur.artifact && (cur.draft || cur.kind === 'orch');
         if (onMain) mainBtn.setAttribute('aria-current', 'true'); else mainBtn.removeAttribute('aria-current');
-        var subs = mp ? threads.filter(function (t) { return t.project === mp.key && t.kind !== 'orch'; }) : [];
+        $('[data-chat-restart]').hidden = !(onMain && !cur.draft);
+        // The threads of the current conversation; the overview («alle ansehen») shows every thread.
+        var conv = mp && !(cur && cur.draft) ? orchOf(mp.key) : null;
+        var subs = conv ? threads.filter(function (t) { return t.started_by === conv.id && t.kind !== 'orch'; }) : [];
         var all = el('button', null, 'chat-list-label chat-list-all'); all.type = 'button';
         all.appendChild(el('span', 'Threads'));
         var waiting = subs.filter(needsYou).length;
@@ -142,7 +145,7 @@
     function threadArtifacts(t) {
         var mine = artifacts.filter(function (a) { return a.thread_id === t.id; });
         if (!mine.length) return;
-        var li = el('li', null, 'chat-threads');
+        var li = el('li', null, 'chat-threads chat-arts');
         mine.forEach(function (a) {
             var b = el('button', null, 'chat-thread-card'); b.type = 'button';
             b.appendChild(el('span', '\u{1F4C4} ' + a.title, 'chat-thread-title'));
@@ -270,8 +273,8 @@
     }
 
     // The threads the orchestrator started, as cards in its chat (newest last).
-    function threadCards(project) {
-        var subs = threads.filter(function (t) { return t.project === project && t.kind !== 'orch'; }).slice().reverse();
+    function threadCards(orchId) {
+        var subs = threads.filter(function (t) { return t.started_by === orchId && t.kind !== 'orch'; }).slice().reverse();
         if (!subs.length) return null;
         var li = el('li', null, 'chat-threads');
         subs.forEach(function (t) {
@@ -508,9 +511,9 @@
         });
     }
     function drawThreadCards() {
-        Array.prototype.forEach.call(log.querySelectorAll('.chat-threads'), function (n) { n.remove(); });
-        if (!cur || cur.kind !== 'orch' || !cur.project) return;
-        var cards = threadCards(cur.project);
+        Array.prototype.forEach.call(log.querySelectorAll('.chat-threads:not(.chat-arts)'), function (n) { n.remove(); });
+        if (!cur || cur.kind !== 'orch' || !cur.id) return;
+        var cards = threadCards(cur.id);
         if (!cards) return;
         var pend = log.querySelector('.chat-pending');
         if (pend) log.insertBefore(cards, pend); else log.appendChild(cards);
@@ -639,6 +642,18 @@
         }
     });
     $('[data-chat-new]').addEventListener('click', openNew);
+    // «Neu beginnen»: a fresh conversation (a new orchestrator in the same chat); the old one and its threads stay
+    // in the overview. For a clean start, e.g. before a demo.
+    $('[data-chat-restart]').addEventListener('click', function () {
+        if (!cur || cur.kind !== 'orch' || cur.draft) { openNew(); return; }
+        if (!window.confirm('Neues Gespräch beginnen? Das bisherige und seine Threads bleiben unter «Threads».')) return;
+        var old = cur;
+        call('POST', tUrl(old.id, '/stop'), {}).then(function () {
+            clearTimeout(openTimer);
+            cur = { project: old.project, kind: 'orch', draft: true, name: MAIN_NAME };
+            reset(true); history.replaceState(null, '', location.pathname); listTag = null; pollList(); drawSide(); text.focus();
+        });
+    });
     $('[data-chat-stop]').addEventListener('click', function () {
         if (!cur || cur.draft) return;
         call('POST', tUrl(cur.id, '/stop'), {}).then(function () { cur.tag = null; refreshOpen(); listTag = null; pollList(); });
