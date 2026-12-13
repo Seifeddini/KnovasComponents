@@ -63,7 +63,9 @@
 
     // -- threads ---------------------------------------------------------------------------------------------
     function cardOf(t) { return t && t.state === 'waiting' ? t.open_question : null; }
-    function needsYou(t) { var q = cardOf(t); return !!q && !ENDED[t.state]; }
+    // A thread started by the chat asks the chat, not the person (Siran, 13 Dec 2026): the chat answers or asks here.
+    function asksChat(t) { return !!t.started_by && t.kind !== 'orch'; }
+    function needsYou(t) { var q = cardOf(t); return !!q && !ENDED[t.state] && !asksChat(t); }
     function title(t) {
         if (t.title) return t.title;
         if (t.goal) return t.goal;
@@ -123,8 +125,10 @@
     }
     function drawSideArtifacts(nav) {
         var mine = myArtifacts();
-        if (!mine.length) return;
-        nav.appendChild(el('div', 'Artefakte', 'chat-list-label'));
+        var lab = el('div', null, 'chat-list-label chat-list-all');
+        lab.appendChild(el('span', 'Artefakte'));
+        if (!mine.length) lab.appendChild(el('span', 'noch keine', 'chat-list-all-hint'));
+        nav.appendChild(lab);
         mine.forEach(function (a) {
             var b = el('button', null, 'chat-item chat-art-item'); b.type = 'button';
             b.appendChild(el('span', a.title, 'chat-item-title'));
@@ -227,6 +231,8 @@
     }
     function waitsOn(t) {
         var q = cardOf(t);
+        if (q && !ENDED[t.state] && asksChat(t)) return 'Frage an den Knovas-Chat' +
+            (q.question ? ': ' + String(q.question).slice(0, 140) : '');
         if (q && !ENDED[t.state]) return (q.kind === 'message' ? 'Wartet auf Ihre Nachricht' : 'Wartet auf Ihre Antwort') +
             (q.question ? ': ' + String(q.question).slice(0, 140) : '');
         if (t.state === 'running') return 'arbeitet …';
