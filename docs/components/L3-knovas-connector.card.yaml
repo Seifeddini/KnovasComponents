@@ -91,6 +91,10 @@ operations:
   name: POST /sync/reextract/requeue
   entrance: http
   ref: POST /sync/reextract/requeue @KnovasConnector/src/app.py#app
+- id: http.POST.sync.reconcile
+  name: POST /sync/reconcile - re-send the synced documents Knovas does not hold, by their count
+  entrance: http
+  ref: POST /sync/reconcile @KnovasConnector/src/app.py#app
 - id: http.POST.sync.removals.approve
   name: POST /sync/removals/approve - a person approves the removals the deletion guard held, by their count
   entrance: http
@@ -153,6 +157,47 @@ contract:
         checks:
         - TestRemovals::test_a_document_deleted_at_the_source_is_shown_and_then_removed
         - TestRemovals::test_too_many_removals_are_held_and_the_uploads_still_go
+  http.POST.sync.reconcile:
+    needs:
+    - id: L3-KNOVAS-CONNECTOR/http.POST.sync.reconcile/N-1
+      statement: 'An operator or a tenant admin of the same origin, as for the other sync controls; a JSON body with
+        optional since and until (ISO 8601, on the upload time) and, to apply, count: the missing count of the dry run.'
+      risk_class: standard
+      evidence:
+      - kind: test
+        ref: KnovasConnector/tests/integration/test_sync_reconcile_route.py
+        checks:
+        - test_the_route_is_gated
+        - test_bad_bodies_are_refused
+    promises:
+    - id: L3-KNOVAS-CONNECTOR/http.POST.sync.reconcile/P-1
+      statement: 'Walks Knovas''s whole document inventory (GET /secured/documents, active) and answers the counts of
+        tracked documents, those in the window, those Knovas holds and those it does not; with the dry run''s count it
+        forgets exactly the missing uploads in the sync state and wakes the worker, which sends them again (SS-875).'
+      risk_class: standard
+      evidence:
+      - kind: test
+        ref: KnovasConnector/tests/integration/test_sync_reconcile_route.py
+        checks:
+        - test_dry_run_then_apply_with_its_count
+      - kind: test
+        ref: KnovasConnector/tests/unit/test_reconcile.py
+        checks:
+        - test_the_window_counts_only_uploads_inside_it_and_skips_never_uploaded
+        - test_an_apply_forgets_exactly_the_missing_uploads
+    always:
+    - id: L3-KNOVAS-CONNECTOR/http.POST.sync.reconcile/A-1
+      statement: Changes nothing when a page of the inventory fails, the walk is too long, or the count is not the
+        missing count now; answers and logs carry counts only, never a path or a pointer.
+      risk_class: standard
+      evidence:
+      - kind: test
+        ref: KnovasConnector/tests/unit/test_reconcile.py
+        checks:
+        - test_a_failed_page_refuses_rather_than_reads_as_empty
+        - test_a_failed_walk_applies_nothing
+        - test_an_apply_needs_the_dry_runs_count
+        - test_a_dry_run_changes_nothing_and_logs_counts_only
   http.POST.sync.removals.approve:
     needs:
     - id: L3-KNOVAS-CONNECTOR/http.POST.sync.removals.approve/N-1
