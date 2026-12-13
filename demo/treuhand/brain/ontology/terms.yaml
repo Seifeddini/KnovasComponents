@@ -10,6 +10,11 @@ common_attributes:
 - {name: source_version, datatype: text}
 - {name: provenance, datatype: text}
 node_types:
+- name: Person
+  description: Eine Person mit Login (E-Mail), die Platform und KI-Chat nutzt; verweist auf ihren Mitarbeiter-Eintrag.
+  id_prefixes: ['^PERS-']
+  attributes:
+  - {name: email, datatype: text}
 - name: Firma
   description: Die Treuhandfirma selbst, Wurzel der Übersicht.
   id_prefixes: ['^FIRMA$']
@@ -93,3 +98,10 @@ node_types:
   - {name: datum, datatype: date}
   - {name: inhalt, datatype: text}
   - {name: pfad, datatype: text}
+- name: Project
+  description: Eine Arbeit, die eine Person oder der KI-Orchestrator im KI-Chat eröffnet. Wird von der Plattform geschrieben, nicht aus der Praxissoftware.
+  id_prefixes: ['^PROJ-[a-z0-9-]+$']
+  attributes:
+  - {name: status, datatype: enum, enum_values: [active, archived], required: true}
+  - {name: created_by, datatype: text, required: true}
+  - {name: created_on, datatype: date}

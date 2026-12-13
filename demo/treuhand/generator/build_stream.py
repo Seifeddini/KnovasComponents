@@ -107,6 +107,9 @@ def build(today: dt.date):
                                          "stundenansatz": ansatz, "austritt": d(exits[k]) if k in exits else None,
                                          "email": f"{k.lower()}@arvenhof.example"},
               [("gehoert_zu", FIRM)])
+        # The Platform finds its user as a Person (PERS-*, with email): one per staff member, linked to the record.
+        s.rec("person", f"PERS-{k.lower()}", {"name": name, "email": f"{k.lower()}@arvenhof.example"},
+              [("ist_mitarbeiter", f"MA-{k}")])
 
     weisungen = [
         ("W-01", "Weisung 01 Mandatsannahme",
@@ -383,7 +386,13 @@ def main():
     a = ap.parse_args()
     today = dt.date.fromisoformat(a.today)
     recs, info = build(today)
-    Path(a.out).write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in recs), encoding="utf-8")
+    import hashlib, datetime as _dt
+    gen_id = hashlib.sha256("\n".join(sorted(f"{r['external_id']}@{r['version']}" for r in recs)).encode()).hexdigest()[:24]
+    msgs = recs + [
+        {"type": "generation", "source": SOURCE, "payload": {"id": gen_id, "complete": True, "counts": {"records": len(recs), "tombstones": 0}}},
+        {"type": "state", "source": SOURCE, "state": {"read_at": _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "today": str(today), "generation": gen_id}},
+    ]
+    Path(a.out).write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in msgs), encoding="utf-8")
     kinds = {}
     for r in recs:
         kinds[r["payload"]["record_kind"]] = kinds.get(r["payload"]["record_kind"], 0) + 1

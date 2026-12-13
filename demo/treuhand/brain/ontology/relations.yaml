@@ -1,4 +1,5 @@
 relations:
+- {name: ist_mitarbeiter, domain: [Person], range: [Mitarbeiter], reason: "Die Person ist diese Mitarbeiterin oder dieser Mitarbeiter."}
 - {name: gehoert_zu, domain: [Mitarbeiter], range: [Firma], reason: "Teil der Firma."}
 - {name: weisung_von, domain: [Weisung], range: [Firma], reason: "Weisung der Firma."}
 - {name: mandat_von, domain: [Mandat], range: [Mandant], reason: "Das Mandat dieses Kunden."}

@@ -9,7 +9,7 @@ cd $H/brain; mkdir -p ../run
   python3 ../generator/build_stream.py --today "$(date +%F)" --out ../run/stream.jsonl --feed ../run/demo-feed.json
   cp ../run/demo-feed.json /mnt/d/Knovas/agents-treuhand-run/demo-feed.json
   $BR/brain-runner validate --config brain-config.yaml
-  $BR/brain-runner ontology apply --config brain-config.yaml
+  [ -f ../run/.ontology-done ] || { $BR/brain-runner ontology apply --config brain-config.yaml && touch ../run/.ontology-done; }
   $BR/brain-runner plan --config brain-config.yaml --mapping treuhanddb --source records --stream ../run/stream.jsonl \
      --source-key treuhanddb --out ../run/plan.json
   echo "== apply $(date -u +%FT%TZ)"

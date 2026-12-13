@@ -12,6 +12,22 @@ source:
   select: '@'
   as: r
 emits:
+- type: Person
+  identify:
+  - key
+  key: r.record_kind == 'person' && r.external_id || null
+  name: r.fields.name
+  facts:
+    email:
+      value: r.fields.email
+      priority: 10
+    source:
+      value: '''Praxissoftware Arvenhof'''
+      priority: 10
+  relations:
+  - relation: ist_mitarbeiter
+    to_type: Mitarbeiter
+    to_key: r.links[?relation=='ist_mitarbeiter'].external_id
 - type: Firma
   identify:
   - key
