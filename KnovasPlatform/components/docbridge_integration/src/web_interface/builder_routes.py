@@ -2372,9 +2372,12 @@ def create_builder_blueprint(
     _SUGGEST = (  # (word in the system's name, how it connects, kind or site option, why)
         ("sources", "link", "share", "Dateiablagen und Microsoft 365 an einem Standort liest Knovas Link."),
         ("github", "link", "github", "Ein Repository liest Knovas Link mit der Option GitHub."),
-        ("jira", "component", "sync_component", "Jira liest eine Sync-Komponente über HTTP/JSON."),
     )
     _ELSEWHERE = (
+        # Jira is read by the Jira connector beside Knovas Link (connector protocol 2.0), never by a sync component:
+        # it appears on its site by itself once docker-compose.jira.yml runs there (connect-a-site.md, 6.1).
+        ("jira", "Liest der Jira-Connector neben Knovas Link: er erscheint beim Standort von selbst, "
+                 "wenn dort docker-compose.jira.yml läuft. Keine eigene Anmeldung hier."),
         ("assistant", "Wird über einen Schlüssel des MCP-Gateways verbunden, nicht als Komponente."),
         ("anthropic", "Ein Sprachmodell: unter «Datenzugriff» bei den Modellen."),
         ("argo", "Betrieb der Knovas-Cloud, keine Datenquelle des Mandanten."),

@@ -228,7 +228,19 @@
         function at(name) { if (!sites[name]) { sites[name] = { nodes: [], states: [] }; order.push(name); } return sites[name]; }
         comps.forEach(function (c) {
             var r = at(c.site || 'Bei Ihnen'), st = STATE[c.state] || 'off';
-            r.nodes.push(box(c.name, (c.kind_label || c.kind) + ' · ' + c.state_label, st)); r.states.push(st);
+            var b = box(c.name, (c.kind_label || c.kind) + ' · ' + c.state_label, st);
+            // An entry nothing runs (never enrolled, or revoked) can go: the same delete the component page offers.
+            if ((c.state === 'pending' || c.state === 'revoked') && !c.parent_id && c.id) {
+                b.appendChild(button('Entfernen', 'bb-link', function () {
+                    confirmCard('«' + c.name + '» entfernen', [
+                        c.state === 'pending' ? 'Sie hat sich nie angemeldet; ihr Einmal-Token gilt danach nicht mehr.'
+                                              : 'Sie ist widerrufen und läuft nicht mehr.',
+                        'Ein Container, der auf einem Rechner dafür gestartet wurde, ist dort selbst zu entfernen (docker rm -f).',
+                        'Im Brain wird nichts geändert.'
+                    ], function () { return post('/builder/api/components/' + encodeURIComponent(c.id) + '/delete', {}); });
+                }));
+            }
+            r.nodes.push(b); r.states.push(st);
         });
         sources.forEach(function (s) { at('Bei Ihnen').nodes.push(box(s.name || s.key, s.kind, null, 'bb-ext')); });
         if (!order.length) at('Bei Ihnen');
@@ -300,7 +312,7 @@
         ['link', 'Knovas Link (Standort)', 'Ein Paket für einen Rechner bei Ihnen: liest Dateiablagen, GitHub und Schnittstellen. Empfohlen.'],
         ['knovas_connector', 'Dateiablage / DMS (Connector)', 'Ein einzelner Connector für einen Ordner.'],
         ['github_runner', 'GitHub-Repository', 'Eine Komponente nur für ein Repository.'],
-        ['sync_component', 'Sync-Komponente', 'Liest Datensätze einer Schnittstelle, z. B. Jira.']
+        ['sync_component', 'Sync-Komponente', 'Liest Datensätze einer HTTP/JSON-Schnittstelle. Nicht für Jira: Jira liest der Jira-Connector neben Knovas Link.']
     ];
     var SITE_OPTS = [['share', 'Dateiablage'], ['github', 'GitHub'], ['http_json', 'HTTP/JSON-Schnittstelle']];
     function connect(found) {
