@@ -120,8 +120,9 @@
     var artifactsApi = root.getAttribute('data-artifacts-api'), artifacts = [], artTag = null, artTimer = null;
     function mdInto(node, value) { node.innerHTML = window.KnovasMarkdown.render(value || ''); node.classList.add('chat-md'); }
     function myArtifacts() {
-        var mp = mainProject();
-        return artifacts.filter(function (a) { return !mp || !a.project_key || a.project_key === mp.key; });
+        // all of the person's artifacts (the service lists only theirs); the chat project's key changes with
+        // «Neu beginnen» and between Platform versions, so filtering by it hid real artifacts (Siran, 13 Dec 2026)
+        return artifacts.slice();
     }
     function drawSideArtifacts(nav) {
         var mine = myArtifacts();
@@ -142,7 +143,17 @@
         clearTimeout(artTimer);
         if (!artifactsApi) return Promise.resolve();
         return call('GET', artifactsApi, null, artTag).then(function (r) {
-            if (r.status === 200) { artTag = r.etag; artifacts = r.data.artifacts || []; drawSide(); }
+            if (r.status === 200) {
+                artTag = r.etag; artifacts = r.data.artifacts || []; drawSide();
+                // the open chat's own artifact cards follow the list (one saved after the log was drawn shows too)
+                if (cur && cur.id && !cur.artifact && !cur.overview) {
+                    Array.prototype.forEach.call(log.querySelectorAll('.chat-arts'), function (n) { n.remove(); });
+                    var pend = log.querySelector('.chat-pending, .chat-threads');
+                    var before = log.children.length;
+                    threadArtifacts({ id: cur.id });
+                    if (pend && log.children.length > before) log.insertBefore(log.lastChild, pend);
+                }
+            }
         }).then(later, later);
         function later() { artTimer = setTimeout(pollArtifacts, document.hidden ? 60000 : 15000); }
     }
