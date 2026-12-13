@@ -365,8 +365,11 @@ class PageStore:
         self._record("share_requested", user, page["id"], version=page["current_version"], roles=wanted)
         return _row(r)
 
-    def decide_share(self, page_id: Any, user: Any, *, approve: bool, version: Any) -> Dict[str, Any]:
-        """An administrator approves or declines the open request, naming the version they previewed."""
+    def decide_share(self, page_id: Any, user: Any, *, approve: bool, version: Any, roles: Any = None) -> Dict[str, Any]:
+        """An administrator approves or declines the open request, naming the version and the roles they saw.
+
+        An approval is bound to both: if the owner asked again in the meantime (another version or other
+        roles), the approval is refused rather than applied to a request the administrator never saw."""
         if not _is_admin(user):
             raise PageForbidden("Freigaben erteilen nur Administratoren.")
         with self._conn.transaction():
@@ -377,15 +380,22 @@ class PageStore:
             page = _row(r)
             if page["share_request_version"] is None or page["status"] == "retired":
                 raise PageInvalid("Für diese Seite ist keine Freigabe offen.")
+            changed = PageInvalid("Die Anfrage hat sich geändert. Bitte die Seite nochmals ansehen.")
             if version != page["share_request_version"]:
-                raise PageInvalid("Die Anfrage hat sich geändert. Bitte die Seite nochmals ansehen.")
+                raise changed
             if approve:
+                try:
+                    seen_roles = _roles(roles)
+                except PageInvalid:
+                    raise changed from None
+                if seen_roles != sorted(page["share_request_roles"]):
+                    raise changed
                 r = self._conn.execute(
-                    "UPDATE pages SET status = 'shared', shared_version = share_request_version, "
-                    "shared_roles = share_request_roles, shared_by = %s, shared_at = now(), "
+                    "UPDATE pages SET status = 'shared', shared_version = %s, "
+                    "shared_roles = %s, shared_by = %s, shared_at = now(), "
                     "share_request_version = NULL, share_request_roles = '{}', share_requested_at = NULL, "
                     f"brain_written = false, updated_at = now() WHERE id = %s RETURNING {_COLUMNS}",
-                    (str(user.id), page["id"])).fetchone()
+                    (page["share_request_version"], seen_roles, str(user.id), page["id"])).fetchone()
             else:
                 r = self._conn.execute(
                     "UPDATE pages SET share_request_version = NULL, share_request_roles = '{}', "

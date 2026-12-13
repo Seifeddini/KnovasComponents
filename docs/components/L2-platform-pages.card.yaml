@@ -71,11 +71,14 @@ contract:
         ref: KnovasPlatform/components/docbridge_integration/tests/test_pages.py::TestSaveRoute::test_another_digest_saves_nothing
     - id: L2-PLATFORM-PAGES/*/P-2
       statement: Nobody but the owner sees a page until an administrator approves one version for one of their roles,
-        and then they see exactly that version.
+        and then they see exactly that version; an approval names the version and the roles the administrator saw and
+        is refused if the request changed since.
       risk_class: critical
       evidence:
       - kind: test
         ref: KnovasPlatform/components/docbridge_integration/tests/test_pages.py::TestStore::test_sharing_is_approved_per_version_by_an_admin
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_pages.py::TestStore::test_an_approval_is_bound_to_the_roles_the_admin_saw
       - kind: test
         ref: KnovasPlatform/components/docbridge_integration/tests/test_pages.py::TestViewRoutes::test_a_page_is_a_view_for_its_owner_only
     - id: L2-PLATFORM-PAGES/*/P-3

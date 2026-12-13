@@ -24,7 +24,7 @@ the page). Plan and decisions: KnowledgeBase `docs/epics/SS-1612/` (AI center E1
 |---|---|
 | The person who saved it | every version; the current one on screen; roll back, share request, retire |
 | People with a Platform role it is shared with | only the version an administrator approved, until it is taken back |
-| An administrator | the open share requests; previews and approves or declines exactly the requested version |
+| An administrator | the open share requests; previews and approves or declines exactly the requested version and roles (an approval sends both; a request changed since is refused) |
 | Anyone else | nothing (404, as for a view that does not exist) |
 
 A shared page still reads the Brain as the person who opens it: sharing gives the code, never data.

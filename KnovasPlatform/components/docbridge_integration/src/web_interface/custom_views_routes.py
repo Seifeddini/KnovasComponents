@@ -381,7 +381,7 @@ def create_custom_views_blueprint(*, gate: Any, registry: Registry, settings: Cu
                 return jsonify(page_json(page))               # nothing changes in the Brain until approved
             elif action == "decide":
                 page = pages_now.decide_share(page_id, user, approve=body.get("approve") is True,
-                                              version=body.get("version"))
+                                              version=body.get("version"), roles=body.get("roles"))
             elif action == "unshare":
                 page = pages_now.unshare(page_id, user)
             elif action == "retire":
