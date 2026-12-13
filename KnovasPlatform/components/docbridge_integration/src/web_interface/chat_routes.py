@@ -28,6 +28,7 @@ classes only; never a message, a name or a key.
 """
 from __future__ import annotations
 
+import os
 import logging
 import re
 import secrets
@@ -182,7 +183,9 @@ def install_chat(app: Flask, view: Dict[str, Any], *, page_context: Callable[[],
         return render_template("chat.html", **page_context(), active_nav="chat", has_person=key is not None,
                                chat_is_admin=is_admin(user),
                                me_name=(getattr(user, "display_name", None) or getattr(user, "email", "") or ""),
-                               has_inbox=bool(_inbox_path()))
+                               has_inbox=bool(_inbox_path()),
+                               # a demo's opening line, sent once when a fresh conversation opens (Siran, 13 Dec 2026)
+                               chat_welcome=os.environ.get("CHAT_WELCOME_PROMPT", "").strip())
 
     def _inbox_path():
         # Local demo only (branch local/platform-live): mail is not a source yet (demo/kanzlei decision D-B4), so a

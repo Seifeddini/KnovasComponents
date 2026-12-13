@@ -399,6 +399,7 @@
         cur = { project: mp ? mp.key : null, kind: 'orch', draft: true, name: MAIN_NAME };
         reset(true); remember(); drawSide();
         text.focus();
+        welcome();
     }
     function openProject(key) {
         var existing = orchOf(key);
@@ -659,6 +660,14 @@
         }
     });
     $('[data-chat-new]').addEventListener('click', openNew);
+    // A demo's opening line (CHAT_WELCOME_PROMPT): sent once by itself when a fresh conversation opens, so the day
+    // starts with the chat's welcome (meetings, overnight mail).
+    var WELCOME = root.getAttribute('data-chat-welcome') || '';
+    function welcome() {
+        if (!WELCOME || !cur || !cur.draft || text.value) return;
+        text.value = WELCOME;
+        composer.requestSubmit();
+    }
     // «Neu beginnen»: a fresh conversation (a new orchestrator in the same chat); the old one and its threads stay
     // in the overview. For a clean start, e.g. before a demo.
     $('[data-chat-restart]').addEventListener('click', function () {
@@ -669,6 +678,7 @@
             clearTimeout(openTimer);
             cur = { project: old.project, kind: 'orch', draft: true, name: MAIN_NAME };
             reset(true); history.replaceState(null, '', location.pathname); listTag = null; pollList(); drawSide(); text.focus();
+            welcome();
         });
     });
     $('[data-chat-stop]').addEventListener('click', function () {
