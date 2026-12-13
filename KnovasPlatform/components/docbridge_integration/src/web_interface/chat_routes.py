@@ -316,6 +316,11 @@ def install_chat(app: Flask, view: Dict[str, Any], *, page_context: Callable[[],
         return relay("PUT", artifact_path(artifact_id), "/artifacts/{id}",
                      body={"title": title.strip(), "content": content, "version": version})
 
+    @app.route("/chat/api/artifacts/<artifact_id>", methods=["DELETE"], endpoint="chat_artifact_delete")
+    def delete_artifact(artifact_id):
+        # the person deletes their own artifact (Siran, 13 Dec 2026)
+        return relay("DELETE", artifact_path(artifact_id), "/artifacts/{id}")
+
     @app.route("/chat/api/artifacts/<artifact_id>/download", methods=["GET"], endpoint="chat_artifact_download")
     def download_artifact(artifact_id):
         resp = relay("GET", artifact_path(artifact_id), "/artifacts/{id}")

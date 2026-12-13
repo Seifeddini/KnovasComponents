@@ -190,7 +190,18 @@
             [bPrev, bEdit, bSave].forEach(function (b) { b.type = 'button'; });
             dl.href = artifactsApi + '/' + encodeURIComponent(a.id) + '/download'; dl.setAttribute('download', '');
             bSave.disabled = true;
-            bar.appendChild(tIn); bar.appendChild(bPrev); bar.appendChild(bEdit); bar.appendChild(bSave); bar.appendChild(dl);
+            var bDel = el('button', 'Löschen', 'art-link art-delete'); bDel.type = 'button';
+            bar.appendChild(tIn); bar.appendChild(bPrev); bar.appendChild(bEdit); bar.appendChild(bSave); bar.appendChild(dl); bar.appendChild(bDel);
+            bDel.addEventListener('click', function () {
+                if (!window.confirm('Artefakt «' + a.title + '» endgültig löschen?')) return;
+                call('DELETE', artifactsApi + '/' + encodeURIComponent(a.id)).then(function (r3) {
+                    if (r3.status !== 200) { say('[data-chat-error]', r3.data.text || 'Nicht gelöscht.'); return; }
+                    cur.artifactDirty = false; artTag = null;
+                    artifacts = artifacts.filter(function (x) { return x.id !== a.id; });
+                    if (from) openThread(from.id); else openNew();
+                    pollArtifacts();
+                });
+            });
             if (from) { var back = el('button', 'Zum Thread', 'art-link'); back.type = 'button';
                         back.addEventListener('click', function () { openThread(from.id); }); bar.appendChild(back); }
             var body = el('div', null, 'art-body');
@@ -667,17 +678,19 @@
     $('[data-chat-new]').addEventListener('click', openNew);
     // A demo's opening line (CHAT_WELCOME_PROMPT): sent once by itself when a fresh conversation opens, so the day
     // starts with the chat's welcome (meetings, overnight mail).
-    var WELCOME = root.getAttribute('data-chat-welcome') || '';
+    var WELCOME = root.getAttribute('data-chat-welcome') || '', wantWelcome = false;
     function welcome() {
-        if (!WELCOME || !cur || !cur.draft || text.value) return;
+        if (!WELCOME || !wantWelcome || !cur || !cur.draft || text.value) return;
+        wantWelcome = false;
         text.value = WELCOME;
         composer.requestSubmit();
     }
     // «Neu beginnen»: a fresh conversation (a new orchestrator in the same chat); the old one and its threads stay
     // in the overview. For a clean start, e.g. before a demo.
     $('[data-chat-restart]').addEventListener('click', function () {
+        wantWelcome = true;
         if (!cur || cur.kind !== 'orch' || cur.draft) { openNew(); return; }
-        if (!window.confirm('Neues Gespräch beginnen? Das bisherige und seine Threads bleiben unter «Threads».')) return;
+        if (!window.confirm('Neues Gespräch beginnen? Das bisherige und seine Threads bleiben unter «Threads».'))  { wantWelcome = false; return; }
         var old = cur;
         call('POST', tUrl(old.id, '/stop'), {}).then(function () {
             clearTimeout(openTimer);
