@@ -1,0 +1,95 @@
+# Arvenhof Treuhand AG: what the firm's Brain knows about. Names are the firm's own words.
+version: 1
+common_attributes:
+- {name: key, datatype: text, required: true, description: "Stabiler Schlüssel aus der Praxissoftware mit Präfix (MDT-, KD-, AUF-, MA-, RE-, DOK-, ZA-, W-)."}
+- {name: source, datatype: text, description: "Quelle, aus der der Knoten stammt."}
+- {name: source_key, datatype: text}
+- {name: mapping, datatype: text}
+- {name: in_source, datatype: text}
+- {name: last_seen, datatype: date}
+- {name: source_version, datatype: text}
+- {name: provenance, datatype: text}
+node_types:
+- name: Firma
+  description: Die Treuhandfirma selbst, Wurzel der Übersicht.
+  id_prefixes: ['^FIRMA$']
+  attributes:
+  - {name: adresse, datatype: text}
+  - {name: beschreibung, datatype: text}
+- name: Mitarbeiter
+  description: Partner, Mandatsleitung, Sachbearbeitung, Lohn oder Administration, mit Kürzel.
+  id_prefixes: ['^MA-[A-Z]{2}$']
+  attributes:
+  - {name: kuerzel, datatype: text}
+  - {name: funktion, datatype: text}
+  - {name: rolle, datatype: enum, enum_values: [Partner, Mandatsleitung, Sachbearbeitung, Lohn, Administration]}
+  - {name: aktiv, datatype: enum, enum_values: ['ja', 'nein']}
+  - {name: austritt, datatype: date}
+  - {name: stundenansatz, datatype: text, description: "CHF pro Stunde."}
+  - {name: email, datatype: text}
+- name: Weisung
+  description: Eine interne Weisung der Firma (Kanzleiregel).
+  id_prefixes: ['^W-[0-9]{2}$']
+  attributes:
+  - {name: inhalt, datatype: text}
+- name: Mandant
+  description: Kundin oder Kunde der Treuhandfirma, Unternehmen oder Privatperson.
+  id_prefixes: ['^KD-[0-9]+$']
+  attributes:
+  - {name: art, datatype: enum, enum_values: [Unternehmen, Privatperson]}
+  - {name: inhaber, datatype: text}
+  - {name: inhaber_alter, datatype: text, description: "Alter der Inhaberin oder des Inhabers in Jahren."}
+  - {name: plz, datatype: text}
+  - {name: ort, datatype: text}
+  - {name: email, datatype: text}
+  - {name: kunde_seit, datatype: date}
+- name: Mandat
+  description: Das Mandat eines Kunden mit Leistungen, Honorarform und Nachkalkulation des laufenden Jahres.
+  id_prefixes: ['^MDT-[0-9]+$']
+  attributes:
+  - {name: leistungen, datatype: text}
+  - {name: honorarform, datatype: enum, enum_values: [Pauschal, Aufwand]}
+  - {name: pauschale_chf, datatype: text, description: "Jahrespauschale in CHF."}
+  - {name: mwst_periode, datatype: enum, enum_values: [quartalsweise, halbjährlich]}
+  - {name: status, datatype: text}
+  - {name: seit, datatype: date}
+  - {name: mandatsvereinbarung_vom, datatype: date}
+  - {name: wert_zum_ansatz_chf, datatype: text, description: "Erfasster Aufwand des laufenden Jahres zum Stundenansatz, CHF."}
+  - {name: fakturiert_chf, datatype: text, description: "Im laufenden Jahr fakturiert, CHF."}
+  - {name: nicht_fakturiert_ueber_60_tage_chf, datatype: text, description: "Erfasster, nicht fakturierter Aufwand älter als 60 Tage, CHF."}
+  - {name: nachkalkulation, datatype: text}
+- name: Auftrag
+  description: Ein Auftrag eines Mandats für ein Jahr oder eine Periode (Jahresabschluss, Steuererklärung, MWST, Lohn), mit Schritt und Zieltermin.
+  id_prefixes: ['^AUF-']
+  attributes:
+  - {name: art, datatype: text}
+  - {name: jahr, datatype: text}
+  - {name: periode, datatype: text}
+  - {name: schritt, datatype: text}
+  - {name: zieltermin, datatype: date}
+  - {name: unterlagen_angefordert_am, datatype: date}
+  - {name: unterlagen_eingegangen_am, datatype: date}
+  - {name: stunden_bisher, datatype: text}
+- name: Zeitaufwand
+  description: Die erfassten Stunden einer Person auf einem Auftrag (Summe ihrer Zeiteinträge).
+  id_prefixes: ['^ZA-']
+  attributes:
+  - {name: stunden, datatype: text}
+  - {name: wert_chf, datatype: text}
+  - {name: letzte_erfassung, datatype: date}
+- name: Rechnung
+  description: Eine Honorarrechnung an den Kunden.
+  id_prefixes: ['^RE-']
+  attributes:
+  - {name: datum, datatype: date}
+  - {name: betrag_chf, datatype: text}
+  - {name: status, datatype: enum, enum_values: [offen, bezahlt]}
+  - {name: faellig_am, datatype: date}
+- name: Dokument
+  description: Ein abgelegtes Dokument des Mandats (Mandatsvereinbarung, Abschlussnotiz, Aktennotiz, E-Mail, Eingangsmeldung), mit Text.
+  id_prefixes: ['^DOK-']
+  attributes:
+  - {name: art, datatype: text}
+  - {name: datum, datatype: date}
+  - {name: inhalt, datatype: text}
+  - {name: pfad, datatype: text}

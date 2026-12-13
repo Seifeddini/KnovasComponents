@@ -1,0 +1,13 @@
+relations:
+- {name: gehoert_zu, domain: [Mitarbeiter], range: [Firma], reason: "Teil der Firma."}
+- {name: weisung_von, domain: [Weisung], range: [Firma], reason: "Weisung der Firma."}
+- {name: mandat_von, domain: [Mandat], range: [Mandant], reason: "Das Mandat dieses Kunden."}
+- {name: mandatsleitung, domain: [Mandat], range: [Mitarbeiter], reason: "Wer das Mandat leitet."}
+- {name: sachbearbeitung, domain: [Mandat], range: [Mitarbeiter], reason: "Wer im Mandat die Sachbearbeitung macht."}
+- {name: auftrag_von, domain: [Auftrag], range: [Mandat], reason: "Der Auftrag gehört zum Mandat."}
+- {name: verantwortlich, domain: [Auftrag], range: [Mitarbeiter], reason: "Wer den Auftrag bearbeitet."}
+- {name: aufwand_fuer, domain: [Zeitaufwand], range: [Auftrag], reason: "Stunden auf diesem Auftrag."}
+- {name: erfasst_von, domain: [Zeitaufwand], range: [Mitarbeiter], reason: "Wer die Stunden erfasst hat."}
+- {name: rechnung_von, domain: [Rechnung], range: [Mandat], reason: "Rechnung im Mandat."}
+- {name: dokument_von, domain: [Dokument], range: [Mandat], reason: "Dokument im Mandat."}
+- {name: erstellt_von, domain: [Dokument], range: [Mitarbeiter], reason: "Wer das Dokument verfasst oder erfasst hat."}
