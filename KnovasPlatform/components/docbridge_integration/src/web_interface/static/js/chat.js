@@ -380,6 +380,13 @@
     var main = $('[data-chat-main]'), log = $('[data-chat-log]'), card = $('[data-chat-card]');
     var composer = $('[data-chat-composer]'), text = $('[data-chat-text]'), hint = $('[data-chat-hint]');
     var scroller = $('[data-chat-scroll]');
+    // Follow the bottom only while the person is there (Siran, 13 Dec 2026: the chat kept jumping down while
+    // reading); a redraw otherwise keeps where they were.
+    var stick = true, lastTop = 0;
+    scroller.addEventListener('scroll', function () {
+        lastTop = scroller.scrollTop;
+        stick = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80;
+    });
 
     function remember() {
         var q = new URLSearchParams();
@@ -424,6 +431,7 @@
         text.focus();
     }
     function openThread(id) {
+        stick = true;
         clearTimeout(openTimer);
         cur = { id: id, tag: null, steps: -1, card: null, kind: null };
         reset(false);
@@ -488,7 +496,7 @@
         if (note) li.appendChild(el('p', note, 'chat-msg-note'));
         return li;
     }
-    function toBottom() { scroller.scrollTop = scroller.scrollHeight; }
+    function toBottom(force) { if (force) stick = true; scroller.scrollTop = stick ? scroller.scrollHeight : lastTop; }
     function loadTranscript() {
         var mine = cur;
         call('GET', tUrl(mine.id, '/transcript')).then(function (r) {
@@ -651,6 +659,7 @@
     function grow() { text.style.height = 'auto'; text.style.height = Math.min(text.scrollHeight, 224) + 'px'; }
     text.addEventListener('input', grow);
     composer.addEventListener('submit', function (ev) {
+        stick = true;
         ev.preventDefault();
         var value = text.value.trim();
         if (!value) return;
