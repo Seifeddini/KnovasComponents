@@ -497,6 +497,9 @@
         return li;
     }
     function toBottom(force) { if (force) stick = true; scroller.scrollTop = stick ? scroller.scrollHeight : lastTop; }
+    // What the person sent stays visible until the transcript shows it (Siran, 13 Dec 2026: the question vanished
+    // while the chat was thinking: taken from the queue, not yet written as a step).
+    var echo = {};
     function loadTranscript() {
         var mine = cur;
         call('GET', tUrl(mine.id, '/transcript')).then(function (r) {
@@ -529,6 +532,12 @@
                         ': ohne Ergebnis', 'chat-tool chat-tool-error'));
                 }
             });
+            var sent = echo[mine.id];
+            if (sent) {
+                var seen = (r.data.steps || []).some(function (s) { return s.kind === 'user_message' && String(s.text || '').indexOf(sent) >= 0; }) ||
+                           ((mine.thread && mine.thread.messages) || []).some(function (m) { return String(m.text || '').indexOf(sent) >= 0; });
+                if (seen) delete echo[mine.id]; else log.appendChild(bubble('person', sent));
+            }
             // A thread's answer (its result) closes its view, with the documents it names.
             var res = mine.kind === 'task' && mine.thread && mine.thread.result;
             if (res && res.text) {
@@ -629,7 +638,7 @@
                 var body = { project: mine.project, kind: 'orch', goal: (mine.preamble ? mine.preamble + '\n\n' : '') + value };
                 if (isAdmin && modelSel.value) { body.model = modelSel.value; if (effortSel.value) body.effort = effortSel.value; }
                 return call('POST', chatApi, body).then(function (r) {
-                    if (r.status === 201) { listTag = null; pollList(); openThread(r.data.id); return true; }
+                    if (r.status === 201) { echo[r.data.id] = value; listTag = null; pollList(); openThread(r.data.id); return true; }
                     // busy or briefly down (429, 5xx): try again by itself, up to 3 times
                     if ((r.status === 429 || r.status >= 500) && (mine.tries = (mine.tries || 0) + 1) <= 3) {
                         say('[data-chat-error]', 'Einen Moment, der Chat startet gleich …');
@@ -645,7 +654,7 @@
         var seen = q && q.kind === 'message' ? q.question_id : null;
         var full = (mine.preamble ? mine.preamble + '\n\n' : '') + value;
         return call('POST', cUrl(mine.id, '/messages'), { text: full, seen_question_id: seen }).then(function (r) {
-            if (r.status === 202 || r.status === 200) { mine.preamble = ''; say('[data-chat-error]', ''); mine.tag = null; refreshOpen(); listTag = null; return true; }
+            if (r.status === 202 || r.status === 200) { echo[mine.id] = value; mine.preamble = ''; say('[data-chat-error]', ''); mine.tag = null; refreshOpen(); listTag = null; return true; }
             if (r.data.reason === 'question_changed' && !retried) {     // the turn moved on while typing: once more
                 return call('GET', tUrl(mine.id)).then(function (g) {
                     if (g.status === 200) { mine.thread = g.data; mine.card = cardOf(g.data); }
