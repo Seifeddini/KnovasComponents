@@ -16,6 +16,9 @@ class CustomViewsSettings:
     file_max_bytes: int = 524288
     view_max_bytes: int = 2097152
     max_views: int = 50
+    # «Seiten» (AI center E16): pages built in the AI center, stored in the Platform's database. Needs the
+    # feature (enabled) and the AI center's thread view; works without a views folder.
+    pages_enabled: bool = False
 
 
 def _int(config, name: str, default: int) -> int:
@@ -37,8 +40,8 @@ def load_settings(config) -> CustomViewsSettings:
     values = {}
     for field in fields(CustomViewsSettings):
         default = getattr(defaults, field.name)
-        if field.name == "enabled":
-            values[field.name] = config.get_bool("custom_views.enabled", default)
+        if field.name in ("enabled", "pages_enabled"):
+            values[field.name] = config.get_bool(f"custom_views.{field.name}", default)
         elif field.name == "dir":
             raw = config.get("custom_views.dir", default)
             values[field.name] = str(raw) if raw else default

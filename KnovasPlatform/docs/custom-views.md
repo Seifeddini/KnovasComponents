@@ -5,6 +5,10 @@ shows it on the page **Eigene Ansichten** inside a locked frame, and the view re
 through one narrow channel, as the signed-in user. The Platform itself ships no view. This page is for the person
 who runs a Platform installation and for whoever writes a view.
 
+Views can also come from the AI center: a thread writes a page, the person saves it, and the Platform keeps it in
+its database instead of this folder. Those are **Seiten**, described in [pages.md](pages.md); the rules below apply
+to them as well.
+
 ## 1. What a custom view is, and the risk in plain words
 
 **View files are trusted code.** A view is HTML, JavaScript and CSS that you chose to run inside your Platform

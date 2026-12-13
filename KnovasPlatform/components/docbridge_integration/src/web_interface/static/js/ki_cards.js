@@ -3,7 +3,8 @@
  * KnovasCards.render(card, box, send): draws `card` into `box`; `send(extra)` posts the answer (question_id added by
  * the caller). Kinds: choice, form, confirm_write, widget_preview, budget, text; `message` (the chat's «Du bist dran»)
  * draws nothing: the chat's composer answers it. Every text from the service is set with textContent, never as HTML.
- * E15 (SS-1599) extends confirm_write here, not in the pages' scripts.
+ * E15 (SS-1599) extends confirm_write here, not in the pages' scripts. E16 (SS-1612) adds page_review: the page a
+ * thread built, opened as a preview under «Eigene Ansichten» (`ctx.threadId` names the thread), saved or sent back.
  */
 (function () {
     'use strict';
@@ -13,7 +14,8 @@
         if (cls) e.className = cls;
         return e;
     }
-    function render(q, box, send) {
+    function hex(id) { return String(id || '').replace(/-/g, '').toLowerCase(); }
+    function render(q, box, send, ctx) {
         if (q.question) { var p = el('p', q.question, 'ki-card-question'); p.setAttribute('dir', 'auto'); box.appendChild(p); }
         var kind = q.kind;
         if (kind === 'message') {
@@ -86,6 +88,34 @@
             var no = el('button', 'Ablehnen', 'ki-option'); no.type = 'button';
             no.addEventListener('click', function () { send({ confirm: false }); });
             box.appendChild(yes); box.appendChild(no);
+        } else if (kind === 'page_review') {
+            if (q.title) { var t = el('p', q.title, 'ki-card-title'); t.setAttribute('dir', 'auto'); box.appendChild(t); }
+            if (q.summary) { var ps = el('p', q.summary); ps.setAttribute('dir', 'auto'); box.appendChild(ps); }
+            var reads = q.reads || {};
+            var names = Object.keys(reads);
+            if (names.length) {
+                var ul = el('ul', null, 'ki-page-reads');
+                box.appendChild(el('p', 'Die Seite liest (mit den Rechten der Person, die sie ansieht):', 'k-muted'));
+                names.forEach(function (n) { ul.appendChild(el('li', n + ': ' + (reads[n] || []).join(', '))); });
+                box.appendChild(ul);
+            }
+            var tid = hex(ctx && ctx.threadId);
+            if (/^[0-9a-f]{32}$/.test(tid) && /^[0-9a-f]{64}$/.test(String(q.page || ''))) {
+                var a = el('a', 'Vorschau öffnen', 'ki-option');
+                a.href = '/custom-views/draft-' + tid + '-' + q.page;
+                a.target = '_blank'; a.rel = 'noopener';
+                box.appendChild(a);
+            }
+            box.appendChild(el('p', 'Speichern legt genau diese Fassung unter «Seiten» ab. Nur Sie sehen sie, bis ein Administrator eine Freigabe erteilt.', 'ki-card-note'));
+            var save = el('button', 'Speichern', 'ki-option'); save.type = 'button';
+            save.addEventListener('click', function () { send({ save: true, digest: q.page }); });
+            box.appendChild(save);
+            var fc = el('form'); var tc = el('textarea'); tc.rows = 2; tc.maxLength = 4000; tc.required = true;
+            tc.setAttribute('aria-label', 'Was soll sich ändern?'); tc.placeholder = 'Was soll sich ändern?';
+            var gc = el('button', 'Änderungen wünschen'); gc.type = 'submit';
+            fc.appendChild(tc); fc.appendChild(gc);
+            fc.addEventListener('submit', function (ev) { ev.preventDefault(); send({ save: false, answer: tc.value }); });
+            box.appendChild(fc);
         } else if (kind === 'widget_preview') {
             box.appendChild(el('p', 'Widget ' + (q.widget || '') + ' · Stand ' + (q.commit || ''), 'k-muted'));
             [['Passt', 'ok'], ['Bitte ändern', 'ändern']].forEach(function (pair) {

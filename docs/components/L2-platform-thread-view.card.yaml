@@ -53,6 +53,10 @@ responsible_for:
   statement: Let only Platform administrators register the company's model offers (endpoint, model, effort levels,
     notes) at /ki-modelle and pick model and effort in a chat; their caller token carries adm=true, nobody else's does
     (Siran, 10 Dec 2026).
+- id: L2-PLATFORM-THREAD-VIEW/R-8
+  statement: Draw the page review card (protocol v1.2, page_review) with a preview link and, on «Speichern», re-read the
+    open card, check its digest, store exactly that page (L2-PLATFORM-PAGES) and relay the outcome to the thread
+    (SS-1612 E16 S3).
 - id: L2-PLATFORM-THREAD-VIEW/R-7
   statement: Sign a grant for an orchestrator's child or a handed-over orchestrator only when its row, read back as the
     person, names a thread this Platform started for the same account and person; depth one (SS-1239 O13, DEC-0102 D10,
@@ -132,6 +136,15 @@ contract:
         ref: KnovasPlatform/components/docbridge_integration/tests/test_chat.py::TestChildGrants::test_a_childs_child_gets_nothing
       - kind: test
         ref: KnovasPlatform/components/docbridge_integration/tests/test_chat.py::TestChildGrants::test_another_person_or_account_gets_nothing
+    - id: L2-PLATFORM-THREAD-VIEW/*/P-7
+      statement: A page is saved only from the open page_review card whose question and digest the person answered;
+        another digest saves nothing and relays nothing.
+      risk_class: critical
+      evidence:
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_pages.py::TestSaveRoute::test_another_digest_saves_nothing
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_pages.py::TestSaveRoute::test_save_stores_exactly_the_reviewed_page_and_relays_the_outcome
     limits:
     - id: L2-PLATFORM-THREAD-VIEW/*/L-1
       statement: Polls every 5 s (30 s in a hidden tab), names at most 50 read nodes per thread, bodies at most 64 KiB.

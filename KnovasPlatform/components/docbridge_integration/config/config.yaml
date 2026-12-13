@@ -279,6 +279,9 @@ custom_views:
   enabled: "${CUSTOM_VIEWS_ENABLED:-false}"
   dir: "${CUSTOM_VIEWS_DIR:-/mnt/custom-views}"
   facts_per_minute: "${CUSTOM_VIEWS_FACTS_PER_MINUTE:-60}"
+  # «Seiten» (SS-1612 E16): pages built in the AI center, stored in the Platform's database; also needs
+  # AGENTS_VIEW_ENABLED. Off by default.
+  pages_enabled: "${CUSTOM_VIEWS_PAGES_ENABLED:-false}"
 
 # Brain views (PMVP-30a): the members' dossier at /dossier/<id>, read with the person's own rights. On the
 # settings page (registry brain_views.enabled: aus or an); the environment pins it. Off by default.
