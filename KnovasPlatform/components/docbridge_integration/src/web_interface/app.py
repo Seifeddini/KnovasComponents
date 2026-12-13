@@ -471,6 +471,8 @@ def create_app(config_path: Optional[str] = None):
     app.config['SECRET_KEY'] = web_secret_key or 'change-me-in-production'
     app.config['SESSION_COOKIE_HTTPONLY'] = True
     app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
+    # own cookie name per instance, so two Platforms on one host (different ports) do not log each other out
+    app.config['SESSION_COOKIE_NAME'] = os.environ.get('SESSION_COOKIE_NAME', 'session')
     # Secure by default (session cookie only over HTTPS). Must be paired with TLS
     # termination in front of the app. Override to False (web.session_cookie_secure)
     # only for plain-HTTP LAN development.
