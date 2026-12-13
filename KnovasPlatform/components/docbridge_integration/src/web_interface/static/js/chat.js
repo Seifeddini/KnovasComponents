@@ -611,6 +611,11 @@
                 if (isAdmin && modelSel.value) { body.model = modelSel.value; if (effortSel.value) body.effort = effortSel.value; }
                 return call('POST', chatApi, body).then(function (r) {
                     if (r.status === 201) { listTag = null; pollList(); openThread(r.data.id); return true; }
+                    // busy or briefly down (429, 5xx): try again by itself, up to 3 times
+                    if ((r.status === 429 || r.status >= 500) && (mine.tries = (mine.tries || 0) + 1) <= 3) {
+                        say('[data-chat-error]', 'Einen Moment, der Chat startet gleich …');
+                        return new Promise(function (ok) { setTimeout(ok, 6000); }).then(function () { return send(value, retried); });
+                    }
                     if (r.data.reason === 'orchestrator_exists') { listTag = null; pollList().then(function () { openProject(mine.project); }); }
                     say('[data-chat-error]', r.data.text || 'Der Chat wurde nicht gestartet.');
                     return false;
