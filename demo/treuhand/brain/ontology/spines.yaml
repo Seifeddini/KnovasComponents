@@ -1,0 +1,13 @@
+spines:
+- key: SPINE-firma
+  description: 'Die Firma nach Kunden: Firma → Mitarbeiter (Mandatsleitung) → Mandat.'
+  levels:
+  - {id: L1, name: Firma, types: [Firma]}
+  - id: L2
+    name: Mitarbeiter
+    types: [Mitarbeiter]
+    link_to_parent: {relation: gehoert_zu, direction: out}
+  - id: L3
+    name: Mandat
+    types: [Mandat]
+    link_to_parent: {relation: mandatsleitung, direction: out}

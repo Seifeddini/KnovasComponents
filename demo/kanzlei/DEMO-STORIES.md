@@ -192,3 +192,34 @@ What not to promise:
 - The firm, its people, matters and documents are invented (Quarzfels). Never show real client data in this tenant.
 - Knovas only reads here: it does not change matters or send anything.
 - The demo shows data already loaded from the firm's software and documents; it does not show a live sync.
+
+## Story 7 · A client writes: prepare me (5 min, local demo Platform)
+
+Runs on the local demo Platform (http://127.0.0.1:5890, branch `local/platform-live`, demo tenant only), not yet on
+demo.knovas.ch. Log in as Dr. iur. Markus Bär (`mb@quarzfels.example`; password in `D:\Knovas\kc-demo-run\demo-logins.txt`).
+The e-mail is invented and comes from `D:\Knovas\kc-demo-run\inbox.json` (mail is not a source yet, decision D-B4).
+First checked 12.12.2026 with Claude Opus 5.5 (orchestrator, medium) and Sonnet 5.5 (threads).
+
+1. **Posteingang** (left): Pia Meierhans, Meierhans Bau AG, writes about the Rüegg case and the Betonwerk Töss case
+   and asks for a meeting on Tuesday 15 December at 14:00. Read it out briefly.
+2. **«Mit Knovas vorbereiten»**: the e-mail goes into the one chat with the task already typed: summarize her matters
+   and the key facts with sources, draft the reply, draft the meeting note, change nothing without confirmation.
+   Press send.
+3. **The chat plans and splits the work**: it finds the client's matters and starts three threads (2024-017 ./. Rüegg,
+   2025-007 ./. Betonwerk Töss, the client overall). They appear as cards in the chat and under «Threads» on the left;
+   open one to show it working on its own and the documents it read. About 3 to 5 minutes in all.
+4. **The answer**: a summary per matter with the file names as sources, a reply to Frau Meierhans (not sent) and a
+   meeting note with agenda items and open points. The note names who must not attend (MLaw Nadia Marti, information
+   barrier 2024-017).
+
+**What it found in the first run:** a scanned court summons dated 16.11.2026 to an Instruktionsverhandlung on
+14 January 2027 in the Rüegg matter, which contradicts "the case is closed". The draft reply deliberately leaves it
+out until the original is checked. This is the moment to point at.
+
+**Say:** «The lawyer read one e-mail. Knovas read the files, split the work, and came back with what to answer and
+what to check first. Nothing was sent and nothing was changed.»
+
+**Known gap:** the Core does not yet serve graph reads (links between matters, parties and people) for the demo
+tenant (`GRAPH_AGENT_READS_TENANT_ALLOWLIST` names only the Knovas GmbH tenant). The threads fall back to document
+search, so recorded facts such as "Faktura bezahlt" are not read. Once 817f2330 is on the list, the answer should
+be firmer.

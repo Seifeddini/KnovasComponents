@@ -1,0 +1,299 @@
+id: treuhanddb
+version: 1
+description: 'Die Praxissoftware der Arvenhof Treuhand AG: Mitarbeitende, Kunden, Mandate, Aufträge, Stunden, Rechnungen, Dokumente.'
+edit_policy: source_owned
+freshness:
+  window: 30 d
+deletion_guard:
+  max_retire_share: 0.2
+source:
+  extractor: records
+  glob: '*'
+  select: '@'
+  as: r
+emits:
+- type: Person
+  identify:
+  - key
+  key: r.record_kind == 'person' && r.external_id || null
+  name: r.fields.name
+  facts:
+    email:
+      value: r.fields.email
+      priority: 10
+    source:
+      value: '''Praxissoftware Arvenhof'''
+      priority: 10
+  relations:
+  - relation: ist_mitarbeiter
+    to_type: Mitarbeiter
+    to_key: r.links[?relation=='ist_mitarbeiter'].external_id
+- type: Firma
+  identify:
+  - key
+  key: r.record_kind == 'firma' && r.external_id || null
+  name: r.fields.name
+  description: r.fields.beschreibung
+  facts:
+    adresse:
+      value: r.fields.adresse
+      priority: 10
+    beschreibung:
+      value: r.fields.beschreibung
+      priority: 10
+    source:
+      value: '''Praxissoftware Arvenhof'''
+      priority: 10
+- type: Mitarbeiter
+  identify:
+  - key
+  key: r.record_kind == 'mitarbeiter' && r.external_id || null
+  name: r.fields.name
+  description: join('', [str(r.fields.funktion), ' (', str(r.fields.kuerzel), ')', r.fields.aktiv == 'nein' && ', ausgetreten' || ''])
+  facts:
+    kuerzel:
+      value: r.fields.kuerzel
+      priority: 10
+    funktion:
+      value: r.fields.funktion
+      priority: 10
+    rolle:
+      value: r.fields.rolle
+      priority: 10
+    aktiv:
+      value: r.fields.aktiv
+      priority: 10
+    austritt:
+      value: r.fields.austritt
+      priority: 10
+    stundenansatz:
+      value: r.fields.stundenansatz
+      priority: 10
+    email:
+      value: r.fields.email
+      priority: 10
+    source:
+      value: '''Praxissoftware Arvenhof'''
+      priority: 10
+  relations:
+  - relation: gehoert_zu
+    to_type: Firma
+    to_key: r.links[?relation=='gehoert_zu'].external_id
+- type: Weisung
+  identify:
+  - key
+  key: r.record_kind == 'weisung' && r.external_id || null
+  name: r.fields.name
+  description: left(str(r.fields.inhalt), `2000`)
+  facts:
+    inhalt:
+      value: r.fields.inhalt
+      priority: 10
+    source:
+      value: '''Praxissoftware Arvenhof'''
+      priority: 10
+  relations:
+  - relation: weisung_von
+    to_type: Firma
+    to_key: r.links[?relation=='weisung_von'].external_id
+- type: Mandant
+  identify:
+  - key
+  key: r.record_kind == 'mandant' && r.external_id || null
+  name: r.fields.name
+  facts:
+    art:
+      value: r.fields.art
+      priority: 10
+    inhaber:
+      value: r.fields.inhaber
+      priority: 10
+    inhaber_alter:
+      value: r.fields.inhaber_alter
+      priority: 10
+    plz:
+      value: r.fields.plz
+      priority: 10
+    ort:
+      value: r.fields.ort
+      priority: 10
+    email:
+      value: r.fields.email
+      priority: 10
+    kunde_seit:
+      value: r.fields.kunde_seit
+      priority: 10
+    source:
+      value: '''Praxissoftware Arvenhof'''
+      priority: 10
+- type: Mandat
+  identify:
+  - key
+  key: r.record_kind == 'mandat' && r.external_id || null
+  name: r.fields.name
+  facts:
+    leistungen:
+      value: r.fields.leistungen
+      priority: 10
+    honorarform:
+      value: r.fields.honorarform
+      priority: 10
+    pauschale_chf:
+      value: r.fields.pauschale_chf
+      priority: 10
+    mwst_periode:
+      value: r.fields.mwst_periode
+      priority: 10
+    status:
+      value: r.fields.status
+      priority: 10
+    seit:
+      value: r.fields.seit
+      priority: 10
+    mandatsvereinbarung_vom:
+      value: r.fields.mandatsvereinbarung_vom
+      priority: 10
+    wert_zum_ansatz_chf:
+      value: r.fields.wert_zum_ansatz_chf
+      priority: 10
+    fakturiert_chf:
+      value: r.fields.fakturiert_chf
+      priority: 10
+    nicht_fakturiert_ueber_60_tage_chf:
+      value: r.fields.nicht_fakturiert_ueber_60_tage_chf
+      priority: 10
+    nachkalkulation:
+      value: r.fields.nachkalkulation
+      priority: 10
+    source:
+      value: '''Praxissoftware Arvenhof'''
+      priority: 10
+  relations:
+  - relation: mandat_von
+    to_type: Mandant
+    to_key: r.links[?relation=='mandat_von'].external_id
+  - relation: mandatsleitung
+    to_type: Mitarbeiter
+    to_key: r.links[?relation=='mandatsleitung'].external_id
+  - relation: sachbearbeitung
+    to_type: Mitarbeiter
+    to_key: r.links[?relation=='sachbearbeitung'].external_id
+- type: Auftrag
+  identify:
+  - key
+  key: r.record_kind == 'auftrag' && r.external_id || null
+  name: r.fields.name
+  facts:
+    art:
+      value: r.fields.art
+      priority: 10
+    jahr:
+      value: r.fields.jahr
+      priority: 10
+    periode:
+      value: r.fields.periode
+      priority: 10
+    schritt:
+      value: r.fields.schritt
+      priority: 10
+    zieltermin:
+      value: r.fields.zieltermin
+      priority: 10
+    unterlagen_angefordert_am:
+      value: r.fields.unterlagen_angefordert_am
+      priority: 10
+    unterlagen_eingegangen_am:
+      value: r.fields.unterlagen_eingegangen_am
+      priority: 10
+    stunden_bisher:
+      value: r.fields.stunden_bisher
+      priority: 10
+    source:
+      value: '''Praxissoftware Arvenhof'''
+      priority: 10
+  relations:
+  - relation: auftrag_von
+    to_type: Mandat
+    to_key: r.links[?relation=='auftrag_von'].external_id
+  - relation: verantwortlich
+    to_type: Mitarbeiter
+    to_key: r.links[?relation=='verantwortlich'].external_id
+- type: Zeitaufwand
+  identify:
+  - key
+  key: r.record_kind == 'zeitaufwand' && r.external_id || null
+  name: r.fields.name
+  facts:
+    stunden:
+      value: r.fields.stunden
+      priority: 10
+    wert_chf:
+      value: r.fields.wert_chf
+      priority: 10
+    letzte_erfassung:
+      value: r.fields.letzte_erfassung
+      priority: 10
+    source:
+      value: '''Praxissoftware Arvenhof'''
+      priority: 10
+  relations:
+  - relation: aufwand_fuer
+    to_type: Auftrag
+    to_key: r.links[?relation=='aufwand_fuer'].external_id
+  - relation: erfasst_von
+    to_type: Mitarbeiter
+    to_key: r.links[?relation=='erfasst_von'].external_id
+- type: Rechnung
+  identify:
+  - key
+  key: r.record_kind == 'rechnung' && r.external_id || null
+  name: r.fields.name
+  facts:
+    datum:
+      value: r.fields.datum
+      priority: 10
+    betrag_chf:
+      value: r.fields.betrag_chf
+      priority: 10
+    status:
+      value: r.fields.status
+      priority: 10
+    faellig_am:
+      value: r.fields.faellig_am
+      priority: 10
+    source:
+      value: '''Praxissoftware Arvenhof'''
+      priority: 10
+  relations:
+  - relation: rechnung_von
+    to_type: Mandat
+    to_key: r.links[?relation=='rechnung_von'].external_id
+- type: Dokument
+  identify:
+  - key
+  key: r.record_kind == 'dokument' && r.external_id || null
+  name: r.fields.name
+  description: left(str(r.fields.inhalt), `2000`)
+  facts:
+    art:
+      value: r.fields.art
+      priority: 10
+    datum:
+      value: r.fields.datum
+      priority: 10
+    inhalt:
+      value: r.fields.inhalt
+      priority: 10
+    pfad:
+      value: r.fields.pfad
+      priority: 10
+    source:
+      value: '''Praxissoftware Arvenhof'''
+      priority: 10
+  relations:
+  - relation: dokument_von
+    to_type: Mandat
+    to_key: r.links[?relation=='dokument_von'].external_id
+  - relation: erstellt_von
+    to_type: Mitarbeiter
+    to_key: r.links[?relation=='erstellt_von'].external_id

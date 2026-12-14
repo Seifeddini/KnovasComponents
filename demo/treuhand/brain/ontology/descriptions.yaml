@@ -1,0 +1,12 @@
+types:
+  Person: {de: Person, en: Person, text: "Login einer Mitarbeiterin oder eines Mitarbeiters."}
+  Firma: {de: Firma, en: Firm, text: "Arvenhof Treuhand AG, Winterthur."}
+  Mitarbeiter: {de: Mitarbeiterin/Mitarbeiter, en: Staff member, text: "Mit Kürzel und Rolle."}
+  Weisung: {de: Weisung, en: Rule, text: "Interne Regel der Firma."}
+  Mandant: {de: Kunde, en: Client, text: "Unternehmen oder Privatperson."}
+  Mandat: {de: Mandat, en: Engagement, text: "Leistungen, Honorar, Nachkalkulation."}
+  Auftrag: {de: Auftrag, en: Order, text: "Abschluss, Steuern, MWST oder Lohn einer Periode."}
+  Zeitaufwand: {de: Zeitaufwand, en: Time, text: "Stunden einer Person auf einem Auftrag."}
+  Rechnung: {de: Rechnung, en: Invoice, text: "Honorarrechnung."}
+  Dokument: {de: Dokument, en: Document, text: "Abgelegtes Dokument mit Text."}
+  Project: {de: Projekt, en: Project, text: "Arbeit im KI-Chat, von der Plattform geschrieben."}

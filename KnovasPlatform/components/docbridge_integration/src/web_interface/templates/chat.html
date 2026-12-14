@@ -1,10 +1,10 @@
 <!DOCTYPE html>
 <html lang="de">
-{# «KI-Chat» (SS-1242 E11 M1, C7-C10; web_interface/chat_routes.py). Open WebUI style: projects with their pinned
-   «Projekt-Chat» (the orchestrator) and their threads on the left, the open chat in the middle, checklist, cost and
-   «Gelesen» on the right. Everything after the first paint comes from static/js/chat.js through /chat/api/* and
-   /ki-threads/api/*; the Platform stores nothing of a chat. Model text is drawn with static/js/markdown.js, which
-   escapes before it formats; everything else with textContent. #}
+{# «KI-Chat» (SS-1242 E11; web_interface/chat_routes.py), simplified 12 Dec 2026 (Siran: "just one orchestrator chat,
+   like Open WebUI or the Claude window"). One narrow list of chats on the left (each chat = a project and its
+   Projekt-Chat, the orchestrator; the threads it started fold under it), one centred conversation, one input with the
+   model inside it. Steps, cost and what was read sit behind «Details». Everything after the first paint comes from
+   static/js/chat.js through /chat/api/* and /ki-threads/api/*; the Platform stores nothing of a chat. #}
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -13,90 +13,112 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v={{ asset_version }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/ki_threads.css') }}?v={{ asset_version }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/chat.css') }}?v={{ asset_version }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/one_shell.css') }}?v={{ asset_version }}">
 </head>
-<body>
-<div class="app-shell">
-    {% include '_sidebar.html' %}
-    <div class="app-content">
-        {% if not has_person %}
-        <p class="ki-notice" role="status">Ihr Konto ist keiner Person im Brain zugeordnet. Der KI-Chat steht Ihnen zur
-            Verfügung, sobald Ihre E-Mail-Adresse bei genau einer Person im Brain steht.</p>
-        {% else %}
-        <div class="chat" data-chat data-csrf="{{ csrf_token }}" data-admin="{{ 'true' if chat_is_admin else 'false' }}"
-             data-api="{{ url_for('chat_threads') }}" data-threads-api="{{ url_for('ki_threads_list') }}"
-             data-projects-api="{{ url_for('chat_projects') }}" data-models-api="{{ url_for('chat_models') }}">
-            <aside class="chat-side" aria-label="Projekte und Chats">
-                <div class="chat-side-head">
-                    <button type="button" class="chat-new-project" data-chat-new-project>+ Neues Projekt</button>
-                    <input type="search" class="chat-filter" data-chat-filter placeholder="Titel filtern"
-                           aria-label="Chats nach Titel filtern">
-                </div>
-                <form class="chat-project-form" data-chat-project-form hidden>
-                    <label for="chat-project-name">Name des Projekts</label>
-                    <input id="chat-project-name" name="name" maxlength="120" required>
-                    <button type="submit">Anlegen</button>
-                    <button type="button" data-chat-project-cancel>Abbrechen</button>
-                </form>
-                <p class="ki-error" role="alert" data-chat-side-error hidden></p>
-                <nav class="chat-projects" data-chat-projects aria-live="polite"></nav>
-                <a class="chat-checked" href="{{ url_for('index') }}">Geprüfte Antworten (Suche)</a>
-            </aside>
-
-            <main class="chat-main" aria-labelledby="chat-title">
-                <header class="chat-head">
-                    <h1 id="chat-title" dir="auto" data-chat-title>KI-Chat</h1>
-                    <p class="k-muted k-small" data-chat-state></p>
-                    <div class="chat-head-actions">
-                        <label class="chat-model" data-chat-model-box hidden>Modell
-                            <select data-chat-model aria-label="Modell"></select>
-                        </label>
-                        <label class="chat-model" data-chat-effort-box hidden>Denkstufe
-                            <select data-chat-effort aria-label="Denkstufe"></select>
-                        </label>
-                        <button type="button" class="ki-stop" data-chat-stop hidden>Stoppen</button>
-                    </div>
-                </header>
-                <div class="chat-empty k-muted" data-chat-empty>
-                    <p>Wählen Sie links ein Projekt. Sein Projekt-Chat plant mit Ihnen und startet Threads; jeden
-                        Thread können Sie öffnen und mit ihm weiterschreiben.</p>
-                </div>
-                <ol class="chat-log" data-chat-log aria-live="polite" hidden></ol>
-                <div class="ki-card" data-chat-card hidden></div>
-                <p class="ki-error" role="alert" data-chat-error hidden></p>
-                <form class="chat-composer" data-chat-composer hidden>
-                    <label class="visually-hidden" for="chat-text">Nachricht</label>
-                    <textarea id="chat-text" rows="3" maxlength="8000" dir="auto" data-chat-text
-                              placeholder="Nachricht schreiben. Enter sendet, Umschalt+Enter neue Zeile."></textarea>
-                    <div class="chat-composer-actions">
-                        <select data-chat-new-kind aria-label="Neuer Chat" hidden>
-                            <option value="">+ Neuer Chat …</option>
-                            <option value="chat">Thread-Chat in diesem Projekt</option>
-                            <option value="task">Aufgabe (Thread mit Ziel)</option>
-                        </select>
-                        <button type="submit" data-chat-send>Senden</button>
-                    </div>
-                    <p class="k-muted k-small" data-chat-hint></p>
-                </form>
-            </main>
-
-            <aside class="chat-panel" aria-label="Zum Chat" data-chat-panel hidden>
-                <h2>Schritte</h2>
-                <ol class="ki-checklist" data-chat-checklist></ol>
-                <p class="k-muted k-small" data-chat-cost></p>
-                <details class="ki-reads" data-chat-reads>
-                    <summary>Gelesen im Brain</summary>
-                    <ul data-chat-reads-list></ul>
-                    <p class="k-muted k-small" data-chat-reads-note></p>
-                </details>
-            </aside>
+<body class="chat-body">
+{% if not has_person %}
+<main class="chat-blocked">
+    <p role="status">Ihr Konto ist keiner Person im Brain zugeordnet. Der KI-Chat steht Ihnen zur Verfügung, sobald
+        Ihre E-Mail-Adresse bei genau einer Person im Brain steht.</p>
+    <form method="post" action="{{ url_for('logout') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit">Abmelden</button></form>
+</main>
+{% else %}
+<div class="chat" data-chat data-csrf="{{ csrf_token }}" data-admin="{{ 'true' if chat_is_admin else 'false' }}"
+     data-api="{{ url_for('chat_threads') }}" data-threads-api="{{ url_for('ki_threads_list') }}"
+     data-projects-api="{{ url_for('chat_projects') }}" data-models-api="{{ url_for('chat_models') }}" data-artifacts-api="{{ url_for('chat_artifacts') }}" data-overview-api="/builder/api/overview" data-search-api="/api/search"{% if has_inbox %} data-inbox-api="/chat/api/inbox"{% endif %}{% if chat_welcome %} data-chat-welcome="{{ chat_welcome }}"{% endif %}>
+    <aside class="chat-side" aria-label="Chats">
+        <a class="chat-brand" href="/chat" aria-label="Knovas">
+            <img src="{{ url_for('static', filename='img/knovas-logo.svg') }}" alt="Knovas" width="96" height="13">
+        </a>
+        <button type="button" class="chat-new chat-main-item" data-chat-new><span aria-hidden="true">●</span> Chat</button>
+        <p class="chat-side-error" role="alert" data-chat-side-error hidden></p>
+        <nav class="chat-list" data-chat-projects aria-live="polite"></nav>
+        <nav class="shell-nav" aria-label="Bereiche">
+            {% if has_inbox %}<button type="button" class="shell-nav-item" data-shell-go="inbox"><span aria-hidden="true">✉</span> Posteingang <span class="shell-badge" data-inbox-count hidden></span></button>{% endif %}
+            <button type="button" class="shell-nav-item" data-shell-go="search"><span aria-hidden="true">⌕</span> Suchen</button>
+            <button type="button" class="shell-nav-item" data-shell-go="builder"><span aria-hidden="true">◇</span> Brain Builder</button>
+        </nav>
+        <div class="shell-me">
+            <span class="shell-avatar" aria-hidden="true">{{ (me_name or '?')[:1]|upper }}</span>
+            <span class="shell-me-name" dir="auto">{{ me_name }}</span>
+            <form method="post" action="{{ url_for('logout') }}" class="shell-logout">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <button type="submit" title="Abmelden" aria-label="Abmelden">⏻</button>
+            </form>
         </div>
-        {% endif %}
+    </aside>
+
+    <main class="chat-main" data-chat-main>
+        <header class="chat-head" data-chat-head hidden>
+            <h1 dir="auto" data-chat-title></h1>
+            <span class="chat-state" data-chat-state></span>
+            <button type="button" class="chat-restart" data-chat-restart title="Neues Gespräch beginnen">Neu beginnen</button>
+            <details class="chat-details" data-chat-panel hidden>
+                <summary>Details</summary>
+                <div class="chat-details-body">
+                    <ol class="ki-checklist" data-chat-checklist></ol>
+                    <p class="chat-cost" data-chat-cost></p>
+                    <details class="ki-reads" data-chat-reads>
+                        <summary>Gelesen im Brain</summary>
+                        <ul data-chat-reads-list></ul>
+                        <p class="chat-cost" data-chat-reads-note></p>
+                    </details>
+                </div>
+            </details>
+        </header>
+
+        <div class="chat-scroll" data-chat-scroll>
+            <div class="chat-hero" data-chat-empty>
+                <h1>Woran arbeiten wir?</h1>
+            </div>
+            <ol class="chat-log" data-chat-log aria-live="polite" hidden></ol>
+            <div class="chat-card ki-card" data-chat-card hidden></div>
+        </div>
+
+        <div class="chat-bottom">
+            <p class="chat-error" role="alert" data-chat-error hidden></p>
+            <form class="chat-composer" data-chat-composer>
+                <label class="visually-hidden" for="chat-text">Nachricht</label>
+                <textarea id="chat-text" rows="1" maxlength="8000" dir="auto" data-chat-text
+                          placeholder="Nachricht an Knovas …"></textarea>
+                <div class="chat-composer-bar">
+                    <select class="chat-pick" data-chat-model aria-label="Modell" hidden></select>
+                    <select class="chat-pick" data-chat-effort aria-label="Denkstufe" hidden></select>
+                    <span class="chat-hint" data-chat-hint></span>
+                    <button type="button" class="chat-stop" data-chat-stop hidden aria-label="Anhalten" title="Anhalten">■</button>
+                    <button type="submit" class="chat-send" data-chat-send aria-label="Senden" title="Senden">↑</button>
+                </div>
+            </form>
+        </div>
+    </main>
+
+    <section class="shell-view" data-shell-view="builder" hidden aria-label="Brain Builder">
+        <header class="bb-head">
+            <h1>Brain Builder</h1>
+            <nav class="bb-tabs" role="tablist">
+                <button type="button" role="tab" data-bb-tab="fluesse">Datenflüsse</button>
+                <button type="button" role="tab" data-bb-tab="zugriff">Datenzugriff</button>
+                <button type="button" role="tab" data-bb-tab="personen">Personen und Agenten</button>
+            </nav>
+            <button type="button" class="bb-guide" data-bb-guide>Mit dem Begleiter besprechen</button>
+        </header>
+        <div class="bb-body" data-bb-body><p class="bb-muted">Wird gelesen …</p></div>
+    </section>
+
+    <div class="shell-search" data-shell-search hidden role="dialog" aria-modal="true" aria-label="Suchen">
+        <div class="shell-search-box">
+            <form data-shell-search-form>
+                <input type="search" placeholder="Dokumente durchsuchen …" data-shell-search-q autocomplete="off" aria-label="Suchbegriff">
+            </form>
+            <p class="bb-muted" data-shell-search-note></p>
+            <ol class="shell-search-list" data-shell-search-list></ol>
+        </div>
     </div>
 </div>
-{% if has_person %}
 <script src="{{ url_for('static', filename='js/markdown.js') }}?v={{ asset_version }}"></script>
 <script src="{{ url_for('static', filename='js/ki_cards.js') }}?v={{ asset_version }}"></script>
 <script src="{{ url_for('static', filename='js/chat.js') }}?v={{ asset_version }}"></script>
+<script src="{{ url_for('static', filename='js/shell.js') }}?v={{ asset_version }}"></script>
 {% endif %}
 </body>
 </html>

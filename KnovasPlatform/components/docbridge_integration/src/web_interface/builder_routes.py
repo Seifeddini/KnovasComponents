@@ -29,7 +29,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Callable, Mapping, Optional
 
-from flask import (Blueprint, Response, abort, g, jsonify, redirect, render_template, request,
+from flask import (Blueprint, Response, abort, current_app, g, jsonify, redirect, render_template, request,
                    session, url_for)
 from markupsafe import Markup
 
@@ -2322,6 +2322,107 @@ def create_builder_blueprint(
             view = {"mode": mode, "error": exc.message}
         stage = STAGES[0]
         return _render("builder/access.html", stage=stage, stage_number=1, view=view)
+
+    @bp.route("/api/overview")
+    def shell_overview():
+        """Local single shell (12 Dec 2026): everything the chat view's «Brain Builder» shows, read-only, as JSON.
+
+        Three parts, each read on its own so one that fails does not hide the others: ``access`` (the tenant's group
+        tree, its folder rules and the node types each group guards, the people and their grants), ``agents`` and
+        ``components`` (what sends data to this tenant). Writes stay on the existing endpoints, behind a card."""
+        import json as _json
+
+        out: dict = {"errors": {}}
+        try:
+            backend = _access_backend("live")
+            view = _access_view("live")
+            view["rules"] = backend.rules()
+            view["node_types"] = [{"name": t.get("name"), "groups": t.get("required_groups") or []}
+                                  for t in backend.node_types() if t.get("required_groups")]
+            out["access"] = view
+        except access_rules.AccessError as exc:
+            out["errors"]["access"] = exc.message
+        except Exception as exc:  # noqa: BLE001 - the Brain did not answer: say so, show the rest
+            logger.warning("shell overview: access not readable (%s)", type(exc).__name__)
+            out["errors"]["access"] = "Die Zugriffsgruppen konnten nicht gelesen werden."
+        try:
+            from web_interface.admin_agents import agent_rows
+
+            directory = user_directory() if user_directory is not None else None
+            names = {u.id: (u.display_name or u.email) for u in (directory.list_all() if directory else [])}
+            out["agents"] = [{k: v for k, v in a.items() if k != "role_ids"} for a in agent_rows(gate.connection(), names, {})]
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("shell overview: agents not readable (%s)", type(exc).__name__)
+            out["errors"]["agents"] = "Die Agenten konnten nicht gelesen werden."
+        try:
+            store = _store()
+            out["components"] = [{k: v for k, v in r.items() if k != "settings"} for r in _component_overview(store)["rows"]]
+            workspace = _current_workspace(store) if store is not None else None
+            out["sources"] = [{"key": s.get("key"), "name": s.get("name"), "kind": s.get("kind"),
+                               "component": s.get("component")}
+                              for s in ((store.model(workspace.id) or {}).get("sources") or [])] if workspace else []
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("shell overview: components not readable (%s)", type(exc).__name__)
+            out["errors"]["components"] = "Die Komponenten konnten nicht gelesen werden."
+        return current_app.response_class(_json.dumps(out, default=str), mimetype="application/json")
+
+    # -- «Verbindung anmelden» (local, 12 Dec 2026): what is registered, and what the Brain knows but nobody registered.
+    #    A Brain System that sends data in is offered for adoption with a suggested kind; the rest is named with where
+    #    it is managed instead. Reading only: registering goes through the existing enrol and site endpoints.
+    _SUGGEST = (  # (word in the system's name, how it connects, kind or site option, why)
+        ("sources", "link", "share", "Dateiablagen und Microsoft 365 an einem Standort liest Knovas Link."),
+        ("github", "link", "github", "Ein Repository liest Knovas Link mit der Option GitHub."),
+    )
+    _ELSEWHERE = (
+        # Jira is read by the Jira connector beside Knovas Link (connector protocol 2.0), never by a sync component:
+        # it appears on its site by itself once docker-compose.jira.yml runs there (connect-a-site.md, 6.1).
+        ("jira", "Liest der Jira-Connector neben Knovas Link: er erscheint beim Standort von selbst, "
+                 "wenn dort docker-compose.jira.yml läuft. Keine eigene Anmeldung hier."),
+        ("assistant", "Wird über einen Schlüssel des MCP-Gateways verbunden, nicht als Komponente."),
+        ("anthropic", "Ein Sprachmodell: unter «Datenzugriff» bei den Modellen."),
+        ("argo", "Betrieb der Knovas-Cloud, keine Datenquelle des Mandanten."),
+    )
+
+    @bp.route("/api/connections/candidates")
+    def connection_candidates():
+        import json as _json
+
+        out: dict = {"registered": [], "found": [], "elsewhere": [], "errors": {}}
+        store = _store()
+        names = set()
+        try:
+            for r in _component_overview(store)["rows"] if store is not None else []:
+                names.add(str(r.get("name") or "").lower())
+                out["registered"].append({"name": r.get("name"), "kind": r.get("kind_label") or r.get("kind"),
+                                          "state": r.get("state"), "state_label": r.get("state_label"),
+                                          "site": r.get("site")})
+            for site in _site_rows(store) if store is not None else []:
+                names.add(str(site.get("name") or "").lower())
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("connections: registry not readable (%s)", type(exc).__name__)
+            out["errors"]["registered"] = "Die angemeldeten Verbindungen konnten nicht gelesen werden."
+        try:
+            client = access_backend().client if access_backend is not None else None
+            types = {t.get("name"): t.get("id") for t in (client.graph_node_types() if client else [])}
+            for n in client.graph_nodes(node_type_id=types["System"]) if client and types.get("System") else []:
+                name = str(n.get("name") or "")
+                low = name.lower()
+                if low.startswith("sys-") or "semantix" in low:
+                    continue                                   # Knovas itself, not a connection
+                entry = {"key": str(n.get("id")), "name": name, "description": (n.get("description") or "")[:240]}
+                hit = next((x for x in _SUGGEST if x[0] in low), None)
+                if hit:
+                    entry.update({"via": hit[1], "suggest": hit[2], "why": hit[3],
+                                  "adopted": any(low in x or x in low for x in names if x)})
+                    out["found"].append(entry)
+                    continue
+                away = next((x for x in _ELSEWHERE if x[0] in low), None)
+                entry["why"] = away[1] if away else "Noch keine Art bekannt: als neue Verbindung beschreiben."
+                (out["elsewhere"] if away else out["found"]).append(entry)
+        except Exception as exc:  # noqa: BLE001 - the Brain did not answer: the registry still shows
+            logger.warning("connections: Brain systems not readable (%s)", type(exc).__name__)
+            out["errors"]["found"] = "Das Brain konnte nicht gelesen werden."
+        return current_app.response_class(_json.dumps(out, default=str), mimetype="application/json")
 
     def _access_change(body: Mapping[str, Any]) -> dict:
         op = body.get("op")

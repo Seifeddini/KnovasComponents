@@ -1,0 +1,5 @@
+types:
+  Mandat: {editable: true, source: "Praxissoftware (Mandate)", key_path: Mandat}
+  Auftrag: {editable: true, source: "Praxissoftware (Aufträge)", key_path: Auftrag}
+  Mandant: {editable: true, source: "Praxissoftware (Adressen)", key_path: Kunde}
+  Mitarbeiter: {editable: true, source: "Praxissoftware (Mitarbeitende)", key_path: Mitarbeiter}

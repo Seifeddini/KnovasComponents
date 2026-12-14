@@ -1,0 +1,26 @@
+# The Brain of Arvenhof Treuhand AG (demo Treuhand firm, invented data; Siran, 13 Dec 2026).
+# One source: treuhanddb, the practice software as one record stream (../generator/build_stream.py).
+version: 1
+company:
+  key: ARVENHOF
+  name: Arvenhof Treuhand AG
+  kind: fiduciary
+ontology:
+  terms: ontology/terms.yaml
+  relations: ontology/relations.yaml
+  descriptions: ontology/descriptions.yaml
+  node_descriptions: ontology/node-descriptions.yaml
+processes: ontology/processes.yaml
+pages: ontology/page-definitions.yaml
+owners: ontology/owners.yaml
+health: health.yaml
+generated:
+  processes: ontology/generated/process-definitions.json
+spines: ontology/spines.yaml
+edit_sources: ontology/edit-sources.yaml
+mappings: mappings/*.yaml
+profiles: profiles/*.yaml
+sources:
+  treuhanddb: {description: "Praxissoftware der Arvenhof Treuhand AG, als Record-Stream gelesen"}
+runner:
+  state: .brain-runner/state.json

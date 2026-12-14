@@ -1,0 +1,9 @@
+id: partner
+audience: Partner
+description: Führt die Firma. Sieht alle Mandate, Aufträge, Stunden und Rechnungen.
+delivered_through: Platform
+lens:
+  spines: [SPINE-firma]
+  types: [Person, Firma, Mitarbeiter, Weisung, Mandant, Mandat, Auftrag, Zeitaufwand, Rechnung, Dokument]
+  relations: [ist_mitarbeiter, gehoert_zu, weisung_von, mandat_von, mandatsleitung, sachbearbeitung, auftrag_von, verantwortlich, aufwand_fuer, erfasst_von, rechnung_von, dokument_von, erstellt_von]
+views: []
