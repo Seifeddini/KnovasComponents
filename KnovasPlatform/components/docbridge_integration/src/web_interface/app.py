@@ -447,6 +447,17 @@ def _static_asset_version() -> str:
     return str(neueste) if neueste else '1'
 
 
+_ON = ('1', 'true', 'yes', 'on')
+_OFF = ('0', 'false', 'no', 'off')
+
+
+def single_shell_enabled(environ) -> bool:
+    """The single shell (only the chat) is on unless PLATFORM_SINGLE_SHELL says off, and only where the chat is on."""
+    if str(environ.get('PLATFORM_SINGLE_SHELL', '')).strip().lower() in _OFF:
+        return False
+    return all(str(environ.get(k, '')).strip().lower() in _ON for k in ('PLATFORM_CHAT_ENABLED', 'AGENTS_VIEW_ENABLED'))
+
+
 def create_app(config_path: Optional[str] = None):
     """
     Create and configure Flask application.
@@ -1545,10 +1556,13 @@ def create_app(config_path: Optional[str] = None):
             build_id=DOCBRIDGE_BUILD_ID,
         )
 
-    # Local single shell (12 Dec 2026, Siran: "one clean dashboard manageable from the chat view"): with
-    # PLATFORM_SINGLE_SHELL=true every page a browser opens is the chat view; the old pages are not reachable.
-    # Only page navigations are sent there (GET asking for HTML); the APIs, assets and the login stay as they are.
-    _single_shell = os.environ.get('PLATFORM_SINGLE_SHELL', '').strip().lower() in ('1', 'true', 'yes', 'on')
+    # The single shell is the standard view (Siran, 14 Dec 2026: "I want this to be the standard view"; first
+    # local, 12 Dec 2026: "one clean dashboard manageable from the chat view"): every page a browser opens is the
+    # chat view, the old pages are not reachable. Only page navigations are sent there (GET asking for HTML); the
+    # APIs, assets and the login stay as they are. It needs the chat itself (PLATFORM_CHAT_ENABLED and
+    # AGENTS_VIEW_ENABLED): without it there is nothing to send a browser to, and the old pages stay.
+    # PLATFORM_SINGLE_SHELL=false keeps the old pages (opt-out).
+    _single_shell = single_shell_enabled(os.environ)
     _shell_keep = ('/chat', '/login', '/logout', '/account/', '/static/', '/favicon')
 
     @app.before_request
