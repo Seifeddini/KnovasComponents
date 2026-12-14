@@ -409,6 +409,12 @@ to; «Neues Projekt» writes a Project node as the person. Answers are normal ch
 they register the company's model endpoints with their effort levels and notes on strengths and weaknesses, and in a
 chat they pick model and effort. Nobody else can; their caller token carries `adm: true` only for them.
 
+**The chat is the standard view** (Siran, 14 Dec 2026). With both switches on, every page a browser opens goes to
+`/chat`: the left side shows only the person's chats with their threads and artifacts, plus «Suchen» and «Brain
+Builder»; the old pages (Suche, KI-Threads, KI-Modelle, Builder, ...) are not reachable as pages, their APIs stay.
+`PLATFORM_SINGLE_SHELL=false` in `knovas.env` keeps the old pages (opt-out). Without the chat switches nothing
+changes.
+
 `PLATFORM_ORCH_GRANTS_ENABLED=true` lets the grant job also sign for the threads the project chat starts (DEC-0102 D10):
 only when the thread's row, read back as the person, names a thread this Platform started for the same account and
 person. Off, those threads wait for a grant and give up after 20 minutes. The Agents service must run the E8 and E11
