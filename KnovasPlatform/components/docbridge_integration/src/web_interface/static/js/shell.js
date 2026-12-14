@@ -213,7 +213,7 @@
         var worst = WORSE.filter(function (w) { return states.indexOf(w) >= 0; })[0];
         if (worst) sum.appendChild(dot(worst));
         sum.appendChild(el('span', title, 'bb-region-title'));
-        sum.appendChild(el('span', String(nodes.length), 'bb-region-count'));
+        sum.appendChild(el('span', String(Math.max(nodes.length, states.length)), 'bb-region-count'));   // a Link's chain counts its parts
         d.appendChild(sum);
         var inner = el('div', null, 'bb-region-body');
         nodes.forEach(function (n) { inner.appendChild(n); });
@@ -240,8 +240,14 @@
         var comps = data.components || [], sources = data.sources || [];
         var sites = {}, order = [];
         function at(name) { if (!sites[name]) { sites[name] = { nodes: [], states: [] }; order.push(name); } return sites[name]; }
-        comps.forEach(function (c) {
-            var r = at(c.site || 'Bei Ihnen'), st = STATE[c.state] || 'off';
+        // Behind the Link (Siran, 14 Dec): at a site, Knovas Link is the one door to Knovas; the Jira connector and
+        // the sync component sit behind it. Draw each Link with its components above it and their sources beside them,
+        // so the map reads source → component → Link → Knovas.
+        var links = {}, behind = {}, drawnSources = {};
+        comps.forEach(function (c) { if (c.kind === 'knovas_link' && c.id) { links[c.id] = c; behind[c.id] = []; } });
+        comps.forEach(function (c) { if (c.parent_id && behind[c.parent_id]) behind[c.parent_id].push(c); });
+        function compBox(c) {
+            var st = STATE[c.state] || 'off';
             var b = box(compName(c), compWhat(c, sources) + ' · ' + c.state_label, st);
             b.title = c.name;
             // An entry nothing runs (never enrolled, or revoked) can go: the same delete the component page offers.
@@ -255,9 +261,39 @@
                     ], function () { return post('/builder/api/components/' + encodeURIComponent(c.id) + '/delete', {}); });
                 }));
             }
-            r.nodes.push(b); r.states.push(st);
+            return b;
+        }
+        function chain(link) {
+            var wrap = el('div', null, 'bb-chain');
+            var kids = behind[link.id];
+            if (kids.length) {
+                wrap.appendChild(el('div', 'Hinter dem Link', 'bb-chain-title'));
+                kids.forEach(function (c) {
+                    var row = el('div', null, 'bb-chain-row');
+                    var read = sources.filter(function (s) { return s.component === c.id; });
+                    if (read.length) {
+                        var col = el('div', null, 'bb-chain-sources');
+                        read.forEach(function (s) { drawnSources[s.key] = true; col.appendChild(box(s.name || s.key, s.kind, null, 'bb-ext')); });
+                        row.appendChild(col);
+                        row.appendChild(el('div', '→', 'bb-chain-arrow'));
+                    }
+                    row.appendChild(compBox(c));
+                    wrap.appendChild(row);
+                });
+                wrap.appendChild(el('div', '↓ alles geht durch den Link', 'bb-chain-down'));
+            }
+            var lb = compBox(link);
+            lb.classList.add('bb-door');
+            wrap.appendChild(lb);
+            return wrap;
+        }
+        comps.forEach(function (c) {
+            if (c.parent_id && behind[c.parent_id]) return;                 // drawn inside its Link's chain
+            var r = at(c.site || 'Bei Ihnen'), st = STATE[c.state] || 'off';
+            r.nodes.push(links[c.id] ? chain(c) : compBox(c)); r.states.push(st);
+            if (links[c.id]) behind[c.id].forEach(function (k) { r.states.push(STATE[k.state] || 'off'); });
         });
-        sources.forEach(function (s) { at('Bei Ihnen').nodes.push(box(s.name || s.key, s.kind, null, 'bb-ext')); });
+        sources.forEach(function (s) { if (!drawnSources[s.key]) at('Bei Ihnen').nodes.push(box(s.name || s.key, s.kind, null, 'bb-ext')); });
         if (!order.length) at('Bei Ihnen');
 
         var map = el('div', null, 'bb-map');
