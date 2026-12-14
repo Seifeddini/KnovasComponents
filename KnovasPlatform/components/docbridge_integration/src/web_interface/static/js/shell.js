@@ -221,6 +221,20 @@
         d.appendChild(inner);
         return d;
     }
+    // Plain names (Siran, 14 Dec): inside a site's region, «Knovas Link · knovas-hq · jira-connector» says the site
+    // twice. Show what the part is and which sources it reads; the full name stays in the tooltip.
+    var KIND_NAME = { knovas_link: 'Knovas Link', jira: 'Jira-Connector', sync_component: 'Sync-Komponente',
+                      github_runner: 'GitHub-Komponente', knovas_connector: 'Knovas Connector', http_json: 'HTTP/JSON-Komponente' };
+    function compName(c) {
+        if (c.kind === 'knovas_link') return 'Knovas Link (Tür zu Knovas)';
+        if (c.parent_id) return KIND_NAME[c.kind] || String(c.name).split(' · ').pop();
+        return c.name;
+    }
+    function compWhat(c, sources) {
+        if (c.kind === 'knovas_link') return 'einzige Verbindung des Standorts nach aussen';
+        var reads = sources.filter(function (s) { return s.component === c.id; }).map(function (s) { return s.name || s.key; });
+        return reads.length ? 'liest ' + reads.join(', ') : (c.parent_id ? 'liest noch keine Quelle' : (c.kind_label || c.kind));
+    }
     function drawFlows() {
         if (failed('components')) return;
         var comps = data.components || [], sources = data.sources || [];
@@ -228,7 +242,8 @@
         function at(name) { if (!sites[name]) { sites[name] = { nodes: [], states: [] }; order.push(name); } return sites[name]; }
         comps.forEach(function (c) {
             var r = at(c.site || 'Bei Ihnen'), st = STATE[c.state] || 'off';
-            var b = box(c.name, (c.kind_label || c.kind) + ' · ' + c.state_label, st);
+            var b = box(compName(c), compWhat(c, sources) + ' · ' + c.state_label, st);
+            b.title = c.name;
             // An entry nothing runs (never enrolled, or revoked) can go: the same delete the component page offers.
             if ((c.state === 'pending' || c.state === 'revoked') && !c.parent_id && c.id) {
                 b.appendChild(button('Entfernen', 'bb-link', function () {
