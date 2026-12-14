@@ -192,35 +192,6 @@
 
     /* ---------------------------------------------------------------- 1 Datenflüsse */
     var STATE = { online: 'ok', degraded: 'warn', offline: 'bad', paused: 'off', pending: 'warn', revoked: 'off' };
-    function box(name, sub, state, cls) {
-        var b = el('div', null, 'bb-node' + (cls ? ' ' + cls : ''));
-        var head = el('div', null, 'bb-node-name');
-        if (state) head.appendChild(dot(state));
-        head.appendChild(el('span', name));
-        b.appendChild(head);
-        if (sub) b.appendChild(el('div', sub, 'bb-node-sub'));
-        return b;
-    }
-    // Regions (Siran, 12 Dec): Knovas itself is one box; everything else sits in regions that fold, one per site of
-    // the customer and one for what is outside. A folded region keeps its name, its count and its worst state.
-    var closedRegions = {};
-    var WORSE = ['bad', 'warn', 'off', 'ok'];
-    function region(id, title, nodes, states) {
-        var d = el('details', null, 'bb-region');
-        d.open = !closedRegions[id];
-        d.addEventListener('toggle', function () { closedRegions[id] = !d.open; });
-        var sum = el('summary', null, 'bb-region-head');
-        var worst = WORSE.filter(function (w) { return states.indexOf(w) >= 0; })[0];
-        if (worst) sum.appendChild(dot(worst));
-        sum.appendChild(el('span', title, 'bb-region-title'));
-        sum.appendChild(el('span', String(Math.max(nodes.length, states.length)), 'bb-region-count'));   // a Link's chain counts its parts
-        d.appendChild(sum);
-        var inner = el('div', null, 'bb-region-body');
-        nodes.forEach(function (n) { inner.appendChild(n); });
-        if (!nodes.length) inner.appendChild(el('p', 'Noch nichts angemeldet.', 'bb-muted'));
-        d.appendChild(inner);
-        return d;
-    }
     // Plain names (Siran, 14 Dec): inside a site's region, «Knovas Link · knovas-hq · jira-connector» says the site
     // twice. Show what the part is and which sources it reads; the full name stays in the tooltip.
     var KIND_NAME = { knovas_link: 'Knovas Link', jira: 'Jira-Connector', sync_component: 'Sync-Komponente',
@@ -235,86 +206,126 @@
         var reads = sources.filter(function (s) { return s.component === c.id; }).map(function (s) { return s.name || s.key; });
         return reads.length ? 'liest ' + reads.join(', ') : (c.parent_id ? 'liest noch keine Quelle' : (c.kind_label || c.kind));
     }
+    // The flow graph (Siran, 14 Dec, after Carl's flow dashboard): columns for the company's systems, the components at
+    // each site (Knovas Link the one door, the Jira connector and the sync component behind it), Knovas and the
+    // models; curved edges coloured by the state of the part that carries them. Read-only; changes go through cards.
+    var EDGE = { ok: '#34d399', warn: '#fbbf24', bad: '#f87171', off: '#64748b', core: '#38bdf8' };
+    var COLS = ['Ihre Systeme', 'Komponenten', 'Knovas Link', 'Knovas (Schweiz)', 'Sprachmodelle'];
+    function flowGraph(comps, sources, models) {
+        var W = 178, GAP = 64, H = 48, ROW = 62, PAD = 16, TITLE = 30;
+        var x = function (col) { return PAD + col * (W + GAP); };
+        var nodes = [], edges = [], groups = [], used = {};
+        function node(col, y, name, sub, st, tip, cls) { var n = { col: col, y: y, name: name, sub: sub, st: st, tip: tip || name, cls: cls }; nodes.push(n); return n; }
+        var byId = {}, kids = {};
+        comps.forEach(function (c) { byId[c.id] = c; });
+        comps.forEach(function (c) { if (c.parent_id && byId[c.parent_id]) (kids[c.parent_id] = kids[c.parent_id] || []).push(c); });
+        var sites = [], bySite = {};
+        comps.forEach(function (c) {
+            if (c.parent_id && byId[c.parent_id]) return;
+            var k = c.site || 'Bei Ihnen';
+            if (!bySite[k]) { bySite[k] = []; sites.push(k); }
+            bySite[k].push(c);
+        });
+        var y = PAD + TITLE, core = { pending: [] };
+        // One component with the sources it reads, one row per source; returns the component's node.
+        function part(c, col) {
+            var read = sources.filter(function (s) { return s.component === c.id; });
+            var rows = Math.max(1, read.length), top = y;
+            var st = STATE[c.state] || 'off';
+            var n = node(col, top + (rows - 1) * ROW / 2, compName(c), compWhat(c, sources), st, c.name + ' · ' + c.state_label);
+            read.forEach(function (src, i) {
+                used[src.key] = true;
+                edges.push([node(0, top + i * ROW, src.name || src.key, src.kind, null, null, 'ext'), n, st]);
+            });
+            y += rows * ROW;
+            return n;
+        }
+        sites.forEach(function (site) {
+            var gTop = y - TITLE + 4, first = nodes.length;
+            bySite[site].forEach(function (c) {
+                var st = STATE[c.state] || 'off';
+                if (c.kind === 'knovas_link') {
+                    var from = y, ks = (kids[c.id] || []).map(function (k) { return [part(k, 1), STATE[k.state] || 'off']; });
+                    if (!ks.length) y += ROW;
+                    var ln = node(2, ks.length ? (ks[0][0].y + ks[ks.length - 1][0].y) / 2 : from, 'Knovas Link', 'einzige Tür nach aussen', st, c.name + ' · ' + c.state_label, 'door');
+                    ks.forEach(function (k) { edges.push([k[0], ln, k[1]]); });
+                    core.pending.push([ln, st]);
+                } else {
+                    core.pending.push([part(c, 1), st]);
+                }
+            });
+            var inSite = nodes.slice(first).filter(function (n) { return n.col > 0; });
+            groups.push({ c0: 1, c1: 2, top: gTop, title: 'Standort ' + site,
+                          bottom: Math.max.apply(null, inSite.map(function (n) { return n.y; }).concat([gTop])) + H + 12 });
+            y += TITLE + 10;
+        });
+        sources.forEach(function (src) { if (!used[src.key]) { node(0, y, src.name || src.key, src.kind + ' · keine Komponente', null, null, 'ext'); y += ROW; } });
+        var bottom = Math.max(y, PAD + TITLE + ROW * Math.max(1, models.length));
+        var mid = (PAD + TITLE + bottom - ROW) / 2;
+        var kn = node(3, mid, 'Knovas (Schweiz)', 'Brain, Chat und Agenten', null, null, 'core');
+        core.pending.forEach(function (p) { edges.push([p[0], kn, p[1]]); });
+        models.forEach(function (m, i) {
+            var n = node(4, mid + (i - (models.length - 1) / 2) * ROW, modelName(m), modelProvider(m), null, null, 'ext');
+            edges.push([kn, n, 'core']);
+        });
+        var top = Math.min.apply(null, nodes.map(function (n) { return n.y; }).concat([PAD + TITLE]));
+        var shift = top < PAD + TITLE ? PAD + TITLE - top : 0;
+        nodes.forEach(function (n) { n.y += shift; });
+        groups.forEach(function (g) { g.top += shift; g.bottom += shift; });
+        var height = Math.max.apply(null, nodes.map(function (n) { return n.y + H; })) + PAD + 8;
+        var width = x(COLS.length - 1) + W + PAD;
+
+        var wrap = el('div', null, 'bb-graph');
+        var canvas = el('div', null, 'bb-graph-canvas');
+        canvas.style.width = width + 'px'; canvas.style.height = height + 'px';
+        COLS.forEach(function (t, i) {
+            if (i === 1 || i === 2) return;                                  // the site groups carry those columns
+            var h = el('div', t, 'bb-graph-col'); h.style.left = x(i) + 'px'; h.style.top = '4px'; canvas.appendChild(h);
+        });
+        groups.forEach(function (g) {
+            var b = el('div', null, 'bb-graph-group');
+            b.style.left = (x(g.c0) - 12) + 'px'; b.style.top = g.top + 'px';
+            b.style.width = (x(g.c1) + W - x(g.c0) + 24) + 'px'; b.style.height = (g.bottom - g.top) + 'px';
+            b.appendChild(el('div', g.title, 'bb-graph-group-title'));
+            canvas.appendChild(b);
+        });
+        var NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg');
+        svg.setAttribute('width', width); svg.setAttribute('height', height); svg.setAttribute('class', 'bb-graph-edges');
+        edges.forEach(function (e) {
+            var a = e[0], b = e[1], x1 = x(a.col) + W, y1 = a.y + H / 2, x2 = x(b.col), y2 = b.y + H / 2, dx = (x2 - x1) / 2;
+            var path = document.createElementNS(NS, 'path');
+            path.setAttribute('d', 'M' + x1 + ',' + y1 + ' C' + (x1 + dx) + ',' + y1 + ' ' + (x2 - dx) + ',' + y2 + ' ' + x2 + ',' + y2);
+            path.setAttribute('stroke', EDGE[e[2]] || EDGE.off);
+            svg.appendChild(path);
+        });
+        canvas.appendChild(svg);
+        nodes.forEach(function (n) {
+            var b = el('div', null, 'bb-graph-node' + (n.cls ? ' bb-graph-' + n.cls : ''));
+            b.style.left = x(n.col) + 'px'; b.style.top = n.y + 'px'; b.style.width = W + 'px'; b.title = n.tip;
+            var head = el('div', null, 'bb-graph-name');
+            if (n.st) head.appendChild(dot(n.st));
+            head.appendChild(el('span', n.name));
+            b.appendChild(head);
+            if (n.sub) b.appendChild(el('div', n.sub, 'bb-graph-sub'));
+            canvas.appendChild(b);
+        });
+        var legend = el('div', null, 'bb-graph-legend');
+        [['ok', 'läuft'], ['warn', 'wartet oder verspätet'], ['bad', 'offline'], ['off', 'pausiert oder widerrufen']].forEach(function (l) {
+            var i = el('span'); var d = el('span', null, 'bb-graph-key'); d.style.background = EDGE[l[0]]; i.appendChild(d); i.appendChild(document.createTextNode(l[1])); legend.appendChild(i);
+        });
+        wrap.appendChild(legend);
+        wrap.appendChild(canvas);
+        return wrap;
+    }
+
     function drawFlows() {
         if (failed('components')) return;
         var comps = data.components || [], sources = data.sources || [];
-        var sites = {}, order = [];
-        function at(name) { if (!sites[name]) { sites[name] = { nodes: [], states: [] }; order.push(name); } return sites[name]; }
-        // Behind the Link (Siran, 14 Dec): at a site, Knovas Link is the one door to Knovas; the Jira connector and
-        // the sync component sit behind it. Draw each Link with its components above it and their sources beside them,
-        // so the map reads source → component → Link → Knovas.
-        var links = {}, behind = {}, drawnSources = {};
-        comps.forEach(function (c) { if (c.kind === 'knovas_link' && c.id) { links[c.id] = c; behind[c.id] = []; } });
-        comps.forEach(function (c) { if (c.parent_id && behind[c.parent_id]) behind[c.parent_id].push(c); });
-        function compBox(c) {
-            var st = STATE[c.state] || 'off';
-            var b = box(compName(c), compWhat(c, sources) + ' · ' + c.state_label, st);
-            b.title = c.name;
-            // An entry nothing runs (never enrolled, or revoked) can go: the same delete the component page offers.
-            if ((c.state === 'pending' || c.state === 'revoked') && !c.parent_id && c.id) {
-                b.appendChild(button('Entfernen', 'bb-link', function () {
-                    confirmCard('«' + c.name + '» entfernen', [
-                        c.state === 'pending' ? 'Sie hat sich nie angemeldet; ihr Einmal-Token gilt danach nicht mehr.'
-                                              : 'Sie ist widerrufen und läuft nicht mehr.',
-                        'Ein Container, der auf einem Rechner dafür gestartet wurde, ist dort selbst zu entfernen (docker rm -f).',
-                        'Im Brain wird nichts geändert.'
-                    ], function () { return post('/builder/api/components/' + encodeURIComponent(c.id) + '/delete', {}); });
-                }));
-            }
-            return b;
-        }
-        function chain(link) {
-            var wrap = el('div', null, 'bb-chain');
-            var kids = behind[link.id];
-            if (kids.length) {
-                wrap.appendChild(el('div', 'Hinter dem Link', 'bb-chain-title'));
-                kids.forEach(function (c) {
-                    var row = el('div', null, 'bb-chain-row');
-                    var read = sources.filter(function (s) { return s.component === c.id; });
-                    if (read.length) {
-                        var col = el('div', null, 'bb-chain-sources');
-                        read.forEach(function (s) { drawnSources[s.key] = true; col.appendChild(box(s.name || s.key, s.kind, null, 'bb-ext')); });
-                        row.appendChild(col);
-                        row.appendChild(el('div', '→', 'bb-chain-arrow'));
-                    }
-                    row.appendChild(compBox(c));
-                    wrap.appendChild(row);
-                });
-                wrap.appendChild(el('div', '↓ alles geht durch den Link', 'bb-chain-down'));
-            }
-            var lb = compBox(link);
-            lb.classList.add('bb-door');
-            wrap.appendChild(lb);
-            return wrap;
-        }
-        comps.forEach(function (c) {
-            if (c.parent_id && behind[c.parent_id]) return;                 // drawn inside its Link's chain
-            var r = at(c.site || 'Bei Ihnen'), st = STATE[c.state] || 'off';
-            r.nodes.push(links[c.id] ? chain(c) : compBox(c)); r.states.push(st);
-            if (links[c.id]) behind[c.id].forEach(function (k) { r.states.push(STATE[k.state] || 'off'); });
-        });
-        sources.forEach(function (s) { if (!drawnSources[s.key]) at('Bei Ihnen').nodes.push(box(s.name || s.key, s.kind, null, 'bb-ext')); });
-        if (!order.length) at('Bei Ihnen');
-
-        var map = el('div', null, 'bb-map');
-        var left = el('div', null, 'bb-col');
-        order.forEach(function (name) { left.appendChild(region('site:' + name, name, sites[name].nodes, sites[name].states)); });
-        map.appendChild(left);
-        map.appendChild(el('div', '→', 'bb-arrow'));
-        var mid = el('div', null, 'bb-col bb-col-core');
-        mid.appendChild(box('Knovas (Schweiz)', 'nimmt signierte Daten an, hält das Brain, beantwortet Chat und Agenten', null, 'bb-core'));
-        map.appendChild(mid);
-        map.appendChild(el('div', '→', 'bb-arrow'));
-        var right = el('div', null, 'bb-col');
-        var llm = (modelsList || []).map(function (m) { return box(modelName(m), modelProvider(m), null, 'bb-ext'); });
-        right.appendChild(region('out:models', 'Sprachmodelle', llm, []));
-        map.appendChild(right);
-
-        var s = section('Datenflüsse', 'Woher Daten kommen und wohin sie gehen. Bereiche lassen sich auf- und zuklappen.');
+        var s = section('Datenflüsse', 'Woher Daten kommen und wohin sie gehen: jede Quelle über ihre Komponente und Knovas Link zu Knovas.');
         var bar0 = el('div', null, 'bb-acts');
         bar0.appendChild(button('+ Verbindung anmelden', 'bb-btn bb-btn-main', function () { connect(); }));
         s.appendChild(bar0);
-        s.appendChild(map);
+        s.appendChild(flowGraph(comps, sources, modelsList || []));
         drawFound(s);
         var bad = comps.filter(function (c) { return c.state !== 'online'; });
         if (bad.length) {
@@ -324,6 +335,17 @@
                 var li = el('li'); li.appendChild(dot(STATE[c.state] || 'off'));
                 li.appendChild(el('span', c.name + ': ' + c.state_label +
                     (c.offline_minutes ? ' seit ' + Math.round(c.offline_minutes / 60) + ' h' : '')));
+                // An entry nothing runs (never enrolled, or revoked) can go: the same delete the component page offers.
+                if ((c.state === 'pending' || c.state === 'revoked') && !c.parent_id && c.id) {
+                    li.appendChild(button('Entfernen', 'bb-link', function () {
+                        confirmCard('«' + c.name + '» entfernen', [
+                            c.state === 'pending' ? 'Sie hat sich nie angemeldet; ihr Einmal-Token gilt danach nicht mehr.'
+                                                  : 'Sie ist widerrufen und läuft nicht mehr.',
+                            'Ein Container, der auf einem Rechner dafür gestartet wurde, ist dort selbst zu entfernen (docker rm -f).',
+                            'Im Brain wird nichts geändert.'
+                        ], function () { return post('/builder/api/components/' + encodeURIComponent(c.id) + '/delete', {}); });
+                    }));
+                }
                 ul.appendChild(li);
             });
         }

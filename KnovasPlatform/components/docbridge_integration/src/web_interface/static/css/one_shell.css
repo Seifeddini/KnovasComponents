@@ -106,15 +106,25 @@
 .bb-region-title { flex: 1; }
 .bb-region-count { font-weight: 400; font-size: .78rem; color: var(--k-gray-500, #64748b); background: #fff;
                    border: 1px solid var(--k-gray-200, #e2e8f0); border-radius: 999px; padding: 0 .45rem; }
-/* A site's Link with what sits behind it (14 Dec): source → component, then down into the Link, the one door. */
-.bb-chain { display: flex; flex-direction: column; gap: .4rem; }
-.bb-chain-title { font-size: .72rem; color: var(--k-gray-500, #64748b); font-weight: 600; }
-.bb-chain-row { display: flex; align-items: center; gap: .4rem; padding-left: .6rem; border-left: 2px solid var(--k-gray-200, #e2e8f0); }
-.bb-chain-row > .bb-node { flex: 1; min-width: 0; }
-.bb-chain-sources { display: flex; flex-direction: column; gap: .3rem; flex: 0 1 40%; min-width: 0; }
-.bb-chain-arrow { color: var(--k-gray-400, #94a3b8); }
-.bb-chain-down { font-size: .75rem; color: var(--k-gray-500, #64748b); text-align: center; }
-.bb-node.bb-door { border-width: 2px; border-color: var(--k-primary, #1d4ed8); }
+/* The flow graph (14 Dec, after Carl's flow dashboard): a dark panel, columns, curved edges by state. */
+.bb-graph { background: #0b1220; border-radius: 12px; padding: .8rem; overflow-x: auto; color: #e2e8f0; }
+.bb-graph-legend { display: flex; flex-wrap: wrap; gap: 1rem; justify-content: flex-end; font-size: .78rem; color: #94a3b8; margin-bottom: .4rem; }
+.bb-graph-legend > span { display: inline-flex; align-items: center; gap: .35rem; }
+.bb-graph-key { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+.bb-graph-canvas { position: relative; }
+.bb-graph-edges { position: absolute; left: 0; top: 0; pointer-events: none; }
+.bb-graph-edges path { fill: none; stroke-width: 2; opacity: .9; }
+.bb-graph-col { position: absolute; font-size: .75rem; color: #94a3b8; }
+.bb-graph-group { position: absolute; border: 1px solid #1e293b; border-radius: 12px; background: rgba(148, 163, 184, .04); }
+.bb-graph-group-title { font-size: .75rem; color: #94a3b8; padding: .45rem .7rem; }
+.bb-graph-node { position: absolute; box-sizing: border-box; height: 48px; padding: .4rem .65rem; border: 1px solid #334155;
+                 border-radius: 8px; background: #0f172a; overflow: hidden; }
+.bb-graph-node.bb-graph-ext { border-style: dashed; }
+.bb-graph-node.bb-graph-door { border: 2px solid #38bdf8; }
+.bb-graph-node.bb-graph-core { background: #0e2a3b; border-color: #38bdf8; }
+.bb-graph-name { display: flex; align-items: center; gap: .4rem; font-size: .88rem; font-weight: 600; white-space: nowrap;
+                 overflow: hidden; text-overflow: ellipsis; color: #f1f5f9; }
+.bb-graph-sub { font-size: .74rem; color: #94a3b8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bb-region-body { display: flex; flex-direction: column; gap: .45rem; padding: 0 .7rem .7rem; }
 
 /* Changes in Datenzugriff (12 Dec): a card says what happens; nothing is written before «Bestätigen». */
