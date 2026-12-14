@@ -165,11 +165,11 @@ class TestStore:
         with pytest.raises(PageForbidden):
             store.share_requests(people.anna)
         with pytest.raises(PageForbidden):
-            store.decide_share(page["id"], people.anna, approve=True, version=1)
+            store.decide_share(page["id"], people.anna, approve=True, version=1, roles=["member"])
         assert store.view(page["view_id"], people.chef) is not None          # the admin previews what they approve
         with pytest.raises(PageInvalid):
-            store.decide_share(page["id"], people.chef, approve=True, version=2)
-        shared = store.decide_share(page["id"], people.chef, approve=True, version=1)
+            store.decide_share(page["id"], people.chef, approve=True, version=2, roles=["member"])
+        shared = store.decide_share(page["id"], people.chef, approve=True, version=1, roles=["member"])
         assert shared["status"] == "shared" and shared["shared_roles"] == ["member"]
         assert [p["id"] for p in store.list_for(people.ben)] == [page["id"]]
         assert store.list_for(people.cleo) == []                              # another role sees nothing
@@ -184,6 +184,19 @@ class TestStore:
         actions = [r["action"] for r in audit.recent(platform_db) if r["action"].startswith("page.")]
         assert {"page.saved", "page.share_requested", "page.share_approved", "page.unshared"} <= set(actions)
 
+    def test_an_approval_is_bound_to_the_roles_the_admin_saw(self, store, people):
+        page = _save(store, people.anna, str(uuid.uuid4()))
+        store.request_share(page["id"], people.anna, ["member"])
+        # The admin looks at "version 1 for member"; meanwhile the owner widens the same version's request.
+        store.request_share(page["id"], people.anna, ["member", "approver"])
+        for seen in (["member"], None, [], "member"):
+            with pytest.raises(PageInvalid):
+                store.decide_share(page["id"], people.chef, approve=True, version=1, roles=seen)
+        assert store.get(page["id"], people.anna)["status"] == "saved"
+        assert store.list_for(people.cleo) == []
+        shared = store.decide_share(page["id"], people.chef, approve=True, version=1, roles=["approver", "member"])
+        assert shared["shared_roles"] == ["approver", "member"]
+
     def test_a_declined_request_shares_nothing(self, store, people):
         page = _save(store, people.anna, str(uuid.uuid4()))
         store.request_share(page["id"], people.anna, ["member"])
@@ -195,7 +208,7 @@ class TestStore:
         thread = str(uuid.uuid4())
         page = _save(store, people.anna, thread)
         store.request_share(page["id"], people.anna, ["member"])
-        store.decide_share(page["id"], people.chef, approve=True, version=1)
+        store.decide_share(page["id"], people.chef, approve=True, version=1, roles=["member"])
         with pytest.raises(PageForbidden):
             store.retire(page["id"], people.ben)
         assert store.retire(page["id"], people.anna)["status"] == "retired"
@@ -430,8 +443,8 @@ class TestViewRoutes:
         assert r.status_code == 200 and r.get_json()["share_request_version"] == 1
         admin = _signed_in(app, chef.email)
         assert [p["id"] for p in admin.get("/api/pages").get_json()["requests"]] == [page["id"]]
-        assert mine.post(f"/api/pages/{page['id']}/decide", json={"approve": True, "version": 1}).status_code == 403
-        decided = admin.post(f"/api/pages/{page['id']}/decide", json={"approve": True, "version": 1})
+        assert mine.post(f"/api/pages/{page['id']}/decide", json={"approve": True, "version": 1, "roles": ["member"]}).status_code == 403
+        decided = admin.post(f"/api/pages/{page['id']}/decide", json={"approve": True, "version": 1, "roles": ["member"]})
         assert decided.status_code == 200 and decided.get_json()["status"] == "shared"
         assert decided.get_json()["brain"]["status"] == "applied"
         assert mine.post(f"/api/pages/{page['id']}/rollback", json={"version": 7}).status_code == 404

@@ -129,7 +129,7 @@
         item.appendChild(el('p', 'Version ' + p.share_request_version + ' für ' + p.share_request_roles.join(', '), 'cv-hint'));
         var look = el('a', 'Ansehen', 'ki-option'); look.href = '/custom-views/' + encodeURIComponent(p.view_id); look.target = '_blank'; look.rel = 'noopener';
         item.appendChild(look);
-        item.appendChild(button('Freigeben', function () { call('POST', pageUrl(p, 'decide'), { approve: true, version: p.share_request_version }).then(after); }));
+        item.appendChild(button('Freigeben', function () { call('POST', pageUrl(p, 'decide'), { approve: true, version: p.share_request_version, roles: p.share_request_roles }).then(after); }));
         item.appendChild(button('Ablehnen', function () { call('POST', pageUrl(p, 'decide'), { approve: false, version: p.share_request_version }).then(after); }));
         return item;
     }
