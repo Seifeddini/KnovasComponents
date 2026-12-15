@@ -64,9 +64,9 @@
     // -- threads ---------------------------------------------------------------------------------------------
     function cardOf(t) { return t && t.state === 'waiting' ? t.open_question : null; }
     // A thread started by the chat asks the chat, not the person (Siran, 13 Dec 2026): the chat answers or asks here.
-    // ... except a card only the person may answer (a Brain change, a page, a widget, more budget): the chat is told
+    // ... except a card only the person may answer (a form, a Brain change, a page, a widget, more budget): the chat is told
     // and the card waits for the person (15 Dec 2026, KB answer_thread refuses these person_only).
-    var PERSON_ONLY = { confirm_write: 1, widget_preview: 1, page_review: 1, budget: 1 };
+    var PERSON_ONLY = { form: 1, confirm_write: 1, widget_preview: 1, page_review: 1, budget: 1 };
     function asksChat(t) { var q = cardOf(t); return !!t.started_by && t.kind !== 'orch' && !(q && PERSON_ONLY[q.kind]); }
     function needsYou(t) { var q = cardOf(t); return !!q && !ENDED[t.state] && !asksChat(t); }
     function title(t) {
