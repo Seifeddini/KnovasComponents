@@ -180,13 +180,12 @@ button.kl-part:hover { transform: translateY(-2px); box-shadow: 0 12px 26px rgba
 .chat-on-stage { --sc-width: 380px; }
 .chat-on-stage .chat-main { position: absolute; inset: 0 0 0 14.25rem; z-index: 2; display: block; pointer-events: none; }
 .chat-on-stage .chat-head, .chat-on-stage .chat-hero, .chat-on-stage .chat-pick { display: none; }
-.chat-on-stage .sc-head { display: flex; align-items: center; gap: 4px; position: absolute; top: 22px; right: 22px; width: var(--sc-width); height: 52px;
-    box-sizing: border-box; padding: 0 10px 0 18px; border: 1px solid rgba(40, 89, 205, .18); border-bottom: 0; border-radius: 18px 18px 0 0; background: #fff; }
-.sc-head h2 { flex: 1; margin: 0; font-size: .95rem; font-weight: 650; color: #16233b; }
+.chat-on-stage .sc-head { display: flex; align-items: center; justify-content: flex-end; position: absolute; z-index: 1; top: 22px; right: 22px;
+    width: var(--sc-width); height: 46px; box-sizing: border-box; padding: 0 8px; border: 1px solid rgba(40, 89, 205, .18); border-bottom: 0; border-radius: 18px 18px 0 0; background: #fff; }
 .sc-head button { display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 10px; background: none; color: #3c4a5e; cursor: pointer; }
 .sc-head button:hover { background: #eaf0ff; color: #2859cd; }
 .sc-head svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.chat-on-stage .chat-scroll { position: absolute; top: 74px; right: 22px; bottom: 22px; width: var(--sc-width); box-sizing: border-box;
+.chat-on-stage .chat-scroll { position: absolute; top: 68px; right: 22px; bottom: 22px; width: var(--sc-width); box-sizing: border-box;
     border: 1px solid rgba(40, 89, 205, .18); border-top: 0; border-radius: 0 0 18px 18px; background: #fff; box-shadow: 0 18px 40px rgba(28, 55, 123, .16); }
 .chat-on-stage .chat-log { padding: 6px 18px 20px; font-size: .9rem; }
 .chat-on-stage .chat-log .chat-md :is(ul, ol) { margin: .5rem 0; padding-inline-start: 1.2rem; }

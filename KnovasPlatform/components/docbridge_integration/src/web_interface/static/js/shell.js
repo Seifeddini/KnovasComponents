@@ -123,7 +123,6 @@
     }, true);
     $('[data-stage-chat-open]').addEventListener('click', function () { answers(true); });
     $('[data-stage-chat-close]').addEventListener('click', function () { answers(false); $('[data-chat-text]').focus(); });
-    $('[data-stage-chat-full]').addEventListener('click', function () { go(''); });
     document.addEventListener('keydown', function (ev) {
         if (ev.key === 'Escape' && !modal && overlay.hidden && !stage.hidden && root.classList.contains('chat-answers')) answers(false);
     });
