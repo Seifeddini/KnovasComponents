@@ -30,6 +30,10 @@ logger = logging.getLogger(__name__)
 DEFAULT_TTL_SECONDS = 60
 DEFAULT_MAX_CACHE_SUBJECTS = 64
 
+#: The most nodes one type lists when it is opened in the star view (BB-01). A larger type says so (``cut``,
+#: ``total``); the view grows from the nodes one opens, never from the whole type at once.
+ENTITIES_PER_TYPE = 500
+
 #: Marker whose mtime is the graph's generation, shared by every gunicorn
 #: worker in this container.
 #:
@@ -136,6 +140,78 @@ def _pointers_of(node_detail: Dict[str, Any]) -> List[str]:
     return out
 
 
+def _map_count(value: Any) -> tuple:
+    """(number, text) of a map count: the Core writes counts above 1,000 as ">1000"."""
+    if isinstance(value, bool):
+        return 0, None
+    if isinstance(value, int):
+        return value, None
+    text = str(value or "").strip()
+    if text.startswith(">"):
+        try:
+            return int(text[1:]) + 1, text
+        except ValueError:
+            return 0, text
+    try:
+        return int(text), None
+    except ValueError:
+        return 0, None
+
+
+def _map_names(value: Any) -> List[str]:
+    """A map relation's from or to types: a list of names, or the same comma-separated."""
+    items = value if isinstance(value, list) else str(value or "").split(",")
+    return [str(item).strip() for item in items if str(item).strip()]
+
+
+def _map_rows(answer: Dict[str, Any], key: str) -> List[Dict[str, Any]]:
+    """One table of a map answer as objects, whether the Core sent objects or the compact ``cols``/``rows``."""
+    table = answer.get(key)
+    if isinstance(table, list):
+        return [row for row in table if isinstance(row, dict)]
+    if isinstance(table, dict) and isinstance(table.get("cols"), list) and isinstance(table.get("rows"), list):
+        cols = table["cols"]
+        return [dict(zip(cols, row)) for row in table["rows"] if isinstance(row, list)]
+    return []
+
+
+def summary_from_map(answer: Any) -> Optional[Dict[str, Any]]:
+    """The star view's summary from ``GET /secured/graph/map?counts=1`` (BB-01): the ontology's types with their
+    counts, and its relation definitions as type pairs. Reads no node and no edge. None when there is no map."""
+    if not isinstance(answer, dict):
+        return None
+    rows = _map_rows(answer, "types")
+    if not rows:
+        return None
+    types: List[Dict[str, Any]] = []
+    id_by_name: Dict[str, str] = {}
+    for row in rows:
+        tid = str(_first(row, "id"))
+        name = str(_first(row, "name")) or tid
+        if not tid:
+            continue
+        count, text = _map_count(row.get("count"))
+        entry: Dict[str, Any] = {"id": tid, "label": name, "count": count}
+        if text:
+            entry["count_text"] = text
+        types.append(entry)
+        id_by_name.setdefault(name, tid)
+    relations: Dict[tuple, int] = {}
+    for row in _map_rows(answer, "relations"):
+        predicate = str(_first(row, "name"))
+        if not predicate:
+            continue
+        count, _text = _map_count(row.get("count"))
+        for src_name in _map_names(row.get("from_types")):
+            for dst_name in _map_names(row.get("to_types")):
+                src, dst = id_by_name.get(src_name), id_by_name.get(dst_name)
+                if src and dst:
+                    relations[(src, predicate, dst)] = count
+    return {"types": types,
+            "relations": [{"src": s, "predicate": p, "dst": d, "count": c}
+                          for (s, p, d), c in sorted(relations.items())]}
+
+
 class GraphOntologySource:
     """Lesende Cortex-Quelle gegen /secured/graph.
 
@@ -155,6 +231,9 @@ class GraphOntologySource:
                  marker_path: Optional[str] = None):
         self._client = client
         self._text = text_resolver
+        # A client that offers the map reads the Brain in parts (BB-01): the map for the types, one type's nodes
+        # when it is opened, one node's neighbours when it is clicked. Without it, the whole-graph export as before.
+        self._light = callable(getattr(client, "graph_map", None))
         self._ttl = max(0, int(ttl_seconds))
         self._max_cache_subjects = max(1, int(max_cache_subjects))
         self._now = now or time.time
@@ -310,6 +389,17 @@ class GraphOntologySource:
         return data
 
     def summary(self) -> Dict[str, Any]:
+        if self._light:
+            from knovas_client import GraphError
+
+            try:
+                mapped = summary_from_map(self._client.graph_map(counts=True))
+            except (GraphError, requests.exceptions.RequestException) as exc:
+                mapped = None
+                logger.warning("Cortex: the Brain's map /secured/graph/map did not answer (%s); the summary reads "
+                               "the topology instead.", exc)
+            if mapped is not None:
+                return mapped
         data = self._export()
         nodes = data["nodes"]
         type_by_node = {_node_id(n): _node_type_id(n) for n in nodes}
@@ -349,8 +439,14 @@ class GraphOntologySource:
         return {"types": types, "relations": relations}
 
     def entities_for_type(self, type_id: str) -> Dict[str, Any]:
-        entities = []
         want = str(type_id or "").strip()
+        if self._light and want:
+            nodes = [n for n in self._client.graph_nodes(node_type_id=want) if _node_type_id(n) == want]
+            nodes.sort(key=lambda n: (_node_label(n) or _node_id(n)).casefold())
+            entities = [{"id": _node_id(n), "label": _node_label(n) or _node_id(n), "type": want,
+                         "doc_count": self._doc_count(n)} for n in nodes[:ENTITIES_PER_TYPE]]
+            return {"entities": entities, "total": len(nodes), "cut": len(nodes) > ENTITIES_PER_TYPE}
+        entities = []
         for node in self._export()["nodes"]:
             if want and _node_type_id(node) != want:
                 continue
@@ -385,6 +481,10 @@ class GraphOntologySource:
             "doc_count": self._doc_count(node) or self._doc_count(detail),
         }
 
+        if self._light:
+            return {"entity": entity, "relations": self._neighbour_relations(entity["id"]),
+                    "evidence": self._evidence(detail, node, entity["label"])}
+
         data = self._export()
         label_by_id = {_node_id(n): _node_label(n) for n in data["nodes"]}
         type_by_id = {_node_id(n): _node_type_id(n) for n in data["nodes"]}
@@ -411,6 +511,34 @@ class GraphOntologySource:
 
         return {"entity": entity, "relations": relations,
                 "evidence": self._evidence(detail, node, entity["label"])}
+
+    def _neighbour_relations(self, entity_id: str) -> List[Dict[str, Any]]:
+        """One node's relations from its neighbours (``GET /secured/graph/nodes/<id>/neighbors``, one hop, with
+        edges): what the star view grows by when a node is clicked (BB-01)."""
+        answer = self._client.graph_neighbors(entity_id, depth=1, include_edges=True) or {}
+        by_id = {_node_id(n): n for n in answer.get("neighbors") or [] if isinstance(n, dict)}
+        relations = []
+        for edge in answer.get("edges") or []:
+            ends = _edge_ends(edge) if isinstance(edge, dict) else None
+            if ends is None:
+                continue
+            src, dst, predicate = ends
+            if src == entity_id:
+                other, direction = dst, "out"
+            elif dst == entity_id:
+                other, direction = src, "in"
+            else:
+                continue
+            neighbour = by_id.get(other)
+            if neighbour is None:
+                continue
+            relations.append({
+                "predicate": predicate,
+                "direction": direction,
+                "target": {"id": other, "label": _node_label(neighbour) or other,
+                           "type": _node_type_id(neighbour)},
+            })
+        return relations
 
     def _evidence(self, detail: Dict[str, Any], node: Dict[str, Any],
                   label: str) -> List[Dict[str, Any]]:

@@ -14,6 +14,11 @@
         ? heatmapCanvas.getContext('2d', { alpha: true })
         : null;
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    // Above this many connections a node's detail shows them in groups (relation and type), each opened on demand.
+    const RELATION_GROUP_THRESHOLD = 12;
+    // At the start only types this small bring their nodes along, and only this many of them.
+    const PREFETCH_TYPE_MAX = 48;
+    const PREFETCH_TYPES = 12;
     const stars = [];
     const systems = [];
     const sunTargets = [...document.querySelectorAll('[data-galaxy-system]')];
@@ -3228,9 +3233,33 @@
                 empty.textContent = 'Keine Verbindungen erfasst.';
                 entityFields.appendChild(empty);
             } else {
+                // Many connections stand in groups, one per relation and type, opened on demand (BB-01): a node with
+                // hundreds of children shows a handful of lines, not hundreds.
+                const grouped = relations.length > RELATION_GROUP_THRESHOLD;
+                const groups = new Map();
+                relations.forEach((relation) => {
+                    const target = relation.target || {};
+                    const host = systems.find((candidate) => candidate.id === target.type);
+                    const predicate = String(relation.predicate || '').replace(/[_-]+/g, ' ');
+                    const key = `${relation.direction === 'in' ? 'in' : 'out'}|${predicate}|${host ? host.label : ''}`;
+                    if (!groups.has(key)) groups.set(key, { relation, predicate, typeLabel: host ? host.label : '', items: [] });
+                    groups.get(key).items.push(relation);
+                });
+                const parents = grouped ? [...groups.values()].sort((a, b) => b.items.length - a.items.length) : [null];
+                parents.forEach((group) => {
                 const list = document.createElement('ul');
                 list.className = 'galaxy-detail-list';
-                relations.forEach((relation) => {
+                if (group) {
+                    const box = document.createElement('details');
+                    box.className = 'galaxy-relation-group';
+                    const head = document.createElement('summary');
+                    const arrow = group.relation.direction === 'in' ? '←' : '→';
+                    head.textContent = `${group.predicate} ${arrow} ${group.typeLabel || 'Einträge'} (${formatGalaxyCount(group.items.length)})`;
+                    box.appendChild(head);
+                    box.appendChild(list);
+                    entityFields.appendChild(box);
+                }
+                (group ? group.items : relations).forEach((relation) => {
                     const target = relation.target || {};
                     const predicate = String(relation.predicate || '').replace(/[_-]+/g, ' ');
                     const text = relation.direction === 'in'
@@ -3254,7 +3283,8 @@
                         });
                     }));
                 });
-                entityFields.appendChild(list);
+                if (!group) entityFields.appendChild(list);
+                });
             }
             entityFields.appendChild(actionForm(
                 [
@@ -3798,7 +3828,7 @@
                     id: entity.id || '',
                     label: entity.label || String(entity),
                     live: true,
-                    typeCount: formatGalaxyCount(type.count),
+                    typeCount: type.countText || formatGalaxyCount(type.count),
                 })),
                 links: [],
             });
@@ -3857,26 +3887,30 @@
             const named = types
                 .filter((type) => type && type.id && type.label)
                 .sort((a, b) => (b.count || 0) - (a.count || 0) || String(a.label).localeCompare(b.label, 'de'));
-            const samples = await Promise.all(named.map(async (type) => {
-                if (!type.count) return [];
-                const limit = Math.min(type.count, 48);
+            // The types first (BB-01, Siran 16 Dec 2026): a type's nodes are read when it is opened, a node's
+            // neighbours when it is clicked, so the view grows from what one opens, never the whole Brain. Only a few
+            // small types bring their nodes along at once (they fit on their sun anyway); a large one waits.
+            if (!named.length) throw new Error('empty');
+            const small = named.filter((type) => type.count > 0 && type.count <= PREFETCH_TYPE_MAX)
+                .slice(0, PREFETCH_TYPES);
+            const samples = new Map(await Promise.all(small.map(async (type) => {
                 try {
                     const ents = await fetch(`/api/ontology/entities?type=${encodeURIComponent(type.id)}`);
-                    if (!ents.ok) return [];
+                    if (!ents.ok) return [type.id, []];
                     const json = await ents.json();
-                    return (json.entities || []).slice(0, limit)
+                    return [type.id, (json.entities || []).slice(0, PREFETCH_TYPE_MAX)
                         .filter((entity) => entity && entity.label)
-                        .map((entity) => ({ id: entity.id, label: entity.label }));
+                        .map((entity) => ({ id: entity.id, label: entity.label }))];
                 } catch (err) {
-                    return [];
+                    return [type.id, []];
                 }
-            }));
-            if (!named.length) throw new Error('empty');
-            liveTypes = named.map((type, index) => ({
+            })));
+            liveTypes = named.map((type) => ({
                 id: type.id,
                 label: type.label,
                 count: Number(type.count) || 0,
-                entities: samples[index],
+                countText: type.count_text || '',
+                entities: samples.get(type.id) || [],
             }));
             // Die verbundenen Typen liegen auf dem naechsten Ring. Gespeichert
             // wird die Wahl erst, wenn sie jemand aendert.
