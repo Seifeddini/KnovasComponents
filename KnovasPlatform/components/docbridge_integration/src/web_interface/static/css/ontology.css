@@ -2014,7 +2014,7 @@ body.galaxy-live .galaxy-versions {
 
 /* In the shell the chat's input stands where the search was; an address with ?q= still searches. */
 .in-shell .cortex-galaxy-search { display: none; }
-.in-shell .ontology-empty { bottom: 108px; }
+.in-shell #graphEmpty { bottom: 108px; }   /* above the chat input */
 
 /* «Link»: only the galaxy stays, everything around it fades. */
 .in-shell .galaxy-breadcrumb,
