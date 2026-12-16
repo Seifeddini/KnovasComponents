@@ -116,13 +116,21 @@ button.kl-part:hover { transform: translateY(-2px); box-shadow: 0 12px 26px rgba
 .kl-core:hover:not(:disabled) { background: radial-gradient(circle, rgba(40, 89, 205, .1), transparent 70%); }
 .kl-core:disabled { cursor: default; background: radial-gradient(circle, rgba(40, 89, 205, .16), transparent 70%); }
 .kl-part:focus-visible, .kl-add:focus-visible, .kl-core:focus-visible { outline: 3px solid rgba(40, 89, 205, .35); outline-offset: 2px; }
-.kl-legend { position: absolute; top: 22px; left: 34px; display: flex; gap: 18px; padding: 8px 16px; font-size: .78rem;
+.kl-legend { display: flex; align-items: center; gap: 18px; padding: 8px 16px; font-size: .78rem;
              color: #3c4a5e; border: 1px solid rgba(40, 89, 205, .18); border-radius: 14px; background: rgba(255, 255, 255, .94); }
 .kl-legend > span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .kl-legend .kl-frontend .kl-icon { color: var(--kl-front); }
 .kl-legend .kl-backend .kl-icon { color: var(--kl-back); }
-.kl-tools { position: absolute; top: 22px; right: 34px; display: flex; gap: 8px; }
-.kl-tools .kl-has { border-color: #e37400; color: #9a4a00; background: #fff7ed; }
+.kl-tools { position: absolute; top: 22px; right: 34px; display: flex; justify-content: flex-end; gap: 8px; }
+.kl-tools > * { box-sizing: border-box; height: 40px; }
+.kl-status, .kl-again { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid rgba(40, 89, 205, .18); border-radius: 14px;
+    background: rgba(255, 255, 255, .94); color: #3c4a5e; font: inherit; font-size: .78rem; white-space: nowrap; cursor: pointer; }
+.kl-status { padding: 0 16px; }
+.kl-again { width: 40px; padding: 0; color: #2859cd; }
+.kl-status:hover, .kl-again:hover { background: #eaf0ff; }
+.kl-status:focus-visible, .kl-again:focus-visible { outline: 3px solid rgba(40, 89, 205, .35); outline-offset: 2px; }
+.kl-again.is-busy .kl-icon { animation: kl-turn .8s linear infinite; }
+@keyframes kl-turn { to { transform: rotate(360deg); } }
 .kl-note { position: absolute; top: 70px; left: 34px; margin: 0; }
 
 /* A part that shows something: its preview and its code side by side, in the middle of the window. */
@@ -225,7 +233,7 @@ button.kl-part:hover { transform: translateY(-2px); box-shadow: 0 12px 26px rgba
 @media (max-width: 1000px) { .kl-col-in { left: 14px; } .kl-col-out { right: 14px; } .kl-tools { right: 14px; } .kl-part .kl-seal { position: absolute; top: -6px; right: -4px; } }
 @media (prefers-reduced-motion: reduce) {
     .kl-paper, .kl-paper::before, .kl-galaxy, .kl-map { transition: none; }
-    .kl-edge.kl-is-live, .is-entering * { animation: none !important; }
+    .kl-edge.kl-is-live, .kl-again.is-busy .kl-icon, .is-entering * { animation: none !important; }
 }
 
 /* -- the Brain Builder ------------------------------------------------------------------------------------------ */

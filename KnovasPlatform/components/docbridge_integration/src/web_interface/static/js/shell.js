@@ -204,13 +204,13 @@
 
     /* ---------------------------------------------------------------- the Begleiter */
     var GUIDE = {
-        fluesse: 'Was läuft bei den Datenflüssen nicht? Oder: welche Quelle soll neu dazukommen?',
         zugriff: 'Wer soll was sehen oder ändern dürfen?',
         personen: 'Wen soll ich hinzufügen, in welche Gruppe, bis wann?'
     };
     $('[data-bb-guide]').addEventListener('click', function () { guide(step); });
     function guide(about) {
-        if (!onMap()) { history.pushState(null, '', location.pathname + location.search); route(); }   // the map has the chat's input itself
+        history.pushState(null, '', location.pathname + location.search);
+        route();
         if (window.KnovasChat) window.KnovasChat.openNamed('Brain Builder', GUIDE[about]);
         var t = $('[data-chat-text]'); if (t) t.focus();
     }
@@ -283,6 +283,7 @@
         model: '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M18 6l-2.5 2.5M8.5 15.5 6 18"/>',
         seal: '<path d="M12 2.5 20 6v5.5c0 5-3.4 8.6-8 10-4.6-1.4-8-5-8-10V6z"/><path d="m8.5 12 2.5 2.5 4.5-5"/>',
         plus: '<path d="M12 5v14M5 12h14"/>',
+        again: '<path d="M20 11a8 8 0 1 0-2.3 6.3"/><path d="M20 5v6h-6"/>',
         close: '<path d="M6 6l12 12M18 6 6 18"/>'
     };
     function icon(name, cls) {
@@ -458,11 +459,9 @@
         [['frontend', 'Frontend'], ['backend', 'Backend'], ['seal', 'signiert']].forEach(function (l) {
             var i = el('span', null, 'kl-' + l[0]); i.appendChild(icon(l[0])); i.appendChild(document.createTextNode(l[1])); legend.appendChild(i);
         });
-        map.appendChild(legend);
-        var tools = el('div', null, 'kl-tools');
-        if (!why) tools.appendChild(hints());
-        tools.appendChild(button('Neu lesen', 'bb-btn', refresh));
-        tools.appendChild(button('Mit dem Begleiter besprechen', 'bb-btn', function () { guide('fluesse'); }));
+        var tools = el('div', null, 'kl-tools'), again = button('', 'kl-again', function () { again.classList.add('is-busy'); refresh(); });
+        again.title = 'Neu laden'; again.setAttribute('aria-label', 'Neu laden'); again.appendChild(icon('again'));
+        tools.appendChild(legend); tools.appendChild(status(why)); tools.appendChild(again);
         map.appendChild(tools);
         layMap();
     }
@@ -502,13 +501,14 @@
     if (window.ResizeObserver) new ResizeObserver(layMap).observe(stage); else window.addEventListener('resize', layMap);
 
     // What needs a look, and what the Brain knows but nobody connected: behind one button, so the map stays a map.
-    function hints() {
-        var b = button('Hinweise', 'bb-btn', openHints);
-        var bad = attention().length;
-        (cands ? Promise.resolve(cands) : loadCands()).then(function (c) {
-            var n = bad + (c.found || []).filter(function (f) { return !f.adopted; }).length;
-            b.textContent = n ? 'Hinweise · ' + n : 'Hinweise'; b.classList.toggle('kl-has', n > 0);
-        });
+    // Green only when every connection reports online; anything else is counted, and a click says what it is.
+    function status(why) {
+        var bad = why ? [] : attention().filter(function (c) { return c.state !== 'revoked'; });
+        var hard = why || bad.some(function (c) { return STATE[c.state] === 'bad'; });
+        var b = button('', 'kl-status', why ? refresh : openHints);
+        b.appendChild(dot(hard ? 'bad' : bad.length ? 'warn' : 'ok'));
+        b.appendChild(el('span', why ? 'Status nicht lesbar' : !bad.length ? 'Alle Systeme online'
+            : bad.length === 1 ? '1 System nicht online' : bad.length + ' Systeme nicht online'));
         return b;
     }
     function attention() {
@@ -516,7 +516,7 @@
             .concat((signed || []).filter(function (c) { return c.state === 'revoked'; }));
     }
     function openHints() {
-        var k = card('Hinweise'), bad = attention();
+        var k = card('Status'), bad = attention();
         if (bad.length) {
             k.content.appendChild(el('h3', 'Braucht Aufmerksamkeit', 'bb-found-title'));
             var ul = el('ul', null, 'bb-list'); k.content.appendChild(ul);
@@ -538,7 +538,7 @@
                 }
                 ul.appendChild(li);
             });
-        } else k.content.appendChild(el('p', 'Alle Verbindungen laufen.', 'bb-muted'));
+        } else k.content.appendChild(el('p', 'Alle Systeme sind online.', 'bb-muted'));
         drawFound(k.content);
         k.bar.appendChild(button('Schliessen', 'bb-btn', closeCard));
     }
