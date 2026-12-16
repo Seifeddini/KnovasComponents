@@ -35,6 +35,16 @@ def test_a_result_view_leads_back_to_the_star_view():
 
 
 @needs_node
+def test_the_shell_hears_which_type_is_open():
+    heard = _boot("""
+      const G = window.cortexGalaxy, heard = [];
+      G.onLevel = (label) => heard.push(label);
+      G.open('Mandate'); G.fit(); out(heard);
+    """)
+    assert heard[0] == "Mandate" and heard[-1] == ""
+
+
+@needs_node
 def test_link_shows_the_whole_galaxy_and_brain_gives_the_controls_back():
     on, off = _boot("""
       const root = document.documentElement = { classList: document.body.classList };

@@ -1,10 +1,9 @@
-/* The one shell: the left side holds the logo, «Link», «Brain», «Builder» and the profile; the chats have a column of
-   their own beside the chat. Link and Builder draw in the main area, the search is an overlay. Same quiet look as chat.css. */
-.chat-body .chat { grid-template-columns: 14.25rem minmax(0, 1fr); overflow: clip; }
-.chat-body .chat.shell-with-chats { grid-template-columns: 14.25rem 15rem minmax(0, 1fr); }
+/* The one shell: a bar at the top with the logo, «Link», «Brain» and the profile; a side with the points under the open
+   place (beside the chat: the chats); the search is an overlay. Same quiet look as chat.css. */
+.chat-body .chat { --shell-side: 17.5rem; --shell-top: 56px; grid-template: var(--shell-top) minmax(0, 1fr) / var(--shell-side) minmax(0, 1fr);
+                   position: relative; overflow: clip; }
 .chat-side[hidden] { display: none; }
-.shell-chats { background: none; border-inline-start: 1px solid var(--k-gray-200, #e2e8f0); }
-@media (max-width: 720px) { .chat-body .chat, .chat-body .chat.shell-with-chats { grid-template-columns: 1fr; } }
+@media (max-width: 720px) { .chat-body .chat { --shell-side: 0px; grid-template-columns: minmax(0, 1fr); } .shell-top .chat-brand { width: auto; } .shell-top .shell-me-name { display: none; } }
 .shell-nav { display: flex; flex-direction: column; gap: 1px; border-top: 1px solid var(--k-gray-200, #e2e8f0);
              padding-top: .5rem; }
 .shell-nav-item { display: flex; gap: .55rem; align-items: center; width: 100%; padding: .45rem .6rem; border: 0;
@@ -24,36 +23,47 @@
 .shell-logout button:hover { background: var(--k-gray-100, #f1f5f9); color: inherit; }
 .chat-main[hidden], .shell-view[hidden] { display: none !important; }
 
-/* -- the left side: logo, the three places and the profile as floating cards, in the look of the star view's own
-   navigation (.galaxy-versions, .cortex-brand and .cortex-account in ontology.css; same values) -- */
-.shell-side { position: relative; z-index: 3;   /* the cards' shadow lies over the main area */
-              background: none; border: 0; padding: 22px 16px 22px 22px; gap: 14px; }
-.shell-side .chat-brand, .shell-side .shell-nav, .shell-side .shell-me {
-    border: 1px solid rgba(40, 89, 205, .18); background: rgba(255, 255, 255, .94);
-    box-shadow: 0 10px 28px rgba(28, 55, 123, .12); box-sizing: border-box; }
-.shell-side .chat-brand { display: grid; place-items: center; height: 52px; padding: 0; border-radius: 16px; }
-.shell-side .chat-brand img { display: block; width: 120px; height: auto; }
-.shell-side .shell-nav { gap: 4px; padding: 4px; border-radius: 16px; }
-.shell-side .shell-nav-item { gap: .65rem; padding: 10px 12px; border-radius: 12px; color: #283647; font-size: .88rem;
-                              font-weight: 600; }
-.shell-side .shell-nav-item svg { width: 18px; height: 18px; flex: none; fill: none; stroke: #2859cd; stroke-width: 2;
-                                  stroke-linecap: round; stroke-linejoin: round; }
-.shell-side .shell-nav-item:hover { background: #eaf0ff; }
-.shell-side .shell-nav-item[aria-current="true"] { background: #2859cd; color: #fff; }
-.shell-side .shell-nav-item[aria-current="true"] svg { stroke: #fff; }
-.shell-side .shell-nav-item:focus-visible, .shell-side .chat-brand:focus-visible {
-    outline: 3px solid rgba(40, 89, 205, .24); outline-offset: 2px; }
-.shell-side .shell-me { margin-top: auto; height: 56px; padding: 7px; border-radius: 18px; font-weight: 600; }
-.shell-side .shell-avatar { width: 40px; height: 40px; border-radius: 13px; background: #2859cd; font-size: .88rem; }
+/* -- the frame: a white bar at the top (logo, the places, the profile), a white side with the points under the open place,
+   and the field beside it. -- */
+.shell-top { grid-column: 1 / -1; position: relative; z-index: 4; display: flex; align-items: stretch; box-sizing: border-box; background: #fff;
+             border-bottom: 1px solid #e3e8f2; }
+.shell-top .chat-brand { display: flex; align-items: center; width: var(--shell-side); box-sizing: border-box; padding: 0 22px; }
+.shell-top .chat-brand img { display: block; width: 112px; height: auto; }
+.shell-places { display: flex; gap: 4px; padding: 0 16px; }
+.shell-places button { position: relative; padding: 0 14px; border: 0; background: none; color: #56637a; font: inherit; font-size: .92rem; font-weight: 550; cursor: pointer; }
+.shell-places button:hover { color: #16233b; }
+.shell-places button[aria-current="true"] { color: #2859cd; }
+.shell-places button[aria-current="true"]::after { content: ""; position: absolute; left: 14px; right: 14px; bottom: -1px; height: 2px; border-radius: 2px; background: #2859cd; }
+.shell-top .shell-me { margin-inline-start: auto; padding: 0 18px; border: 0; gap: 10px; color: #283647; }
+.shell-top .shell-me-name { flex: none; max-width: 12rem; }
+.shell-top .shell-avatar { width: 30px; height: 30px; border-radius: 50%; background: #2859cd; font-size: .78rem; }
+.shell-side, .shell-chats { background: #fff; border: 0; border-inline-end: 1px solid #e3e8f2; }
+.shell-side { position: relative; z-index: 3; gap: 22px; padding: 20px 12px; overflow-y: auto; }
+.ss-head { display: flex; align-items: center; min-height: 28px; padding: 0 4px 2px 10px; }
+.ss-head h2 { flex: 1; margin: 0; font-size: .78rem; font-weight: 600; color: #7a869b; }
+.ss-add { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 8px; background: none; color: #56637a; cursor: pointer; }
+.ss-add:hover { background: #f0f4fc; color: #2859cd; }
+.ss-add .kl-icon { width: 16px; height: 16px; }
+.ss-item { display: flex; align-items: center; gap: 10px; width: 100%; box-sizing: border-box; padding: 8px 10px; border: 0; border-radius: 8px; background: none;
+           color: #283647; font: inherit; font-size: .86rem; text-align: start; }
+.ss-item span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ss-item .kl-icon { width: 16px; height: 16px; }
+.ss-item.kl-frontend .kl-icon { color: #e37400; }
+.ss-item.kl-backend .kl-icon { color: #2859cd; }
+button.ss-item { cursor: pointer; }
+button.ss-item:hover { background: #f4f7fd; }
+.ss-item[aria-current="true"] { background: #eaf0ff; color: #2859cd; font-weight: 600; }
+.shell-places button:focus-visible, .ss-item:focus-visible, .ss-add:focus-visible, .shell-top .chat-brand:focus-visible {
+    outline: 3px solid rgba(40, 89, 205, .24); outline-offset: -3px; border-radius: 8px; }
 
 /* -- the stage: «Brain» is the star view (/ontology) in a frame, in full; «Link» is the same frame shrunk to the middle
    of a squared map. Both share every element, so the way between them is one zoom. -- */
 .shell-brain { position: relative; overflow: hidden; background: #fff radial-gradient(circle, rgba(40, 89, 205, .035) 1px, transparent 1px) 0 0 / 24px 24px;
                --kl-ease: cubic-bezier(.3, .85, .25, 1); --kl-time: 950ms; --kl-front: #e37400; --kl-back: #2859cd; }
 .kl-paper, .kl-galaxy, .kl-map { position: absolute; inset: 0; }
-/* The squares fill the whole window, under the left side too: the paper reaches past the stage, and .chat clips. */
-.shell-view.shell-brain { overflow: visible; }
-.kl-paper { left: -14.25rem; overflow: hidden; opacity: 0; transition: opacity 500ms ease; }
+/* The squares fill the field beside the side. */
+.shell-view.shell-brain { overflow: hidden; }
+.kl-paper { overflow: hidden; opacity: 0; transition: opacity 500ms ease; }
 .kl-paper::before { content: ""; position: absolute; inset: 0; transform: scale(2.4); transition: transform var(--kl-time) var(--kl-ease);
             background-color: #f7f9ff;
             background-image: linear-gradient(rgba(40, 89, 205, .13) 1px, transparent 1px), linear-gradient(90deg, rgba(40, 89, 205, .13) 1px, transparent 1px),
@@ -176,9 +186,8 @@ button.kl-part:hover { transform: translateY(-2px); box-shadow: 0 12px 26px rgba
 /* -- the chat over the stage: the input at the bottom in the middle, the answers in a pop-up at the side. The layer itself
    lets clicks through to the galaxy and the map. -- */
 .sc-head, .sc-open { display: none; }
-.chat-body .chat { position: relative; }
 .chat-on-stage { --sc-width: 380px; }
-.chat-on-stage .chat-main { position: absolute; inset: 0 0 0 14.25rem; z-index: 2; display: block; pointer-events: none; }
+.chat-on-stage .chat-main { position: absolute; inset: var(--shell-top) 0 0 var(--shell-side); z-index: 2; display: block; pointer-events: none; }
 .chat-on-stage .chat-head, .chat-on-stage .chat-hero, .chat-on-stage .chat-pick { display: none; }
 .chat-on-stage .sc-head { display: flex; align-items: center; justify-content: flex-end; position: absolute; z-index: 1; top: 22px; right: 22px;
     width: var(--sc-width); height: 46px; box-sizing: border-box; padding: 0 8px; border: 1px solid rgba(40, 89, 205, .18); border-bottom: 0; border-radius: 18px 18px 0 0; background: #fff; }
@@ -216,7 +225,7 @@ button.kl-part:hover { transform: translateY(-2px); box-shadow: 0 12px 26px rgba
     .chat-on-stage.chat-answers .chat-bottom { right: calc(var(--sc-width) + 22px); }
 }
 @media (max-width: 1100px) { .chat-on-stage .chat-scroll { bottom: 106px; } .chat-on-stage { --sc-width: min(380px, 100vw - 44px); } }
-@media (max-width: 720px) { .chat-on-stage .chat-main { left: 0; } .chat-on-stage .chat-composer, .chat-on-stage .chat-error { width: calc(100% - 28px); } }
+@media (max-width: 720px) { .chat-on-stage .chat-composer, .chat-on-stage .chat-error { width: calc(100% - 28px); } }
 @media (prefers-reduced-motion: reduce) { .chat-on-stage .sc-head, .chat-on-stage .chat-scroll { animation: none; } }
 
 /* The way in: the galaxy falls back, then the parts come from their side and the lines reach for the middle. */
@@ -228,7 +237,6 @@ button.kl-part:hover { transform: translateY(-2px); box-shadow: 0 12px 26px rgba
 @keyframes kl-left { from { opacity: 0; transform: translateX(-70px); } }
 @keyframes kl-right { from { opacity: 0; transform: translateX(70px); } }
 @keyframes kl-show { from { opacity: 0; } }
-@media (max-width: 720px) { .kl-paper { left: 0; } }
 @media (max-width: 1000px) { .kl-col-in { left: 14px; } .kl-col-out { right: 14px; } .kl-tools { right: 14px; } .kl-part .kl-seal { position: absolute; top: -6px; right: -4px; } }
 @media (prefers-reduced-motion: reduce) {
     .kl-paper, .kl-paper::before, .kl-galaxy, .kl-map { transition: none; }
@@ -236,7 +244,7 @@ button.kl-part:hover { transform: translateY(-2px); box-shadow: 0 12px 26px rgba
 }
 
 /* -- the Brain Builder ------------------------------------------------------------------------------------------ */
-.shell-view { min-width: 0; overflow-y: auto; height: 100vh; }
+.shell-view { min-width: 0; overflow-y: auto; height: 100%; box-sizing: border-box; }
 .bb-head { position: sticky; top: 0; z-index: 2; background: var(--k-color-page, #fff); display: flex; align-items: center;
            gap: 1.2rem; padding: .8rem 1.5rem; border-bottom: 1px solid var(--k-gray-200, #e2e8f0); flex-wrap: wrap; }
 .bb-head h1 { font-size: 1rem; font-weight: 600; margin: 0; }

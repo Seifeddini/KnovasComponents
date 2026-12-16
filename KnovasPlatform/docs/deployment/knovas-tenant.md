@@ -410,7 +410,8 @@ they register the company's model endpoints with their effort levels and notes o
 chat they pick model and effort. Nobody else can; their caller token carries `adm: true` only for them.
 
 **The chat is the standard view** (Siran, 14 Dec 2026). With both switches on, every page a browser opens goes to
-`/chat`. The left side shows the logo (it leads to the chat), two places and the profile: «Link» (a map: what
+`/chat`. The bar at the top shows the logo (it leads to the chat), two places and the profile; the left side
+lists what the open place holds (the modules, the types). The places: «Link» (a map: what
 feeds the Brain on the left, what reads from it on the right) and «Brain» (the star view of the Brain, `/ontology`,
 shown while `web.cortex_enabled` is on). Over both stands the chat's input at the bottom; its answers open in a pop-up
 at the side. The Builder's data access, people and agents have no entry there: `/chat#builder`. The person's chats with their threads and artifacts, plus «Suchen», stand in a column beside the

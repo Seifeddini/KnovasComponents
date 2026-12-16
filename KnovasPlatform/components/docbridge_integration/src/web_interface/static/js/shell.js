@@ -1,8 +1,9 @@
 /* The one shell of the Platform (local, 12 Dec 2026; Siran: "one clean dashboard manageable from the chat view").
  *
- * The chat view is the only page. The left side holds two places (Carl, 16 Dec 2026): «Link» (what feeds
+ * The chat view is the only page. The bar at the top holds two places (Carl, 16 Dec 2026): «Link» (what feeds
  * the Brain and what reads from it, on a map around it) and «Brain» (the star view of the Brain, the page /ontology in
- * a frame). Over both stands the chat: its input at the bottom, its answers in a pop-up at the side. The Builder
+ * a frame). Over both stands the chat: its input at the bottom, its answers in a pop-up at the side. The left side
+ * lists what the open place holds: the modules, or the types. The Builder
  * (Datenzugriff, Personen und Agenten) is reached by its address only. The logo leads to the chat, which has its chats and «Suchen» (an overlay over whatever is open) in a
  * column of its own. The address says where one is: #link, #brain, #builder/<step>, #suche, or nothing for the chat. The Builder reads
  * GET /builder/api/overview (the tenant's groups, folder rules, people, agents and components) and the models from
@@ -19,6 +20,7 @@
     var map = $('[data-kl-map]'), galaxy = $('[data-kl-galaxy]'), brainSrc = stage.getAttribute('data-brain-src');   // null: Cortex is off
     var SIGNED_API = '/builder/api/signed-components', signed = null, signedOff = 'Signierte Komponenten sind auf dieser Plattform ausgeschaltet.';   // null: switched off
     var data = null, loading = null, modelsList = null, step = 'zugriff', openGroup = null, folded = {};
+    var side = $('[data-shell-side]'), level = '';                  // level: the type open in the star view
     var chats = $('[data-shell-chats]'), tab0 = 'zugriff';   // tab0: the Builder's step shown last
 
     function el(tag, text, cls) {
@@ -68,11 +70,48 @@
             Array.prototype.forEach.call(view.querySelectorAll('[data-bb-tab]'), function (t) {
                 t.setAttribute('aria-selected', t.getAttribute('data-bb-tab') === step ? 'true' : 'false');
             });
+            sideBuilder();
             load().then(draw);
         }
+        if (onBrain) sideBrain();
         if (onLink) load().then(drawLink);
     }
-    function showChats(on) { chats.hidden = !on; root.classList.toggle('shell-with-chats', on); }
+    function showChats(on) { chats.hidden = !on; side.hidden = on; }
+    /* The left side: groups of {title, add, items: [{name, kind, open, on}]}, the points under the open place. */
+    function drawSide(groups) {
+        var top = side.scrollTop;
+        side.textContent = '';
+        groups.forEach(function (g) {
+            var box = el('nav', null, 'ss-group'), head = el('div', null, 'ss-head');
+            box.setAttribute('aria-label', g.title); head.appendChild(el('h2', g.title));
+            if (g.add) { var plus = button('', 'ss-add', g.add); plus.title = g.title + ' hinzufügen'; plus.setAttribute('aria-label', plus.title); plus.appendChild(icon('plus')); head.appendChild(plus); }
+            box.appendChild(head);
+            g.items.forEach(function (p) {
+                var b = p.open ? button('', 'ss-item', p.open) : el('div', null, 'ss-item');
+                if (p.kind) { b.classList.add('kl-' + p.kind); b.appendChild(icon(p.kind)); }
+                b.appendChild(el('span', p.name)); b.title = p.name;
+                if (p.on) b.setAttribute('aria-current', 'true');
+                box.appendChild(b);
+            });
+            side.appendChild(box);
+        });
+        side.scrollTop = top;
+    }
+    function sideBrain() {
+        if (stage.hidden || onMap()) return;
+        var g = null;
+        try { g = frame.contentWindow.cortexGalaxy; } catch (e) { /* not loaded yet */ }
+        if (!g) { drawSide([]); return; }
+        drawSide([{ title: 'Brain', items: [{ name: 'Ganze Galaxie', on: !level, open: function () { g.fit(); } }] },
+                  { title: 'Typen', items: g.systems.filter(function (s) { return s.label; }).map(function (s) {
+                      return { name: s.label, on: level === s.label, open: function () { g.open(s.label); } };
+                  }) }]);
+    }
+    function sideBuilder() {
+        drawSide([{ title: 'Builder', items: [['zugriff', 'Datenzugriff'], ['personen', 'Personen und Agenten']].map(function (t) {
+            return { name: t[1], on: step === t[0], open: function () { go('#builder/' + t[0]); } };
+        }) }]);
+    }
     /* The stage: the galaxy is one frame that stays. «Brain» shows it in full; «Link» shrinks it to the middle of the map,
        so going from one to the other is one movement. It is loaded on the first visit. */
     var frame = null, entering = false;
@@ -92,7 +131,11 @@
         layMap();
     }
     function calm() {
-        try { frame.contentWindow.cortexGalaxy.setMap(stage.classList.contains('is-link')); } catch (e) { /* not loaded yet */ }
+        try {
+            var g = frame.contentWindow.cortexGalaxy;
+            g.onLevel = function (label) { level = label; setTimeout(sideBrain, 0); };   // after the galaxy has its new types
+            g.setMap(stage.classList.contains('is-link'));
+        } catch (e) { /* not loaded yet */ }
     }
     function openBrain() {
         if (frame || !brainSrc) return;
@@ -103,7 +146,7 @@
             var path = '';
             try { path = frame.contentWindow.location.pathname; } catch (e) { path = ''; }
             if (path === '/login') { location.assign('/login'); return; }   // signed out: the whole page, not the frame
-            if (path === brainSrc) { seen = true; calm(); return; }
+            if (path === brainSrc) { seen = true; level = ''; calm(); sideBrain(); return; }
             // A link to an old page («Dokumente mit …» opens the old search) ends at /chat, which refuses a frame:
             // back to the star view, with the shell's own search open. Not before it was shown once, or it would loop.
             if (seen) { seen = false; frame.src = brainSrc; go('#suche'); }
@@ -458,6 +501,9 @@
         });
         var tools = el('div', null, 'kl-tools'), again = button('', 'kl-again', function () { again.classList.add('is-busy'); refresh(); });
         again.title = 'Neu laden'; again.setAttribute('aria-label', 'Neu laden'); again.appendChild(icon('again'));
+        drawSide([['in', 'Input'], ['out', 'Output']].map(function (w) {
+            return { title: w[1], add: why ? null : function () { addPart(w[0]); }, items: sides[w[0]] };
+        }));
         tools.appendChild(legend); tools.appendChild(status(why)); tools.appendChild(again);
         map.appendChild(tools);
         layMap();

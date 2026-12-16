@@ -27,16 +27,17 @@ def _chat_page(cortex_enabled):
         return render_template("chat.html", has_person=True, me_name="Ada", cortex_enabled=cortex_enabled)
 
 
-def _left_side(html):
-    return html[html.index('<aside class="chat-side shell-side"'):html.index("</aside>")]
+def _top_bar(html):
+    return html[html.index('<header class="shell-top"'):html.index("</header>")]
 
 
-def test_the_left_side_has_the_logo_two_places_and_the_profile():
+def test_the_bar_at_the_top_has_the_logo_two_places_and_the_profile():
     html = _chat_page(True)
-    side = _left_side(html)
-    assert re.findall(r'data-shell-go="(\w+)"', side) == ["link", "brain"]
-    assert side.index("chat-brand") < side.index("shell-nav") < side.index("shell-me")
+    bar = _top_bar(html)
+    assert re.findall(r'data-shell-go="(\w+)"', bar) == ["link", "brain"]
+    assert bar.index("chat-brand") < bar.index("shell-places") < bar.index("shell-me")
     assert 'data-brain-src="/ontology"' in html
+    assert html.count("data-shell-side") == 1                    # the points under the place, filled by shell.js
 
 
 def test_the_chats_and_the_search_stand_beside_the_chat():
@@ -55,6 +56,6 @@ def test_the_one_chat_also_answers_over_the_stage():
 
 def test_no_brain_where_cortex_is_switched_off():
     html = _chat_page(False)
-    assert re.findall(r'data-shell-go="(\w+)"', _left_side(html)) == ["link"]
+    assert re.findall(r'data-shell-go="(\w+)"', _top_bar(html)) == ["link"]
     assert "data-brain-src" not in html
     assert "data-kl-map" in html                                  # «Link» has its map, without the galaxy

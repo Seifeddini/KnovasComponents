@@ -2385,6 +2385,12 @@
 
     // The bar at the top names the level one is on; the levels before it lead back.
     function setGalaxyLevel(isGalaxy) {
+        // The shell lists the types beside the galaxy and marks the open one.
+        const shell = window.cortexGalaxy;
+        if (shell && shell.onLevel) {
+            const inEntity = galaxySystemUp && !galaxySystemUp.hidden;
+            shell.onLevel(isGalaxy ? '' : inEntity ? galaxySystemUp.dataset.system : breadcrumbCurrent.title);
+        }
         if (systemSeparator) systemSeparator.hidden = isGalaxy;
         if (breadcrumbCurrent) breadcrumbCurrent.hidden = isGalaxy;
         if (!galaxyUp) return;
@@ -3292,6 +3298,7 @@
 
     window.cortexGalaxy = {
         setMap,
+        onLevel: null,
         zoomBy(factor) {
             setZoom(targetZoom * factor);
         },
