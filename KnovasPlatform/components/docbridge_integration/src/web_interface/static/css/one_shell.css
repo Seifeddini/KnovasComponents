@@ -96,7 +96,8 @@ button.kl-part:hover { transform: translateY(-2px); box-shadow: 0 12px 26px rgba
 .kl-backend .kl-tile { background: var(--kl-back); }
 .kl-text { min-width: 0; flex: 1; }
 .kl-text strong, .kl-text > span:not(.visually-hidden) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.kl-text strong { font-size: .84rem; font-weight: 620; }
+.kl-text strong { font-size: .84rem; font-weight: 620; line-height: 1.25; }
+.kl-part .kl-text strong { white-space: normal; overflow-wrap: anywhere; hyphens: auto; }   /* the whole name, on two lines if need be */
 .kl-text > span { font-size: .74rem; color: #64748b; }
 .kl-seal { flex: none; display: grid; color: #15803d; }
 .kl-seal .kl-icon { width: 20px; height: 20px; fill: #dcfce7; }

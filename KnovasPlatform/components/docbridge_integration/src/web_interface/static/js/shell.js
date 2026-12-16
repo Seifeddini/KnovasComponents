@@ -273,9 +273,30 @@
         s.innerHTML = ICON[name];                                              // constants above, never data
         return s;
     }
+    /* The Platform's own parts (Carl, 16 Dec): on the map like the others, without a seal, because they run inside the
+       Platform and sign nothing. «planned»: wanted, not built yet, and the map says so. «brain»: only with Cortex on. */
+    var OWN = [
+        { way: 'in', name: 'Upload im Dokumenten-Tab', what: 'Dokumente von Hand laden', planned: true },
+        { way: 'in', name: 'Upload in der Admin-Ansicht', what: 'Dokumente für alle laden', planned: true },
+        { way: 'in', name: 'Sprachaufnahme', what: 'Gesprochenes wird Text', planned: true },
+        { way: 'in', name: 'Eingabe im Chat', what: 'Fragen und Aufträge', to: '' },
+        { way: 'out', name: 'Darstellung in der Mindmap', what: 'Galaxie, Typen und Einträge', to: '#brain', brain: true },
+        { way: 'out', name: 'Darstellung im Verlaufsprotokoll', what: 'Tab «Verlauf» eines Eintrags', to: '#brain', brain: true }
+    ];
+    function ownPart(m) {
+        return { name: m.name, kind: 'frontend', state: m.planned ? 'wait' : 'ok', joined: true, sub: m.planned ? 'geplant' : m.what,
+                 open: function () { if (m.to === undefined) ownCard(m); else go(m.to); } };
+    }
+    function ownCard(m) {
+        var k = card(m.name);
+        k.content.appendChild(el('p', m.what + '. Teil der Plattform, Frontend.'));
+        if (m.planned) k.content.appendChild(el('p', 'Geplant: Dieses Modul gibt es auf der Plattform noch nicht.', 'bb-muted'));
+        k.bar.appendChild(button('Schliessen', 'bb-btn', closeCard));
+    }
     // One entry per card: {name, sub, kind: frontend|backend|model, state: ok|warn|bad|off|live|wait, sealed, joined, open}
     function parts() {
         var comps = data.components || [], sources = data.sources || [], into = [], out = [], used = {};
+        OWN.forEach(function (m) { if (!m.brain || brainSrc) (m.way === 'in' ? into : out).push(ownPart(m)); });
         comps.forEach(function (c) {
             sources.forEach(function (s) { if (s.component === c.id) used[s.key] = true; });
             into.push({ name: c.kind === 'knovas_link' ? 'Knovas Link' + (c.site ? ' · ' + c.site : '') : compName(c), sub: compWhat(c, sources),

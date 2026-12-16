@@ -38,6 +38,9 @@ das Modul steht, sagt sein Traffic: `to: "knovas"` ist Input, `from: "knovas"` i
 auf der es angelegt wurde. Ein Modul, dessen Traffic Knovas nicht nennt, steht ohne Linie da. Das Siegel erscheint, sobald
 der Schlüssel registriert ist.
 
+Die eigenen Module der Plattform (Eingabe im Chat, Mindmap, Verlaufsprotokoll) stehen ohne Siegel auf der Karte. Upload im
+Dokumenten-Tab, Upload in der Admin-Ansicht und Sprachaufnahme sind als «geplant» eingezeichnet; es gibt sie noch nicht.
+
 `@knovas/sdk` liegt unter [`component-sdk/js`](../component-sdk/js) (Node 20 oder neuer, ohne Abhängigkeiten) und ist
 nicht auf npm veröffentlicht: `npm install /PFAD/ZU/KnovasPlatform/component-sdk/js`.
 
