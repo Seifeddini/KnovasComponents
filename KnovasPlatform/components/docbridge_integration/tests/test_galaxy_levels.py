@@ -1,0 +1,41 @@
+"""BB-01: the bar at the top of the star view names the level (galaxy, type, entity) and leads back.
+
+Boots the page's scripts against the stub DOM of test_galaxy_search.py; skips when node is not installed.
+"""
+from test_experiments_frontend import TEMPLATES, needs_node
+from test_galaxy_search import _boot
+
+_LEVELS = """
+const id = (name) => document.getElementById(name);
+const click = (name) => id(name).dispatchEvent(new Event('click'));
+const at = () => ({ galaxy: id('galaxyUp').getAttribute('aria-current') === 'location',
+                    type: id('galaxySystemUp').hidden ? null : id('galaxySystemUp').textContent,
+                    here: id('galaxyBreadcrumbCurrent').hidden ? null : id('galaxyBreadcrumbCurrent').textContent });
+const G = window.cortexGalaxy;
+"""
+
+
+@needs_node
+def test_into_a_type_and_back_to_the_galaxy():
+    inside, back = _boot(_LEVELS + """
+      G.open('Mandate'); const inside = at();
+      click('galaxyUp'); out([inside, at()]);
+    """)
+    assert inside["galaxy"] is False and inside["type"] is None and inside["here"].startswith("Mandate")
+    assert back == {"galaxy": True, "type": None, "here": None}
+
+
+@needs_node
+def test_a_result_view_leads_back_to_the_star_view():
+    went = _boot(_LEVELS + """
+      let went = null; window.location.assign = (url) => { went = url; };
+      click('galaxyUp'); out(went);
+    """, search="?version=3")
+    assert went == "/ontology"
+
+
+def test_the_page_opens_on_the_galaxy_and_the_old_switch_and_samples_are_not_shown():
+    html = (TEMPLATES / "ontology.html").read_text(encoding="utf-8")
+    assert '<button type="button" id="galaxyUp" aria-current="location">Galaxie</button>' in html
+    assert 'id="galaxyVersions" aria-label="Suchansicht" hidden>' in html
+    assert 'id="galaxyExamples" aria-label="Beispielsuchen" hidden>' in html

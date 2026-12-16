@@ -22,6 +22,7 @@
     const galaxyUp = document.getElementById('galaxyUp');
     const galaxySystemUp = document.getElementById('galaxySystemUp');
     const entitySeparator = document.getElementById('galaxyEntitySeparator');
+    const systemSeparator = document.getElementById('galaxySystemSeparator');
     const entityPanel = document.getElementById('galaxyEntityPanel');
     const entityType = document.getElementById('galaxyEntityType');
     const entityTitle = document.getElementById('galaxyEntityTitle');
@@ -569,6 +570,7 @@
             targetFocusMix = 0;
             targetEntityMix = 0;
             hideEntityPanel();
+            showGalaxyLevel();
         }
     }
 
@@ -2393,6 +2395,21 @@
         restart();
     }
 
+    // The bar at the top names the level one is on; the levels before it lead back.
+    function setGalaxyLevel(isGalaxy) {
+        if (systemSeparator) systemSeparator.hidden = isGalaxy;
+        if (breadcrumbCurrent) breadcrumbCurrent.hidden = isGalaxy;
+        if (!galaxyUp) return;
+        if (isGalaxy) galaxyUp.setAttribute('aria-current', 'location');
+        else galaxyUp.removeAttribute('aria-current');
+    }
+
+    function showGalaxyLevel() {
+        if (galaxySystemUp) galaxySystemUp.hidden = true;
+        if (entitySeparator) entitySeparator.hidden = true;
+        setGalaxyLevel(true);
+    }
+
     function showBreadcrumb(system) {
         if (!breadcrumb || !breadcrumbCurrent) return;
         if (galaxySystemUp) galaxySystemUp.hidden = true;
@@ -2404,7 +2421,8 @@
             : total > 0
                 ? `${system.label} · ${formatGalaxyCount(total)}`
                 : system.label;
-        breadcrumb.hidden = false;
+        breadcrumbCurrent.title = system.label;
+        setGalaxyLevel(false);
     }
 
     function showEntityBreadcrumb(system, entity) {
@@ -2414,7 +2432,8 @@
         galaxySystemUp.hidden = false;
         if (entitySeparator) entitySeparator.hidden = false;
         breadcrumbCurrent.textContent = entity.label;
-        breadcrumb.hidden = false;
+        breadcrumbCurrent.title = entity.label;
+        setGalaxyLevel(false);
     }
 
     async function loadChildLinks(system) {
@@ -3291,7 +3310,7 @@
         targetFocusMix = 0;
         connectionPopover.hidden = true;
         hideEntityPanel();
-        if (breadcrumb) breadcrumb.hidden = true;
+        showGalaxyLevel();
         setZoom(1);
     }
 
@@ -3330,7 +3349,13 @@
         documentsTab.addEventListener('click', () => setDetailTab('documents'));
     }
     if (historyTab) historyTab.addEventListener('click', () => setDetailTab('history'));
-    if (galaxyUp) galaxyUp.addEventListener('click', fitGalaxy);
+    if (galaxyUp) {
+        galaxyUp.addEventListener('click', () => {
+            // The result views (?version=2 to 4) have no levels of their own: back to the star view.
+            if (searchVersion !== 1) window.location.assign(window.location.pathname);
+            else fitGalaxy();
+        });
+    }
     if (galaxySystemUp) {
         galaxySystemUp.addEventListener(
             'click', () => openSystem(galaxySystemUp.dataset.system));
@@ -3507,6 +3532,7 @@
         targetFocusMix = 0;
         targetEntityMix = 0;
         hideEntityPanel();
+        showGalaxyLevel();
         const byId = new Map(liveTypes.map((type) => [type.id, type]));
         const tops = liveTypes.filter((type) => galaxyTopIds.has(type.id));
         const neighborIds = new Map();
