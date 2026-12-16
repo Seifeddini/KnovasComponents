@@ -1,6 +1,6 @@
 /* The one shell: the left side holds the logo, «Link», «Brain», «Builder» and the profile; the chats have a column of
    their own beside the chat. Link and Builder draw in the main area, the search is an overlay. Same quiet look as chat.css. */
-.chat-body .chat { grid-template-columns: 14.25rem minmax(0, 1fr); }
+.chat-body .chat { grid-template-columns: 14.25rem minmax(0, 1fr); overflow: clip; }
 .chat-body .chat.shell-with-chats { grid-template-columns: 14.25rem 15rem minmax(0, 1fr); }
 .chat-side[hidden] { display: none; }
 .shell-chats { background: none; border-inline-start: 1px solid var(--k-gray-200, #e2e8f0); }
@@ -51,16 +51,20 @@
 .shell-brain { position: relative; overflow: hidden; background: #fff radial-gradient(circle, rgba(40, 89, 205, .035) 1px, transparent 1px) 0 0 / 24px 24px;
                --kl-ease: cubic-bezier(.3, .85, .25, 1); --kl-time: 950ms; --kl-front: #e37400; --kl-back: #2859cd; }
 .kl-paper, .kl-galaxy, .kl-map { position: absolute; inset: 0; }
-.kl-paper { opacity: 0; transform: scale(2.4); transition: opacity 500ms ease, transform var(--kl-time) var(--kl-ease);
+/* The squares fill the whole window, under the left side too: the paper reaches past the stage, and .chat clips. */
+.shell-view.shell-brain { overflow: visible; }
+.kl-paper { left: -14.25rem; overflow: hidden; opacity: 0; transition: opacity 500ms ease; }
+.kl-paper::before { content: ""; position: absolute; inset: 0; transform: scale(2.4); transition: transform var(--kl-time) var(--kl-ease);
             background-color: #f7f9ff;
             background-image: linear-gradient(rgba(40, 89, 205, .13) 1px, transparent 1px), linear-gradient(90deg, rgba(40, 89, 205, .13) 1px, transparent 1px),
                               linear-gradient(rgba(40, 89, 205, .06) 1px, transparent 1px), linear-gradient(90deg, rgba(40, 89, 205, .06) 1px, transparent 1px);
             background-size: 120px 120px, 120px 120px, 24px 24px, 24px 24px; background-position: center; }
 .kl-galaxy { transform-origin: 50% 46%; transition: transform var(--kl-time) var(--kl-ease); will-change: transform; }
 .kl-galaxy iframe { display: block; width: 100%; height: 100%; border: 0; }
-.is-link .kl-paper { opacity: 1; transform: none; }
+.is-link .kl-paper { opacity: 1; }
+.is-link .kl-paper::before { transform: none; }
 .is-link .kl-galaxy { transform: translateY(4%) scale(var(--kl-scale, .5)); pointer-events: none; }
-.is-cut .kl-paper, .is-cut .kl-galaxy { transition: none; }
+.is-cut .kl-paper, .is-cut .kl-paper::before, .is-cut .kl-galaxy { transition: none; }
 
 .kl-map { opacity: 0; visibility: hidden; transition: opacity 220ms ease, visibility 220ms; }
 .is-link .kl-map { opacity: 1; visibility: visible; }
@@ -129,9 +133,10 @@ button.kl-part:hover { transform: translateY(-2px); box-shadow: 0 12px 26px rgba
 @keyframes kl-left { from { opacity: 0; transform: translateX(-70px); } }
 @keyframes kl-right { from { opacity: 0; transform: translateX(70px); } }
 @keyframes kl-show { from { opacity: 0; } }
+@media (max-width: 720px) { .kl-paper { left: 0; } }
 @media (max-width: 1000px) { .kl-col-in { left: 14px; } .kl-col-out { right: 14px; } .kl-tools { right: 14px; } .kl-part .kl-seal { position: absolute; top: -6px; right: -4px; } }
 @media (prefers-reduced-motion: reduce) {
-    .kl-paper, .kl-galaxy, .kl-map { transition: none; }
+    .kl-paper, .kl-paper::before, .kl-galaxy, .kl-map { transition: none; }
     .kl-edge.kl-is-live, .is-entering * { animation: none !important; }
 }
 
