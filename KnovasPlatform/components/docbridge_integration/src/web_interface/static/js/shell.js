@@ -265,7 +265,8 @@
         backend: '<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01M11 7.5h6M11 16.5h6"/>',
         model: '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M18 6l-2.5 2.5M8.5 15.5 6 18"/>',
         seal: '<path d="M12 2.5 20 6v5.5c0 5-3.4 8.6-8 10-4.6-1.4-8-5-8-10V6z"/><path d="m8.5 12 2.5 2.5 4.5-5"/>',
-        plus: '<path d="M12 5v14M5 12h14"/>'
+        plus: '<path d="M12 5v14M5 12h14"/>',
+        close: '<path d="M6 6l12 12M18 6 6 18"/>'
     };
     function icon(name, cls) {
         var s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -281,11 +282,11 @@
         { way: 'in', name: 'Sprachaufnahme', what: 'Gesprochenes wird Text', planned: true },
         { way: 'in', name: 'Eingabe im Chat', what: 'Fragen und Aufträge', to: '' },
         { way: 'out', name: 'Darstellung in der Mindmap', what: 'Als Mindmap im Chat', brain: true, show: { draw: mindmapPreview, code: [
-            'import { component } from "@knovas/sdk";', '', 'const mindmap = component({', '  name: "mindmap-view",', '  from: "knovas",', '  to: "chat",', '});', '',
+            'import { component } from "@knovas/sdk";', '', 'const mindmap = component({', '  name: "mindmap-view",', '  signature: "knv_sig_7F3A-19C4-B8E2-5D06",', '  from: "knovas",', '  to: "chat",', '});', '',
             '// Eintrag und Nachbarn aus dem Brain', 'await mindmap.run(entry, async (data) => {', '  const nodes = data.relations.map((r) => ({', '    label: r.name,', '    type: r.type,', '  }));', '',
             '  // als Mindmap im Chat zeigen', '  return chat.render("mindmap", {', '    center: data.name,', '    nodes,', '  });', '});'] } },
         { way: 'out', name: 'Darstellung im Verlaufsprotokoll', what: 'Wer hat wann was geändert', brain: true, show: { draw: historyPreview, code: [
-            'import { component } from "@knovas/sdk";', '', 'const history = component({', '  name: "history-view",', '  from: "knovas",', '  to: "chat",', '});', '',
+            'import { component } from "@knovas/sdk";', '', 'const history = component({', '  name: "history-view",', '  signature: "knv_sig_C2D8-64AB-0E9F-731B",', '  from: "knovas",', '  to: "chat",', '});', '',
             '// Ereignisse eines Eintrags aus dem Brain', 'await history.run(entry, async (data) => {', '  const events = data.history.map((e) => ({', '    time: e.at,', '    actor: e.actor,', '    text: e.summary,', '  }));', '',
             '  // neueste zuerst, als Protokoll zeigen', '  return chat.render("timeline", {', '    title: data.name,', '    events: events.reverse(),', '  });', '});'] } }
     ];
@@ -298,27 +299,32 @@
         var k = card(m.name), two = el('div', null, 'kl-show');
         modal.classList.add('kl-wide');
         var left = el('section'), right = el('section');
-        left.appendChild(el('h4', 'Vorschau')); left.appendChild(m.show.draw());
+        left.appendChild(el('h4', 'Vorschau'));
+        var look = el('div', null, 'kl-look'); look.appendChild(m.show.draw()); left.appendChild(look);
         left.appendChild(el('p', 'Mit Beispieldaten.', 'bb-muted'));
         right.appendChild(el('h4', 'Code'));
         var pre = el('pre', null, 'kl-code'); pre.tabIndex = 0;
         m.show.code.forEach(function (line) {
+            // The line that carries the signature stands out: it is what ties the code to its key.
+            var signs = /^\s*signature:/.test(line), row = el('span', null, signs ? 'kl-code-line kl-c-signed' : 'kl-code-line');
+            if (signs) row.title = 'Mit dieser Signatur weist sich die Komponente aus';
             // Comments, strings and keywords get a colour; the rest is plain text.
             line.split(/(\/\/.*$|"[^"]*"|\b(?:import|from|const|await|async|return)\b(?!:))/).forEach(function (bit) {
                 var cls = /^\/\//.test(bit) ? 'kl-c-note' : /^"/.test(bit) ? 'kl-c-text' : /^(import|from|const|await|async|return)$/.test(bit) ? 'kl-c-word' : '';
-                pre.appendChild(cls ? el('span', bit, cls) : document.createTextNode(bit));
+                row.appendChild(cls ? el('span', bit, cls) : document.createTextNode(bit));
             });
-            pre.appendChild(document.createTextNode('\n'));
+            if (signs) { var tag = el('span', null, 'kl-c-tag'); tag.appendChild(icon('seal')); tag.appendChild(document.createTextNode('Signiert')); row.appendChild(tag); }
+            row.appendChild(document.createTextNode('\n')); pre.appendChild(row);
         });
         right.appendChild(pre);
+        var note = el('p', null, 'kl-signed-note'); note.appendChild(icon('seal'));
+        note.appendChild(el('span', 'Jede Komponente trägt ihre eigene Signatur im Code. Der private Schlüssel dazu bleibt dort, wo sie läuft.'));
+        right.appendChild(note);
         right.appendChild(el('p', 'Schematisch: zeigt den Aufbau, nicht die fertige Schnittstelle.', 'bb-muted'));
         two.appendChild(left); two.appendChild(right); k.content.appendChild(two);
-        var close = button('Schliessen', 'bb-btn', closeCard); k.bar.appendChild(close); close.focus();
-    }
-    function chatPreview(question, answer, body) {
-        var c = el('div', null, 'kl-chat');
-        c.appendChild(el('p', question, 'kl-chat-me')); c.appendChild(el('p', answer)); c.appendChild(body);
-        return c;
+        k.bar.hidden = true;
+        var close = button('', 'kl-close', closeCard); close.setAttribute('aria-label', 'Schliessen'); close.title = 'Schliessen';
+        close.appendChild(icon('close')); modal.firstChild.appendChild(close); close.focus({ focusVisible: false });
     }
     function mindmapPreview() {
         var NS = 'http://www.w3.org/2000/svg', s = document.createElementNS(NS, 'svg');
@@ -341,7 +347,7 @@
         });
         add('rect', { 'class': 'kl-mind-core', x: 146, y: 101, width: 108, height: 48, rx: 16 });
         add('text', { x: 200, y: 122, 'class': 'kl-mind-main' }, 'Muster AG'); add('text', { x: 200, y: 138, 'class': 'kl-mind-main kl-mind-type' }, 'Mandat');
-        return chatPreview('Zeig mir das Mandat Muster AG als Mindmap.', 'Das hängt mit dem Mandat zusammen:', s);
+        return s;
     }
     function historyPreview() {
         var ol = el('ol', null, 'kl-log');
@@ -349,7 +355,7 @@
          ['Gestern, 16:20', 'Gegenpartei Beispiel GmbH ergänzt', 'Assistent'], ['12. Dez., 11:05', 'Mandat eröffnet', 'Anna Keller']].forEach(function (e) {
             var li = el('li'); li.appendChild(el('span', e[0])); li.appendChild(el('strong', e[1])); li.appendChild(el('span', e[2])); ol.appendChild(li);
         });
-        return chatPreview('Was ist beim Mandat Muster AG passiert?', 'Der Verlauf, das Neueste zuerst:', ol);
+        return ol;
     }
     function ownCard(m) {
         var k = card(m.name);

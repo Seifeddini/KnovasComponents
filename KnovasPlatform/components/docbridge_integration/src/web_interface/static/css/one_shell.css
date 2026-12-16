@@ -128,16 +128,28 @@ button.kl-part:hover { transform: translateY(-2px); box-shadow: 0 12px 26px rgba
 /* A part that shows something: its preview and its code side by side, in the middle of the window. */
 .bb-modal.kl-wide { display: flex; align-items: center; justify-content: center; padding: 20px; box-sizing: border-box; }
 .kl-wide .bb-card { width: min(62rem, 100%); max-height: 100%; overflow: auto; box-sizing: border-box; margin: 0; border-radius: 18px; }
+.kl-wide .bb-card { position: relative; }
+.kl-wide .bb-card h3 { padding-inline-end: 44px; }
+.kl-wide .bb-card-bar[hidden] { display: none; }
+.kl-close { position: absolute; top: 12px; right: 12px; display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0;
+            border-radius: 10px; background: none; color: #3c4a5e; cursor: pointer; }
+.kl-close:hover { background: #eaf0ff; color: #2859cd; }
+.kl-close:focus-visible { outline: 3px solid rgba(40, 89, 205, .35); }
 .kl-show { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; }
 .kl-show section { display: flex; flex-direction: column; min-width: 0; }
 .kl-show h4 { margin: 0 0 8px; font-size: .8rem; font-weight: 620; color: #64748b; }
 .kl-show .bb-muted { margin: 8px 0 0; font-size: .78rem; }
-.kl-chat, .kl-code { flex: 1; box-sizing: border-box; margin: 0; padding: 16px; border: 1px solid rgba(40, 89, 205, .18); border-radius: 14px; }
-.kl-chat { background: #fff; font-size: .86rem; line-height: 1.5; }
-.kl-chat p { margin: 0 0 10px; }
-.kl-chat .kl-chat-me { width: fit-content; max-width: 85%; margin-inline-start: auto; padding: 8px 13px; border-radius: 14px; background: #eaf0ff; }
+.kl-look, .kl-code { flex: 1; box-sizing: border-box; margin: 0; padding: 16px; border: 1px solid rgba(40, 89, 205, .18); border-radius: 14px; }
+.kl-look { display: flex; flex-direction: column; justify-content: center; background: #fff; font-size: .95rem; line-height: 1.5; }
 .kl-code { overflow: auto; background: #f7f9ff; color: #16233b; font: .78rem/1.6 ui-monospace, Menlo, Consolas, monospace; }
 .kl-c-note { color: #64748b; } .kl-c-text { color: #15803d; } .kl-c-word { color: #2859cd; font-weight: 600; }
+.kl-code-line { display: block; min-height: 1.6em; }
+.kl-c-signed { display: flex; align-items: center; margin: 2px -8px; padding: 3px 8px; border-radius: 8px; background: #dcfce7; box-shadow: inset 3px 0 #15803d; }
+.kl-c-tag { display: inline-flex; align-items: center; gap: 4px; margin-inline-start: auto; padding-inline-start: 12px; color: #15803d;
+            font: 600 .74rem "IBM Plex Sans", sans-serif; }
+.kl-c-tag .kl-icon { width: 15px; height: 15px; }
+.kl-signed-note { display: flex; align-items: center; gap: 8px; margin: 10px 0 0; font-size: .82rem; line-height: 1.4; color: #16233b; }
+.kl-signed-note .kl-icon { color: #15803d; fill: #dcfce7; width: 20px; height: 20px; }
 .kl-mind { display: block; width: 100%; height: auto; }
 .kl-mind-line { fill: none; stroke: #9db4ea; stroke-width: 2; }
 .kl-mind-node { fill: #fff; stroke: rgba(40, 89, 205, .4); }
@@ -145,8 +157,8 @@ button.kl-part:hover { transform: translateY(-2px); box-shadow: 0 12px 26px rgba
 .kl-mind text { font-size: 12px; font-weight: 600; text-anchor: middle; fill: #16233b; }
 .kl-mind .kl-mind-type { font-size: 10px; font-weight: 450; fill: #64748b; }
 .kl-mind .kl-mind-main { fill: #fff; }
-.kl-log { margin: 14px 0 0 5px; padding: 0; list-style: none; border-inline-start: 2px solid #c9d6f6; }
-.kl-log li { position: relative; padding: 0 0 16px 20px; }
+.kl-log { margin: 0 0 0 16px; padding: 0; list-style: none; border-inline-start: 2px solid #c9d6f6; }
+.kl-log li { position: relative; padding: 0 0 26px 22px; }
 .kl-log li:last-child { padding-bottom: 0; }
 .kl-log li::before { content: ""; position: absolute; left: -7px; top: 5px; width: 12px; height: 12px; border-radius: 50%; background: #2859cd; }
 .kl-log span, .kl-log strong { display: block; }
