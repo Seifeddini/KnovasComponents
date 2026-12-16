@@ -280,12 +280,76 @@
         { way: 'in', name: 'Upload in der Admin-Ansicht', what: 'Dokumente für alle laden', planned: true },
         { way: 'in', name: 'Sprachaufnahme', what: 'Gesprochenes wird Text', planned: true },
         { way: 'in', name: 'Eingabe im Chat', what: 'Fragen und Aufträge', to: '' },
-        { way: 'out', name: 'Darstellung in der Mindmap', what: 'Galaxie, Typen und Einträge', to: '#brain', brain: true },
-        { way: 'out', name: 'Darstellung im Verlaufsprotokoll', what: 'Tab «Verlauf» eines Eintrags', to: '#brain', brain: true }
+        { way: 'out', name: 'Darstellung in der Mindmap', what: 'Als Mindmap im Chat', brain: true, show: { draw: mindmapPreview, code: [
+            'import { component } from "@knovas/sdk";', '', 'const mindmap = component({', '  name: "mindmap-view",', '  from: "knovas",', '  to: "chat",', '});', '',
+            '// Eintrag und Nachbarn aus dem Brain', 'await mindmap.run(entry, async (data) => {', '  const nodes = data.relations.map((r) => ({', '    label: r.name,', '    type: r.type,', '  }));', '',
+            '  // als Mindmap im Chat zeigen', '  return chat.render("mindmap", {', '    center: data.name,', '    nodes,', '  });', '});'] } },
+        { way: 'out', name: 'Darstellung im Verlaufsprotokoll', what: 'Wer hat wann was geändert', brain: true, show: { draw: historyPreview, code: [
+            'import { component } from "@knovas/sdk";', '', 'const history = component({', '  name: "history-view",', '  from: "knovas",', '  to: "chat",', '});', '',
+            '// Ereignisse eines Eintrags aus dem Brain', 'await history.run(entry, async (data) => {', '  const events = data.history.map((e) => ({', '    time: e.at,', '    actor: e.actor,', '    text: e.summary,', '  }));', '',
+            '  // neueste zuerst, als Protokoll zeigen', '  return chat.render("timeline", {', '    title: data.name,', '    events: events.reverse(),', '  });', '});'] } }
     ];
     function ownPart(m) {
         return { name: m.name, kind: 'frontend', state: m.planned ? 'wait' : 'ok', joined: true, sub: m.planned ? 'geplant' : m.what,
-                 open: function () { if (m.to === undefined) ownCard(m); else go(m.to); } };
+                 open: function () { if (m.show) showCard(m); else if (m.to === undefined) ownCard(m); else go(m.to); } };
+    }
+    // Two columns: on the left how the part looks, with sample data; on the right its code in outline.
+    function showCard(m) {
+        var k = card(m.name), two = el('div', null, 'kl-show');
+        modal.classList.add('kl-wide');
+        var left = el('section'), right = el('section');
+        left.appendChild(el('h4', 'Vorschau')); left.appendChild(m.show.draw());
+        left.appendChild(el('p', 'Mit Beispieldaten.', 'bb-muted'));
+        right.appendChild(el('h4', 'Code'));
+        var pre = el('pre', null, 'kl-code'); pre.tabIndex = 0;
+        m.show.code.forEach(function (line) {
+            // Comments, strings and keywords get a colour; the rest is plain text.
+            line.split(/(\/\/.*$|"[^"]*"|\b(?:import|from|const|await|async|return)\b(?!:))/).forEach(function (bit) {
+                var cls = /^\/\//.test(bit) ? 'kl-c-note' : /^"/.test(bit) ? 'kl-c-text' : /^(import|from|const|await|async|return)$/.test(bit) ? 'kl-c-word' : '';
+                pre.appendChild(cls ? el('span', bit, cls) : document.createTextNode(bit));
+            });
+            pre.appendChild(document.createTextNode('\n'));
+        });
+        right.appendChild(pre);
+        right.appendChild(el('p', 'Schematisch: zeigt den Aufbau, nicht die fertige Schnittstelle.', 'bb-muted'));
+        two.appendChild(left); two.appendChild(right); k.content.appendChild(two);
+        var close = button('Schliessen', 'bb-btn', closeCard); k.bar.appendChild(close); close.focus();
+    }
+    function chatPreview(question, answer, body) {
+        var c = el('div', null, 'kl-chat');
+        c.appendChild(el('p', question, 'kl-chat-me')); c.appendChild(el('p', answer)); c.appendChild(body);
+        return c;
+    }
+    function mindmapPreview() {
+        var NS = 'http://www.w3.org/2000/svg', s = document.createElementNS(NS, 'svg');
+        s.setAttribute('viewBox', '0 0 400 250'); s.setAttribute('class', 'kl-mind'); s.setAttribute('role', 'img');
+        s.setAttribute('aria-label', 'Mindmap: Mandat Muster AG mit sechs verbundenen Einträgen');
+        function add(tag, at, text) {
+            var n = document.createElementNS(NS, tag); Object.keys(at).forEach(function (k) { n.setAttribute(k, at[k]); });
+            if (text) n.textContent = text;
+            s.appendChild(n);
+        }
+        var nodes = [[72, 40, 'Anna Keller', 'Person'], [72, 125, 'Mietvertrag', 'Dokument'], [72, 210, 'Frist 12. Jan.', 'Termin'],
+                     [328, 40, 'Bezirksgericht', 'Gericht'], [328, 125, 'Beispiel GmbH', 'Gegenpartei'], [328, 210, 'Klageschrift', 'Dokument']];
+        nodes.forEach(function (n) {
+            var side = n[0] < 200 ? -1 : 1;
+            add('path', { 'class': 'kl-mind-line', d: 'M200,125 C' + (200 + side * 75) + ',125 ' + (200 + side * 40) + ',' + n[1] + ' ' + (n[0] - side * 58) + ',' + n[1] });
+        });
+        nodes.forEach(function (n) {
+            add('rect', { 'class': 'kl-mind-node', x: n[0] - 60, y: n[1] - 21, width: 120, height: 42, rx: 12 });
+            add('text', { x: n[0], y: n[1] - 2 }, n[2]); add('text', { x: n[0], y: n[1] + 12, 'class': 'kl-mind-type' }, n[3]);
+        });
+        add('rect', { 'class': 'kl-mind-core', x: 146, y: 101, width: 108, height: 48, rx: 16 });
+        add('text', { x: 200, y: 122, 'class': 'kl-mind-main' }, 'Muster AG'); add('text', { x: 200, y: 138, 'class': 'kl-mind-main kl-mind-type' }, 'Mandat');
+        return chatPreview('Zeig mir das Mandat Muster AG als Mindmap.', 'Das hängt mit dem Mandat zusammen:', s);
+    }
+    function historyPreview() {
+        var ol = el('ol', null, 'kl-log');
+        [['Heute, 14:02', 'Frist auf 12. Januar gesetzt', 'Anna Keller'], ['Heute, 09:41', 'Klageschrift verknüpft', 'Assistent'],
+         ['Gestern, 16:20', 'Gegenpartei Beispiel GmbH ergänzt', 'Assistent'], ['12. Dez., 11:05', 'Mandat eröffnet', 'Anna Keller']].forEach(function (e) {
+            var li = el('li'); li.appendChild(el('span', e[0])); li.appendChild(el('strong', e[1])); li.appendChild(el('span', e[2])); ol.appendChild(li);
+        });
+        return chatPreview('Was ist beim Mandat Muster AG passiert?', 'Der Verlauf, das Neueste zuerst:', ol);
     }
     function ownCard(m) {
         var k = card(m.name);
