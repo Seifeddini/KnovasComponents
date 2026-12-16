@@ -975,6 +975,9 @@ input:focus-visible {
     font-size: 0.92rem;
 }
 
+/* Without its buttons (the graph could not be read) its frame would stay as a small circle. */
+.graph-toolbar:not(:has(> .btn:not([hidden]))) { display: none; }
+
 .graph-toolbar #zoomIn,
 .graph-toolbar #zoomOut {
     font-size: 1.15rem;
@@ -2005,7 +2008,7 @@ body.galaxy-live .galaxy-versions {
 
 /* Inside the one shell (BB-01): its left column already has the logo, the account and the way to the other pages. */
 .in-shell .cortex-brand,
-.in-shell .cortex-account-dock a { display: none; }
+.in-shell .cortex-account-dock { display: none; }
 
 /* Behind the galaxy the shell draws: the dots of «Brain», the squared map of «Link». */
 .in-shell,
@@ -2018,13 +2021,11 @@ body.galaxy-live .galaxy-versions {
 
 /* «Link»: only the galaxy stays, everything around it fades. */
 .in-shell .galaxy-breadcrumb,
-.in-shell .cortex-account-dock,
 .in-shell .galaxy-layers,
 .in-shell .galaxy-hidden,
 .in-shell .graph-toolbar { transition: opacity 260ms ease, visibility 260ms; }
 
 .in-map .galaxy-breadcrumb,
-.in-map .cortex-account-dock,
 .in-map .galaxy-layers,
 .in-map .galaxy-hidden,
 .in-map .graph-toolbar { opacity: 0; visibility: hidden; }
