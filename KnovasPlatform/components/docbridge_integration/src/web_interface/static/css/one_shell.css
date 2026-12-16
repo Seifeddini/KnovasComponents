@@ -46,7 +46,12 @@
                  font: inherit; font-size: .87rem; outline: 0; }
 .sh-find input::placeholder { color: #64718a; }
 .sh-find input:focus { border-color: #2859cd; background: #fff; box-shadow: 0 0 0 3px rgba(40, 89, 205, .12); }
-.sh-find ul { position: absolute; top: 42px; left: 0; right: 0; margin: 0; padding: 6px; list-style: none; border: 1px solid #dde4f0; border-radius: 14px; background: #fff;
+.sh-tile { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 10px; background: #eef2fa; color: #64718a; }
+.sh-tile:empty::before { content: ""; width: 12px; height: 12px; border-radius: 50%; background: #2859cd; box-shadow: 0 0 0 5px rgba(40, 89, 205, .14); }
+.sh-tile.kl-frontend { color: #e37400; }
+.sh-tile.kl-backend, .sh-tile.kl-template { color: #2859cd; }
+.sh-who .sh-tile { background: #2859cd; color: #fff; }
+.sh-find ul { max-height: min(60vh, 460px); overflow-y: auto; position: absolute; top: 42px; left: 0; right: 0; margin: 0; padding: 6px; list-style: none; border: 1px solid #dde4f0; border-radius: 14px; background: #fff;
               box-shadow: 0 18px 40px rgba(28, 55, 123, .16); }
 .sh-find li { padding: 7px 8px; border-radius: 9px; cursor: pointer; }
 .sh-find li[aria-selected="true"], .sh-find li[role="option"]:hover { background: #eaf0ff; }

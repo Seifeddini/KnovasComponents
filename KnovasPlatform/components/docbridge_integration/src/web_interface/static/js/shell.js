@@ -102,7 +102,12 @@
         Array.prototype.forEach.call(levels.children, function (b) {
             b.setAttribute('aria-pressed', (b.getAttribute('data-shell-level') === 'user') === byUser ? 'true' : 'false');
         });
-        load().then(function () { calm(); if (onMap()) drawLink(); else sideBrain(); });
+        var what = byUser ? 'Benutzer suchen' : 'Schema suchen';
+        findQ.placeholder = what; findQ.setAttribute('aria-label', what); findList.setAttribute('aria-label', byUser ? 'Benutzer' : 'Typen und Module');
+        load().then(function () {
+            calm(); if (onMap()) drawLink(); else sideBrain();
+            var next = openNext; openNext = null; if (next) next();
+        });
     }
     levels.addEventListener('click', function (ev) {
         var b = ev.target.closest('[data-shell-level]');
@@ -118,30 +123,55 @@
         if (p.role) t.appendChild(el('span', p.role));
         n.appendChild(t); return n;
     }
-    // The search: an empty field and the word itself («User», «Benutzer») list everybody.
-    var findAt = 0;
+    /* The search follows the switch: in «Benutzer» it finds people, in «Schema» the types of the Brain and the modules of Link.
+       An empty field and the word itself («User», «Typen») list everything. */
+    var findAt = 0, openNext = null;                                  // openNext: what to open once its place is drawn
+    var ALL_WORDS = { user: ['user', 'users', 'benutzer', 'nutzer'], schema: ['schema', 'schemata', 'typen', 'module', 'vorlagen'] };
+    function galaxyApi() { try { return frame.contentWindow.cortexGalaxy || null; } catch (e) { return null; } }
+    function findLine(name, sub, kind) {
+        var n = el('span', null, 'sh-person'), tile = el('span', null, 'sh-tile' + (kind ? ' kl-' + kind : '')), t = el('span', null, 'sh-person-text');
+        if (kind) tile.appendChild(icon(kind));
+        t.appendChild(el('strong', name)); t.appendChild(el('span', sub)); n.appendChild(tile); n.appendChild(t); return n;
+    }
+    function findable() {
+        if (byUser) return people().map(function (p) { return { name: p.name, sub: p.role || '', line: function () { return personLine(p); }, go: function () { setLevel(true, p.name); } }; });
+        var g = brainSrc && galaxyApi(), sides = data && !(data.errors && (data.errors.all || data.errors.components)) ? parts() : { 'in': [], out: [] };
+        var tpl = template();
+        var types = (g ? g.systems : []).filter(function (s) { return s.label; }).map(function (s) {
+            return { name: s.label, sub: 'Typ im Brain', line: function () { return findLine(s.label, 'Typ im Brain'); },
+                     go: function () { openNext = function () { var now = galaxyApi(); if (now) now.open(s.label); }; go('#brain'); } };
+        });
+        var templates = tpl ? [{ name: tpl.name, sub: 'Schema-Vorlage, aktiv', line: function () { return findLine(tpl.name, 'Schema-Vorlage, aktiv', 'template'); },
+                                go: function () { openNext = function () { var now = galaxyApi(); if (now) now.fit(); }; go('#brain'); } }] : [];
+        return templates.concat(types, ['in', 'out'].reduce(function (all, way) {
+            return all.concat(sides[way].map(function (p) {
+                var sub = 'Modul, ' + (way === 'in' ? 'Input' : 'Output');
+                return { name: p.name, sub: sub, line: function () { return findLine(p.name, sub, p.kind); }, go: function () { openNext = p.open || null; go('#link'); } };
+            }));
+        }, []));
+    }
     function closeFind() { findList.hidden = true; findQ.setAttribute('aria-expanded', 'false'); findQ.removeAttribute('aria-activedescendant'); }
-    function pick(p) { closeFind(); findQ.value = ''; findQ.blur(); setLevel(true, p.name); }
+    function pick(p) { closeFind(); findQ.value = ''; findQ.blur(); p.go(); }
     function drawFind() {
         load().then(function () {
             if (document.activeElement !== findQ) return;
-            var q = findQ.value.trim().toLowerCase();
-            var any = !q || ['user', 'users', 'benutzer', 'nutzer'].some(function (w) { return w.indexOf(q) === 0; });
-            var direct = people().filter(function (p) { return (p.name + ' ' + (p.role || '')).toLowerCase().indexOf(q) >= 0; });
-            var hits = direct.length ? direct : any ? people() : [];
-            if (['user', 'users', 'benutzer', 'nutzer'].indexOf(q) >= 0) hits = people();
+            var q = findQ.value.trim().toLowerCase(), words = ALL_WORDS[byUser ? 'user' : 'schema'], all = findable();
+            var hits = all.filter(function (p) { return (p.name + ' ' + p.sub).toLowerCase().indexOf(q) >= 0; });
+            if (words.indexOf(q) >= 0 && !hits.length || q && !hits.length && words.some(function (w) { return w.indexOf(q) === 0; })) hits = all;
             findAt = Math.max(0, Math.min(findAt, hits.length - 1));
             findList.textContent = '';
-            hits.slice(0, 8).forEach(function (p, i) {
+            hits.forEach(function (p, i) {
                 var li = el('li'); li.id = 'shell-find-' + i; li.setAttribute('role', 'option'); li.setAttribute('aria-selected', i === findAt ? 'true' : 'false');
-                li.appendChild(personLine(p));
+                li.appendChild(p.line());
                 li.addEventListener('mousedown', function (ev) { ev.preventDefault(); pick(p); });
                 findList.appendChild(li);
             });
-            if (!hits.length) { var none = el('li', people().length ? 'Kein Benutzer gefunden.' : 'Benutzer sind gerade nicht lesbar.', 'sh-none'); findList.appendChild(none); }
+            if (!hits.length) findList.appendChild(el('li', !all.length ? (byUser ? 'Benutzer sind' : 'Das Schema ist') + ' gerade nicht lesbar.'
+                : byUser ? 'Kein Benutzer gefunden.' : 'Kein Typ oder Modul gefunden.', 'sh-none'));
             findList.hidden = false; findQ.setAttribute('aria-expanded', 'true');
-            if (hits.length) findQ.setAttribute('aria-activedescendant', 'shell-find-' + findAt); else findQ.removeAttribute('aria-activedescendant');
-            findList.klHits = hits.slice(0, 8);
+            if (hits.length) { findQ.setAttribute('aria-activedescendant', 'shell-find-' + findAt); findList.children[findAt].scrollIntoView({ block: 'nearest' }); }
+            else findQ.removeAttribute('aria-activedescendant');
+            findList.klHits = hits;
         });
     }
     findQ.addEventListener('focus', function () { findAt = 0; drawFind(); });
@@ -155,12 +185,14 @@
         } else if (ev.key === 'Enter' && hits[findAt]) { ev.preventDefault(); pick(hits[findAt]); }
         else if (ev.key === 'Escape') { ev.stopPropagation(); findQ.value = ''; findQ.blur(); }
     });
-    // At the top of the left side: whose level this is. A click looks for somebody else.
+    // The schema template in use, from the overview's `schema_template`: {name}. The server does not send it yet; then no card.
+    function template() { return (data && data.schema_template) || null; }
+    // At the top of the left side: whose level this is, or the schema template in use. A click goes to the search.
     function whoCard() {
-        var p = person();
-        if (!byUser) return;
-        var box = button('', 'sh-who', function () { findQ.focus(); }); box.title = 'Benutzer wechseln';
-        box.appendChild(p ? personLine(p) : el('span', 'Benutzer sind gerade nicht lesbar.', 'sh-none'));
+        var p = person(), t = template();
+        if (byUser ? !data : !t || view.hidden === false) return;
+        var box = button('', 'sh-who', function () { findQ.focus(); }); box.title = byUser ? 'Benutzer wechseln' : 'Schema suchen';
+        box.appendChild(!byUser ? findLine(t.name, 'Schema-Vorlage', 'template') : p ? personLine(p) : el('span', 'Benutzer sind gerade nicht lesbar.', 'sh-none'));
         side.insertBefore(box, side.firstChild);
     }
     /* The left side: groups of {title, add, items: [{name, kind, open, on}]}, the points under the open place. */
@@ -419,6 +451,7 @@
         seal: '<path d="M12 2.5 20 6v5.5c0 5-3.4 8.6-8 10-4.6-1.4-8-5-8-10V6z"/><path d="m8.5 12 2.5 2.5 4.5-5"/>',
         plus: '<path d="M12 5v14M5 12h14"/>',
         again: '<path d="M20 11a8 8 0 1 0-2.3 6.3"/><path d="M20 5v6h-6"/>',
+        template: '<rect x="9" y="3" width="6" height="5" rx="1.5"/><rect x="3" y="16" width="6" height="5" rx="1.5"/><rect x="15" y="16" width="6" height="5" rx="1.5"/><path d="M12 8v4M6 16v-4h12v4"/>',
         close: '<path d="M6 6l12 12M18 6 6 18"/>'
     };
     function icon(name, cls) {
