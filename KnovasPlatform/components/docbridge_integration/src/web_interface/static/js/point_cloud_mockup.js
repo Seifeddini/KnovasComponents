@@ -50,7 +50,8 @@
     let targetTiltY = 0.14;
     let tiltX = targetTiltX;
     let tiltY = targetTiltY;
-    let zoom = 1.32;
+    // In the shell (BB-01) the whole galaxy from the start, as after «Link»; the page on its own opens closer.
+    let zoom = window.self !== window.top ? 1 : 1.32;
     let targetZoom = zoom;
     let cameraX = 0;
     let cameraY = 0;
@@ -2238,22 +2239,6 @@
         const centerX = baseCenterX + cameraX;
         const centerY = baseCenterY + cameraY;
         viewFrame = { rotation, scale, centerX, centerY, tiltX, tiltY };
-        const halo = context.createRadialGradient(
-            centerX, centerY, 0,
-            centerX, centerY, scale * 1.15,
-        );
-        halo.addColorStop(0, 'rgba(36, 65, 151, .095)');
-        halo.addColorStop(0.52, 'rgba(48, 95, 210, .045)');
-        halo.addColorStop(1, 'rgba(59, 121, 242, 0)');
-        context.save();
-        context.translate(centerX, centerY);
-        context.scale(1.38, 0.7);
-        context.beginPath();
-        context.arc(0, 0, scale * 1.15, 0, Math.PI * 2);
-        context.fillStyle = halo;
-        context.fill();
-        context.restore();
-
         const projected = stars.map((star) =>
             project(star, rotation, scale, centerX, centerY))
             .sort((a, b) => a.z - b.z);
