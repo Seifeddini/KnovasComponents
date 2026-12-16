@@ -71,7 +71,7 @@ def add_component_routes(bp: Blueprint, *, store: Callable[[], Any], tenant: Cal
         said = request.get_json(silent=True)
         said = said if isinstance(said, dict) else {}
         made = signed.create(keeper, mine, name=said.get("name"), purpose=said.get("purpose"), channel="mcp",
-                             actor_id=owner, now=_now())
+                             actor_id=owner, now=_now(), layer=said.get("layer"), flow=said.get("flow"))
         logger.info("Signed component %s created over MCP", made["id"])
         return made, 201
 
@@ -101,7 +101,8 @@ def add_builder_routes(bp: Blueprint, gate: Any, *, store: Callable[[], Any],
         said = request.get_json(silent=True)
         said = said if isinstance(said, dict) else {}
         made = signed.create(store(), _known(tenant()), name=said.get("name"), purpose=said.get("purpose"),
-                             channel="builder", actor_id=gate.current_user().id, now=_now())
+                             channel="builder", actor_id=gate.current_user().id, now=_now(),
+                             layer=said.get("layer"), flow=said.get("flow"))
         logger.info("Signed component %s created in the Builder", made["id"])
         return {"success": True, **made}, 201
 

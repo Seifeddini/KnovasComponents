@@ -24,7 +24,8 @@ const TOOL = {
       name: { ...PEER, description: "Short key, e.g. bexio-invoice-sync" },
       purpose: { type: "string", maxLength: 500, description: "What it does, in one or two sentences" },
       from: { ...PEER, description: "What it reads from, e.g. bexio" },
-      to: { ...PEER, description: "What it writes to, e.g. ingest-worker. Default: knovas" },
+      to: { ...PEER, description: "What it writes to, e.g. ingest-worker. Default: knovas, or nothing when it reads from knovas" },
+      layer: { type: "string", enum: ["frontend", "backend"], description: "frontend: people see or use it. backend: it runs behind. Default: backend" },
     },
   },
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
@@ -49,10 +50,11 @@ async function createComponent(args) {
     if (value === undefined && field !== "name") continue;
     if (typeof value !== "string" || !pattern.test(value)) throw new Error(`${field}: a short key such as bexio-invoice-sync`);
   }
-  const to = args.to ?? "knovas";
+  if (args.layer !== undefined && !["frontend", "backend"].includes(args.layer)) throw new Error("layer: frontend or backend");
+  const to = args.to ?? (args.from === "knovas" ? undefined : "knovas");
   const platform = platformUrl();
   const made = await post(platform, "/api/connectors/v1/signed/components",
-    JSON.stringify({ name: args.name, purpose: args.purpose }),
+    JSON.stringify({ name: args.name, purpose: args.purpose, layer: args.layer, flow: args.from === "knovas" ? "out" : "in" }),
     { "Content-Type": "application/json", Authorization: `Bearer ${key}` });
   try {
     await register({ signature: made.signature, token: made.token, platform });

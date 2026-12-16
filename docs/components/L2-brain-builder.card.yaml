@@ -92,8 +92,9 @@ responsible_for:
   - KnovasPlatform/components/docbridge_integration/src/builder/source_edits.py
 - id: L2-BRAIN-BUILDER/R-8
   statement: 'Signed components (BB-01; BUILDER_SIGNED_COMPONENTS, off by default): a company''s own code that registers
-    its own Ed25519 key with a one-time token and signs a report of each call; a report counts once, and the component
-    appears in «Datenflüsse» with its first one. Source, target and volume are the component''s own statement.'
+    its own Ed25519 key with a one-time token and signs a report of each call; a report counts once. «Link» shows it
+    on the side of the Brain its traffic names (before that, the side its maker chose), as frontend or backend. Source,
+    target, volume and kind are its own or its maker''s statement.'
   code:
   - KnovasPlatform/components/docbridge_integration/src/builder/signed.py
   - KnovasPlatform/components/docbridge_integration/src/builder/signed_store.py

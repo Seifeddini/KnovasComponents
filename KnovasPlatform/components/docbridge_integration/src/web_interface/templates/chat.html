@@ -100,13 +100,16 @@
         </div>
     </main>
 
-    {% if cortex_enabled %}
-    <section class="shell-view shell-brain" data-shell-view="brain" data-brain-src="{{ url_for('ontology_page') }}" hidden aria-label="Brain"></section>
-    {% endif %}
+    {# One stage for two places: «Brain» is the star view in full, «Link» the same galaxy small on a squared map. #}
+    <section class="shell-view shell-brain" data-shell-view="brain"{% if cortex_enabled %} data-brain-src="{{ url_for('ontology_page') }}"{% endif %} hidden aria-label="Brain">
+        <div class="kl-paper" aria-hidden="true"></div>
+        <div class="kl-galaxy" data-kl-galaxy></div>
+        <div class="kl-map" data-kl-map></div>
+    </section>
     <section class="shell-view" data-shell-view="builder" hidden aria-label="Builder">
         <header class="bb-head">
-            <h1 data-bb-title>Builder</h1>
-            <nav class="bb-tabs" role="tablist" data-bb-tabs>
+            <h1>Builder</h1>
+            <nav class="bb-tabs" role="tablist">
                 <button type="button" role="tab" data-bb-tab="zugriff">Datenzugriff</button>
                 <button type="button" role="tab" data-bb-tab="personen">Personen und Agenten</button>
             </nav>

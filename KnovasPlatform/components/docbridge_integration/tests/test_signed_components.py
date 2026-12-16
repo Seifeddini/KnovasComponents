@@ -197,6 +197,15 @@ class TestWhoMayCreate:
         for name, status in (("bexio-invoice-sync", 409), ("Bexio Sync", 400), ("", 400), ("a" * 62, 400)):
             assert world["http"].post(PEOPLE, json={"name": name}).status_code == status
 
+    def test_what_it_is_and_which_way_it_goes(self, world):
+        make(world)
+        assert (shown(world)[0]["layer"], shown(world)[0]["flow"]) == ("backend", "in")
+        said = {"name": "a-portal", "layer": "frontend", "flow": "out"}
+        assert world["http"].post(PEOPLE, json=said).status_code == 201
+        assert (shown(world)[0]["layer"], shown(world)[0]["flow"]) == ("frontend", "out")
+        for wrong in ({"layer": "middle"}, {"flow": "both"}, {"layer": ["frontend"]}):
+            assert world["http"].post(PEOPLE, json={"name": "b", **wrong}).status_code == 400
+
     def test_only_who_manages(self, world):
         world["gate"].user = StandInUser({"builder_publisher"})
         assert world["http"].get(PEOPLE).status_code == 403

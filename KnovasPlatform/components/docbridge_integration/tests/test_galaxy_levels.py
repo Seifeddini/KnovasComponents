@@ -1,4 +1,4 @@
-"""BB-01: the bar at the top of the star view names the level (galaxy, type, entity) and leads back.
+"""BB-01: the star view names its level (galaxy, type, entity), leads back, and shrinks into the map of «Link».
 
 Boots the page's scripts against the stub DOM of test_galaxy_search.py; skips when node is not installed.
 """
@@ -32,6 +32,18 @@ def test_a_result_view_leads_back_to_the_star_view():
       click('galaxyUp'); out(went);
     """, search="?version=3")
     assert went == "/ontology"
+
+
+@needs_node
+def test_link_shows_the_whole_galaxy_and_brain_gives_the_controls_back():
+    on, off = _boot("""
+      const root = document.documentElement = { classList: document.body.classList };
+      const G = window.cortexGalaxy, map = () => root.classList.contains('in-map');
+      const galaxy = () => document.getElementById('galaxyUp').getAttribute('aria-current') === 'location';
+      G.open('Mandate'); G.setMap(true); const on = [map(), galaxy()];
+      G.setMap(false); out([on, [map(), galaxy()]]);
+    """)
+    assert on == [True, True] and off == [False, True]
 
 
 def test_the_page_opens_on_the_galaxy_and_the_old_switch_and_samples_are_not_shown():

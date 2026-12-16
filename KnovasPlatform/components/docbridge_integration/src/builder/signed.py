@@ -10,7 +10,7 @@ Behind ``BUILDER_SIGNED_COMPONENTS`` (off by default). The way of one component:
 
 Contract, under /api/connectors/v1:
 
-  POST /signed/components   Authorization: Bearer <MCP key>   {name, purpose}
+  POST /signed/components   Authorization: Bearer <MCP key>   {name, purpose, layer?, flow?}
        -> 201 {id, name, signature, token, expires_at}
   POST /signed/register     signed with the new key           {token, public_key}
   POST /signed/calls        signed with the registered key    {source?, target?, bytes, duration_ms, ok}
@@ -60,6 +60,9 @@ KEY = re.compile(r"[a-z0-9][a-z0-9._-]{0,60}")
 SIGNATURE_ID = re.compile(r"knv_sig_[0-9A-F]{4}(-[0-9A-F]{4}){3}")
 _NONCE = re.compile(r"[A-Za-z0-9_-]{16,64}")
 _TIMESTAMP = re.compile(r"[0-9]{10}")
+#: A part people see, or one that runs behind. And whether it feeds Knovas or reads from it, until its traffic shows.
+LAYERS = ("frontend", "backend")
+FLOWS = ("in", "out")
 STATES = {"pending": "wartet auf ihren Schlüssel", "registered": "registriert, noch kein Traffic", "live": "live",
           "quiet": "zurzeit kein Traffic", "revoked": "widerrufen"}
 
@@ -141,7 +144,8 @@ def new_signature_id() -> str:
     return "knv_sig_" + "-".join(raw[i:i + 4] for i in range(0, 16, 4))
 
 
-def create(store: Any, tenant: str, *, name: Any, purpose: Any, channel: str, actor_id: Any, now: dt.datetime) -> dict:
+def create(store: Any, tenant: str, *, name: Any, purpose: Any, channel: str, actor_id: Any, now: dt.datetime,
+           layer: Any = None, flow: Any = None) -> dict:
     """A component waiting for its key, and its one-time token (shown once)."""
     name, purpose = str(name or "").strip(), str(purpose or "").strip()
     if not KEY.fullmatch(name):
@@ -149,11 +153,16 @@ def create(store: Any, tenant: str, *, name: Any, purpose: Any, channel: str, ac
                                          "Unterstrich, zum Beispiel bexio-invoice-sync.")
     if len(purpose) > 500:
         raise ProtocolError(400, "purpose", "Beschreibung: höchstens 500 Zeichen.")
+    layer, flow = layer or "backend", flow or "in"
+    if layer not in LAYERS:
+        raise ProtocolError(400, "layer", "Art: frontend oder backend.")
+    if flow not in FLOWS:
+        raise ProtocolError(400, "flow", "Richtung: in oder out.")
     token, digest = C.new_token("kcs")
     expires = (now + dt.timedelta(hours=TOKEN_HOURS)).isoformat()
     signature = new_signature_id()
-    made = store.create(tenant, signature=signature, name=name, purpose=purpose, channel=channel, actor_id=actor_id,
-                        token_hash=digest, token_expires_at=expires)
+    made = store.create(tenant, signature=signature, name=name, purpose=purpose, channel=channel, layer=layer,
+                        flow=flow, actor_id=actor_id, token_hash=digest, token_expires_at=expires)
     if made is None:
         raise ProtocolError(409, "name_taken", f"Eine signierte Komponente «{name}» gibt es schon.")
     return {"id": made, "name": name, "signature": signature, "token": token, "expires_at": expires}
@@ -254,8 +263,8 @@ def state_of(component: Mapping[str, Any], now: dt.datetime) -> str:
 
 
 def overview(store: Any, tenant: str, now: dt.datetime) -> list[dict]:
-    shown = ("id", "name", "signature", "purpose", "channel", "created_at", "registered_at", "first_seen_at",
-             "last_seen_at", "requests", "errors", "bytes", "hops", "calls")
+    shown = ("id", "name", "signature", "purpose", "channel", "layer", "flow", "created_at", "registered_at",
+             "first_seen_at", "last_seen_at", "requests", "errors", "bytes", "hops", "calls")
     out = []
     for c in store.list(tenant):
         state = state_of(c, now)

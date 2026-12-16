@@ -2,7 +2,7 @@
    their own beside the chat. Link and Builder draw in the main area, the search is an overlay. Same quiet look as chat.css. */
 .chat-body .chat { grid-template-columns: 14.25rem minmax(0, 1fr); }
 .chat-body .chat.shell-with-chats { grid-template-columns: 14.25rem 15rem minmax(0, 1fr); }
-.chat-side[hidden], .bb-tabs[hidden] { display: none; }
+.chat-side[hidden] { display: none; }
 .shell-chats { background: none; border-inline-start: 1px solid var(--k-gray-200, #e2e8f0); }
 @media (max-width: 720px) { .chat-body .chat, .chat-body .chat.shell-with-chats { grid-template-columns: 1fr; } }
 .shell-nav { display: flex; flex-direction: column; gap: 1px; border-top: 1px solid var(--k-gray-200, #e2e8f0);
@@ -46,9 +46,94 @@
 .shell-side .shell-me { margin-top: auto; height: 56px; padding: 7px; border-radius: 18px; font-weight: 600; }
 .shell-side .shell-avatar { width: 40px; height: 40px; border-radius: 13px; background: #2859cd; font-size: .88rem; }
 
-/* -- Brain: the star view (/ontology) in a frame -- */
-.shell-brain { overflow: hidden; }
-.shell-brain iframe { display: block; width: 100%; height: 100%; border: 0; }
+/* -- the stage: «Brain» is the star view (/ontology) in a frame, in full; «Link» is the same frame shrunk to the middle
+   of a squared map. Both share every element, so the way between them is one zoom. -- */
+.shell-brain { position: relative; overflow: hidden; background: #fff radial-gradient(circle, rgba(40, 89, 205, .035) 1px, transparent 1px) 0 0 / 24px 24px;
+               --kl-ease: cubic-bezier(.3, .85, .25, 1); --kl-time: 950ms; --kl-front: #e37400; --kl-back: #2859cd; }
+.kl-paper, .kl-galaxy, .kl-map { position: absolute; inset: 0; }
+.kl-paper { opacity: 0; transform: scale(2.4); transition: opacity 500ms ease, transform var(--kl-time) var(--kl-ease);
+            background-color: #f7f9ff;
+            background-image: linear-gradient(rgba(40, 89, 205, .13) 1px, transparent 1px), linear-gradient(90deg, rgba(40, 89, 205, .13) 1px, transparent 1px),
+                              linear-gradient(rgba(40, 89, 205, .06) 1px, transparent 1px), linear-gradient(90deg, rgba(40, 89, 205, .06) 1px, transparent 1px);
+            background-size: 120px 120px, 120px 120px, 24px 24px, 24px 24px; background-position: center; }
+.kl-galaxy { transform-origin: 50% 46%; transition: transform var(--kl-time) var(--kl-ease); will-change: transform; }
+.kl-galaxy iframe { display: block; width: 100%; height: 100%; border: 0; }
+.is-link .kl-paper { opacity: 1; transform: none; }
+.is-link .kl-galaxy { transform: translateY(4%) scale(var(--kl-scale, .5)); pointer-events: none; }
+.is-cut .kl-paper, .is-cut .kl-galaxy { transition: none; }
+
+.kl-map { opacity: 0; visibility: hidden; transition: opacity 220ms ease, visibility 220ms; }
+.is-link .kl-map { opacity: 1; visibility: visible; }
+.kl-edges { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.kl-edge { fill: none; stroke: #8c97b1; stroke-width: 2; stroke-linecap: round; opacity: .55; }
+.kl-edge.kl-frontend { stroke: var(--kl-front); }
+.kl-edge.kl-backend { stroke: var(--kl-back); }
+.kl-edge.kl-is-wait, .kl-edge.kl-is-off { stroke: #a9b3ca; stroke-dasharray: 2 7; }
+.kl-edge.kl-is-bad { stroke: var(--k-danger, #b91c1c); stroke-dasharray: 2 7; }
+.kl-edge.kl-is-live { opacity: .95; stroke-dasharray: 7 8; animation: kl-flow .9s linear infinite; }
+@keyframes kl-flow { to { stroke-dashoffset: -15; } }
+
+.kl-col { position: absolute; top: 50%; width: var(--kl-col, 230px); max-height: calc(100% - 170px); transform: translateY(-50%);
+          display: flex; flex-direction: column; gap: 10px; }
+.kl-col-in { left: 34px; }
+.kl-col-out { right: 34px; }
+.kl-col h2 { margin: 0 4px 2px; font-size: .95rem; font-weight: 650; color: #16233b; }
+.kl-col h2 span { display: block; font-size: .76rem; font-weight: 450; color: #64748b; }
+.kl-list { position: relative; display: flex; flex-direction: column; gap: 10px; min-height: 0; overflow-y: auto; scrollbar-width: none;
+           padding: 6px; margin: -6px; }
+.kl-part { position: relative; display: flex; align-items: center; gap: 10px; flex: none; box-sizing: border-box; width: 100%; padding: 9px 10px;
+           border: 1px solid rgba(40, 89, 205, .18); border-radius: 16px; background: rgba(255, 255, 255, .95); color: #16233b; font: inherit;
+           text-align: start; box-shadow: 0 6px 18px rgba(28, 55, 123, .1); }
+button.kl-part { cursor: pointer; transition: transform 160ms ease, box-shadow 160ms ease; }
+button.kl-part:hover { transform: translateY(-2px); box-shadow: 0 12px 26px rgba(28, 55, 123, .17); }
+.kl-icon { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.kl-tile { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 11px; color: #fff; background: #64748b; }
+.kl-frontend .kl-tile { background: var(--kl-front); }
+.kl-backend .kl-tile { background: var(--kl-back); }
+.kl-text { min-width: 0; flex: 1; }
+.kl-text strong, .kl-text > span:not(.visually-hidden) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kl-text strong { font-size: .84rem; font-weight: 620; }
+.kl-text > span { font-size: .74rem; color: #64748b; }
+.kl-seal { flex: none; display: grid; color: #15803d; }
+.kl-seal .kl-icon { width: 20px; height: 20px; fill: #dcfce7; }
+.kl-part.kl-is-wait, .kl-part.kl-apart { border-style: dashed; box-shadow: none; }
+.kl-part.kl-is-wait .kl-tile, .kl-part.kl-is-off .kl-tile { opacity: .55; }
+.kl-part.kl-is-bad { border-color: var(--k-danger, #b91c1c); }
+.kl-part.kl-is-warn { border-color: var(--k-warning, #b45309); }
+.kl-add { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; box-sizing: border-box; padding: 11px; font: inherit;
+          font-size: .82rem; font-weight: 600; color: var(--kl-back); background: #eaf0ff; border: 1px dashed rgba(40, 89, 205, .45);
+          border-radius: 16px; cursor: pointer; }
+.kl-add:hover { background: #dce7ff; }
+.kl-core { position: absolute; top: 50%; left: 50%; width: var(--kl-core, 360px); height: var(--kl-core, 360px); transform: translate(-50%, -50%);
+           border: 0; border-radius: 50%; background: none; font: inherit; cursor: pointer; transition: background 200ms ease, box-shadow 200ms ease; }
+.kl-core span { position: absolute; left: 50%; top: calc(100% + 4px); transform: translateX(-50%); padding: 5px 14px; border-radius: 12px; color: #fff;
+                background: #2859cd; font-size: .8rem; font-weight: 600; box-shadow: 0 8px 20px rgba(28, 55, 123, .2); }
+.kl-core:hover:not(:disabled) { background: radial-gradient(circle, rgba(40, 89, 205, .1), transparent 70%); }
+.kl-core:disabled { cursor: default; background: radial-gradient(circle, rgba(40, 89, 205, .16), transparent 70%); }
+.kl-part:focus-visible, .kl-add:focus-visible, .kl-core:focus-visible { outline: 3px solid rgba(40, 89, 205, .35); outline-offset: 2px; }
+.kl-legend { position: absolute; bottom: 22px; left: 50%; transform: translateX(-50%); display: flex; gap: 18px; padding: 8px 16px; font-size: .78rem;
+             color: #3c4a5e; border: 1px solid rgba(40, 89, 205, .18); border-radius: 14px; background: rgba(255, 255, 255, .94); }
+.kl-legend > span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.kl-legend .kl-frontend .kl-icon { color: var(--kl-front); }
+.kl-legend .kl-backend .kl-icon { color: var(--kl-back); }
+.kl-tools { position: absolute; top: 22px; right: 34px; display: flex; gap: 8px; }
+.kl-tools .kl-has { border-color: #e37400; color: #9a4a00; background: #fff7ed; }
+.kl-note { position: absolute; top: 70px; left: 34px; margin: 0; }
+
+/* The way in: the galaxy falls back, then the parts come from their side and the lines reach for the middle. */
+.is-entering .kl-col h2, .is-entering .kl-part, .is-entering .kl-add { animation: kl-left 620ms var(--kl-ease) backwards;
+    animation-delay: calc(260ms + var(--i, 0) * 60ms); }
+.is-entering .kl-list { margin-inline: -80px; padding-inline: 80px; }   /* room to fly in: a list that scrolls clips */
+.is-entering .kl-col-out h2, .is-entering .kl-col-out .kl-part, .is-entering .kl-col-out .kl-add { animation-name: kl-right; }
+.is-entering .kl-edges, .is-entering .kl-core span, .is-entering .kl-legend, .is-entering .kl-tools { animation: kl-show 500ms ease 720ms backwards; }
+@keyframes kl-left { from { opacity: 0; transform: translateX(-70px); } }
+@keyframes kl-right { from { opacity: 0; transform: translateX(70px); } }
+@keyframes kl-show { from { opacity: 0; } }
+@media (max-width: 1000px) { .kl-col-in { left: 14px; } .kl-col-out { right: 14px; } .kl-tools { right: 14px; } .kl-part .kl-seal { position: absolute; top: -6px; right: -4px; } }
+@media (prefers-reduced-motion: reduce) {
+    .kl-paper, .kl-galaxy, .kl-map { transition: none; }
+    .kl-edge.kl-is-live, .is-entering * { animation: none !important; }
+}
 
 /* -- the Brain Builder ------------------------------------------------------------------------------------------ */
 .shell-view { min-width: 0; overflow-y: auto; height: 100vh; }
@@ -64,7 +149,6 @@
             font-size: .85rem; padding: .4rem .8rem; border-radius: 999px; cursor: pointer; }
 .bb-guide:hover { background: var(--k-gray-100, #f1f5f9); }
 .bb-body { max-width: 60rem; margin: 0 auto; padding: 1.2rem 1.5rem 3rem; box-sizing: border-box; }
-.shell-link .bb-body { max-width: none; }   /* the flow graph needs the width */
 .bb-section { margin-bottom: 2rem; }
 .bb-section h2 { font-size: .78rem; text-transform: uppercase; letter-spacing: .08em; color: var(--k-gray-500, #64748b);
                  font-weight: 600; margin: 0 0 .3rem; }
@@ -137,32 +221,7 @@
 .bb-region-title { flex: 1; }
 .bb-region-count { font-weight: 400; font-size: .78rem; color: var(--k-gray-500, #64748b); background: #fff;
                    border: 1px solid var(--k-gray-200, #e2e8f0); border-radius: 999px; padding: 0 .45rem; }
-/* The flow graph (14 Dec, after Carl's flow dashboard): a dark panel, columns, curved edges by state. */
-.bb-graph { background: #0b1220; border-radius: 12px; padding: .8rem; overflow-x: auto; color: #e2e8f0; }
-.bb-graph-legend { display: flex; flex-wrap: wrap; gap: 1rem; justify-content: flex-end; font-size: .78rem; color: #94a3b8; margin-bottom: .4rem; }
-.bb-graph-legend > span { display: inline-flex; align-items: center; gap: .35rem; }
-.bb-graph-key { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
-.bb-graph-canvas { position: relative; }
-.bb-graph-edges { position: absolute; left: 0; top: 0; pointer-events: none; }
-.bb-graph-edges path { fill: none; stroke-width: 2; opacity: .9; }
-.bb-graph-col { position: absolute; font-size: .75rem; color: #94a3b8; }
-.bb-graph-group { position: absolute; border: 1px solid #1e293b; border-radius: 12px; background: rgba(148, 163, 184, .04); }
-.bb-graph-group-title { font-size: .75rem; color: #94a3b8; padding: .45rem .7rem; }
-.bb-graph-node { position: absolute; box-sizing: border-box; height: 48px; padding: .4rem .65rem; border: 1px solid #334155;
-                 border-radius: 8px; background: #0f172a; overflow: hidden; }
-.bb-graph-node.bb-graph-ext { border-style: dashed; }
-.bb-graph-node.bb-graph-door { border: 2px solid #38bdf8; }
-.bb-graph-node.bb-graph-signed { background: #0a2030; border: 2px solid #4cc9f0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.bb-graph-node.bb-graph-signed:focus-visible { outline: 2px solid #e2e8f0; outline-offset: 2px; }
-.bb-dot-sig { background: #4cc9f0; }
-.bb-graph-edges path.bb-graph-live { stroke-dasharray: 7 6; animation: bb-graph-flow 1s linear infinite; }
-@keyframes bb-graph-flow { to { stroke-dashoffset: -13; } }
-@media (prefers-reduced-motion: reduce) { .bb-graph-edges path.bb-graph-live { animation: none; } }
-.bb-signed-log { max-height: 11rem; overflow: auto; margin: .6rem 0; padding: 0; list-style: none; font: .78rem/1.6 ui-monospace, monospace; white-space: pre; }
-.bb-graph-node.bb-graph-core { background: #0e2a3b; border-color: #38bdf8; }
-.bb-graph-name { display: flex; align-items: center; gap: .4rem; font-size: .88rem; font-weight: 600; white-space: nowrap;
-                 overflow: hidden; text-overflow: ellipsis; color: #f1f5f9; }
-.bb-graph-sub { font-size: .74rem; color: #94a3b8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bb-signed-log { max-height: 11rem; overflow: auto; margin: .6rem 0; padding: 0; list-style: none; font: .74rem/1.6 ui-monospace, monospace; white-space: pre; }
 .bb-region-body { display: flex; flex-direction: column; gap: .45rem; padding: 0 .7rem .7rem; }
 
 /* Changes in Datenzugriff (12 Dec): a card says what happens; nothing is written before «Bestätigen». */

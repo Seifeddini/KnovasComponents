@@ -56,6 +56,8 @@
     let cameraY = 0;
     let focusMix = 0;
     let targetFocusMix = 0;
+    let mapOn = false;
+    let mapMix = 0;
     let focusedSystem = null;
     let centralNode = null;
     let lastNodeActivate = 0;
@@ -1231,11 +1233,11 @@
         }
         context.restore();
 
-        if (!system.label) return;
+        if (!system.label || mapMix > 0.98) return;
         context.font = '600 12px "IBM Plex Mono", ui-monospace, monospace';
         context.textAlign = 'center';
         context.textBaseline = 'top';
-        context.fillStyle = '#283647';
+        context.fillStyle = `rgba(40, 54, 71, ${1 - mapMix})`;
         context.fillText(shortLabel(system.label, 22), projected.x, projected.y + radius + 9);
     }
 
@@ -2196,6 +2198,7 @@
         tiltY += (targetTiltY - tiltY) * Math.min(motionStep, 0.035);
         zoom += (targetZoom - zoom) * motionStep;
         focusMix += (targetFocusMix - focusMix) * motionStep;
+        mapMix += ((mapOn ? 1 : 0) - mapMix) * motionStep;
         entityMix += (targetEntityMix - entityMix) * motionStep;
         historyMix += (targetHistoryMix - historyMix) * motionStep;
 
@@ -3290,7 +3293,20 @@
         setZoom(1);
     }
 
+    // The shell's «Link» shows the galaxy small in the middle of a flat map: the whole of it, seen from above, without
+    // its names and controls (ontology.css hides those under .in-map).
+    function setMap(on) {
+        if (mapOn === Boolean(on)) return;
+        mapOn = Boolean(on);
+        document.documentElement.classList.toggle('in-map', mapOn);
+        targetTiltX = mapOn ? 1.5 : 0.58;
+        targetTiltY = 0.14;
+        if (reducedMotion.matches) tiltX = targetTiltX;
+        fitGalaxy();
+    }
+
     window.cortexGalaxy = {
+        setMap,
         zoomBy(factor) {
             setZoom(targetZoom * factor);
         },

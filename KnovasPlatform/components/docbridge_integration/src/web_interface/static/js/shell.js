@@ -1,6 +1,6 @@
 /* The one shell of the Platform (local, 12 Dec 2026; Siran: "one clean dashboard manageable from the chat view").
  *
- * The chat view is the only page. The left side holds three places (Carl, 16 Dec 2026): «Link» (the data flows),
+ * The chat view is the only page. The left side holds three places (Carl, 16 Dec 2026): «Link» (what feeds the Brain and what reads from it, on a map around it),
  * «Brain» (the star view of the Brain, the page /ontology in a frame) and «Builder» (Datenzugriff, Personen und
  * Agenten). The logo leads to the chat, which has its chats and «Suchen» (an overlay over whatever is open) in a
  * column of its own. The address says where one is: #link, #brain, #builder/<step>, #suche, or nothing for the chat. The Builder reads
@@ -14,9 +14,10 @@
     if (!root) return;
     var $ = function (sel) { return root.querySelector(sel); };
     var main = $('[data-chat-main]'), view = $('[data-shell-view="builder"]'), body = $('[data-bb-body]');
-    var overlay = $('[data-shell-search]'), brain = $('[data-shell-view="brain"]');   // brain: null when Cortex is off
-    var SIGNED_API = '/builder/api/signed-components', signed = null, paintFlows = null;   // null: switched off
-    var data = null, loading = null, modelsList = null, step = 'fluesse', openGroup = null, folded = {};
+    var overlay = $('[data-shell-search]'), stage = $('[data-shell-view="brain"]');
+    var map = $('[data-kl-map]'), galaxy = $('[data-kl-galaxy]'), brainSrc = stage.getAttribute('data-brain-src');   // null: Cortex is off
+    var SIGNED_API = '/builder/api/signed-components', signed = null, signedOff = 'Signierte Komponenten sind auf dieser Plattform ausgeschaltet.';   // null: switched off
+    var data = null, loading = null, modelsList = null, step = 'zugriff', openGroup = null, folded = {};
     var chats = $('[data-shell-chats]'), tab0 = 'zugriff';   // tab0: the Builder's step shown last
 
     function el(tag, text, cls) {
@@ -51,46 +52,62 @@
         if (parts[0] === 'posteingang') { openInbox(parts[1]); return; }
         closeInbox();
         var onLink = parts[0] === 'link' || (parts[0] === 'builder' && parts[1] === 'fluesse');   // the old address
-        var onBuilder = onLink || parts[0] === 'builder', onBrain = !!brain && parts[0] === 'brain';
+        var onBuilder = !onLink && parts[0] === 'builder', onBrain = !!brainSrc && parts[0] === 'brain';
         var place = onLink ? 'link' : onBuilder ? 'builder' : onBrain ? 'brain' : '';
         view.hidden = !onBuilder;
-        if (brain) brain.hidden = !onBrain;
-        main.hidden = onBuilder || onBrain;
+        setStage(onLink ? 'link' : onBrain ? 'brain' : '');
+        main.hidden = !!place;
         showChats(!main.hidden);
-        if (onBrain) openBrain();
         Array.prototype.forEach.call(root.querySelectorAll('[data-shell-go]'), function (b) {
             b.setAttribute('aria-current', b.getAttribute('data-shell-go') === place ? 'true' : 'false');
         });
         if (onBuilder) {
-            if (!onLink) tab0 = ['zugriff', 'personen'].indexOf(parts[1]) >= 0 ? parts[1] : tab0;
-            step = onLink ? 'fluesse' : tab0;
-            view.classList.toggle('shell-link', onLink);
-            view.setAttribute('aria-label', onLink ? 'Link' : 'Builder');
-            $('[data-bb-title]').textContent = onLink ? 'Link' : 'Builder';
-            $('[data-bb-tabs]').hidden = onLink;
+            step = tab0 = ['zugriff', 'personen'].indexOf(parts[1]) >= 0 ? parts[1] : tab0;
             Array.prototype.forEach.call(view.querySelectorAll('[data-bb-tab]'), function (t) {
                 t.setAttribute('aria-selected', t.getAttribute('data-bb-tab') === step ? 'true' : 'false');
             });
             load().then(draw);
         }
+        if (onLink) load().then(drawLink);
     }
     function showChats(on) { chats.hidden = !on; root.classList.toggle('shell-with-chats', on); }
-    // The star view is loaded on the first visit and then kept, so its position survives a look at the chat.
+    /* The stage: the galaxy is one frame that stays. «Brain» shows it in full; «Link» shrinks it to the middle of the map,
+       so going from one to the other is one movement. It is loaded on the first visit. */
+    var frame = null, entering = false;
+    function setStage(place) {
+        var was = stage.hidden ? '' : stage.classList.contains('is-link') ? 'link' : 'brain';
+        stage.hidden = !place;
+        if (!place) return;
+        stage.setAttribute('aria-label', place === 'link' ? 'Link' : 'Brain');
+        openBrain();
+        if (place !== was) {
+            stage.classList.toggle('is-cut', !was);                 // from the chat or the Builder: no zoom, it is there
+            stage.classList.toggle('is-link', place === 'link');
+            entering = place === 'link';
+            map.inert = place !== 'link';
+        }
+        calm();
+        layMap();
+    }
+    function calm() {
+        try { frame.contentWindow.cortexGalaxy.setMap(stage.classList.contains('is-link')); } catch (e) { /* not loaded yet */ }
+    }
     function openBrain() {
-        if (brain.firstChild) return;
-        var frame = el('iframe'), src = brain.getAttribute('data-brain-src'), seen = false;
+        if (frame || !brainSrc) return;
+        var seen = false;
+        frame = el('iframe');
         frame.title = 'Brain';
         frame.addEventListener('load', function () {
             var path = '';
             try { path = frame.contentWindow.location.pathname; } catch (e) { path = ''; }
             if (path === '/login') { location.assign('/login'); return; }   // signed out: the whole page, not the frame
-            if (path === src) { seen = true; return; }
+            if (path === brainSrc) { seen = true; calm(); return; }
             // A link to an old page («Dokumente mit …» opens the old search) ends at /chat, which refuses a frame:
             // back to the star view, with the shell's own search open. Not before it was shown once, or it would loop.
-            if (seen) { seen = false; frame.src = src; go('#suche'); }
+            if (seen) { seen = false; frame.src = brainSrc; go('#suche'); }
         });
-        frame.src = src;
-        brain.appendChild(frame);
+        frame.src = brainSrc;
+        galaxy.appendChild(frame);
     }
     function go(hash) { if (location.hash !== hash) location.hash = hash; else route(); }
 
@@ -125,7 +142,7 @@
     function openInbox(id) {
         (mails ? Promise.resolve(mails) : loadMails()).then(function (list) {
             closeInbox();
-            view.hidden = true; main.hidden = true; if (brain) brain.hidden = true;
+            view.hidden = true; main.hidden = true; stage.hidden = true;
             showChats(true);
             Array.prototype.forEach.call(root.querySelectorAll('[data-shell-go]'), function (b) {
                 b.setAttribute('aria-current', b.getAttribute('data-shell-go') === 'inbox' ? 'true' : 'false');
@@ -173,12 +190,13 @@
         zugriff: 'Wer soll was sehen oder ändern dürfen?',
         personen: 'Wen soll ich hinzufügen, in welche Gruppe, bis wann?'
     };
-    $('[data-bb-guide]').addEventListener('click', function () {
+    $('[data-bb-guide]').addEventListener('click', function () { guide(step); });
+    function guide(about) {
         history.pushState(null, '', location.pathname + location.search);
         route();
-        if (window.KnovasChat) window.KnovasChat.openNamed('Brain Builder', GUIDE[step]);
+        if (window.KnovasChat) window.KnovasChat.openNamed('Brain Builder', GUIDE[about]);
         var t = $('[data-chat-text]'); if (t) t.focus();
-    });
+    }
 
     /* ---------------------------------------------------------------- reading */
     function load() {
@@ -198,12 +216,13 @@
             });
         return loading;
     }
-    function refresh() { data = null; load().then(draw); }
+    function onMap() { return !stage.hidden && stage.classList.contains('is-link'); }
+    function refresh() { data = null; load().then(function () { (onMap() ? drawLink : draw)(); }); }
 
     function draw() {
         body.textContent = '';
         if (data.errors && data.errors.all) { body.appendChild(el('p', data.errors.all, 'bb-error')); return; }
-        ({ fluesse: drawFlows, zugriff: drawAccess, personen: drawPeople })[step]();
+        ({ zugriff: drawAccess, personen: drawPeople })[step]();
         var foot = el('p', null, 'bb-foot');
         var again = el('button', 'Neu lesen', 'bb-link'); again.type = 'button'; again.addEventListener('click', refresh);
         foot.appendChild(el('span', 'Gelesen aus dem Brain. Ändern: über den Begleiter, mit Bestätigung. '));
@@ -239,177 +258,167 @@
         var reads = sources.filter(function (s) { return s.component === c.id; }).map(function (s) { return s.name || s.key; });
         return reads.length ? 'liest ' + reads.join(', ') : (c.parent_id ? 'liest noch keine Quelle' : (c.kind_label || c.kind));
     }
-    // The flow graph (Siran, 14 Dec, after Carl's flow dashboard): columns for the company's systems, the components at
-    // each site (Knovas Link the one door, the Jira connector and the sync component behind it), Knovas and the
-    // models; curved edges coloured by the state of the part that carries them. Read-only; changes go through cards.
-    var EDGE = { ok: '#34d399', warn: '#fbbf24', bad: '#f87171', off: '#64748b', core: '#38bdf8', sig: '#4cc9f0' };
-    var COLS = ['Ihre Systeme', 'Komponenten', 'Knovas Link', 'Knovas (Schweiz)', 'Sprachmodelle'];
-    function flowGraph(comps, sources, models, own) {
-        var W = 178, GAP = 64, H = 48, ROW = 62, PAD = 16, TITLE = 30;
-        var x = function (col) { return PAD + col * (W + GAP); };
-        var nodes = [], edges = [], groups = [], used = {};
-        function node(col, y, name, sub, st, tip, cls) { var n = { col: col, y: y, name: name, sub: sub, st: st, tip: tip || name, cls: cls }; nodes.push(n); return n; }
-        var byId = {}, kids = {};
-        comps.forEach(function (c) { byId[c.id] = c; });
-        comps.forEach(function (c) { if (c.parent_id && byId[c.parent_id]) (kids[c.parent_id] = kids[c.parent_id] || []).push(c); });
-        var sites = [], bySite = {};
-        comps.forEach(function (c) {
-            if (c.parent_id && byId[c.parent_id]) return;
-            var k = c.site || 'Bei Ihnen';
-            if (!bySite[k]) { bySite[k] = []; sites.push(k); }
-            bySite[k].push(c);
-        });
-        var y = PAD + TITLE, core = { pending: [] };
-        // One component with the sources it reads, one row per source; returns the component's node.
-        function part(c, col) {
-            var read = sources.filter(function (s) { return s.component === c.id; });
-            var rows = Math.max(1, read.length), top = y;
-            var st = STATE[c.state] || 'off';
-            var n = node(col, top + (rows - 1) * ROW / 2, compName(c), compWhat(c, sources), st, c.name + ' · ' + c.state_label);
-            read.forEach(function (src, i) {
-                used[src.key] = true;
-                edges.push([node(0, top + i * ROW, src.name || src.key, src.kind, null, null, 'ext'), n, st]);
-            });
-            y += rows * ROW;
-            return n;
-        }
-        sites.forEach(function (site) {
-            var gTop = y - TITLE + 4, first = nodes.length;
-            bySite[site].forEach(function (c) {
-                var st = STATE[c.state] || 'off';
-                if (c.kind === 'knovas_link') {
-                    var from = y, ks = (kids[c.id] || []).map(function (k) { return [part(k, 1), STATE[k.state] || 'off']; });
-                    if (!ks.length) y += ROW;
-                    var ln = node(2, ks.length ? (ks[0][0].y + ks[ks.length - 1][0].y) / 2 : from, 'Knovas Link', 'einzige Tür nach aussen', st, c.name + ' · ' + c.state_label, 'door');
-                    ks.forEach(function (k) { edges.push([k[0], ln, k[1]]); });
-                    core.pending.push([ln, st]);
-                } else {
-                    core.pending.push([part(c, 1), st]);
-                }
-            });
-            var inSite = nodes.slice(first).filter(function (n) { return n.col > 0; });
-            groups.push({ c0: 1, c1: 2, top: gTop, title: 'Standort ' + site,
-                          bottom: Math.max.apply(null, inSite.map(function (n) { return n.y; }).concat([gTop])) + H + 12 });
-            y += TITLE + 10;
-        });
-        sources.forEach(function (src) { if (!used[src.key]) { node(0, y, src.name || src.key, src.kind + ' · keine Komponente', null, null, 'ext'); y += ROW; } });
-        // Signed components (BB-01) that had traffic: what they read from, the component, what they write to. A peer
-        // named «knovas» is Knovas itself; one that several components name is drawn once.
-        if (own.length) {
-            var ownTop = y - TITLE + 4, peers = {}, ownBottom = y;
-            own.forEach(function (c) {
-                var ends = { 'in': [], out: [] }, top = y;
-                var st = c.state === 'live' ? 'sig' : 'off';
-                c.hops.forEach(function (h) { ends[h.direction].push(h); });
-                var rows = Math.max(1, ends['in'].length, ends.out.length);
-                var n = node(1, top + (rows - 1) * ROW / 2, c.name, 'signiert · ' + c.signature.slice(-4), st, c.name + ' · ' + c.state_label, 'signed');
-                n.open = function () { signedCard(c.id); };
-                ['in', 'out'].forEach(function (way) {
-                    ends[way].forEach(function (h, i) {
-                        if (h.peer === 'knovas') { core.pending.push([n, st, way === 'in']); return; }
-                        var col = way === 'in' ? 0 : 2, id = way + h.peer;
-                        var p = peers[id] = peers[id] || node(col, top + i * ROW, h.peer, 'laut Komponente', null, null, 'ext');
-                        edges.push(way === 'in' ? [p, n, st] : [n, p, st]);
-                    });
-                });
-                ownBottom = n.y + H;
-                y += rows * ROW;
-            });
-            groups.push({ c0: 1, c1: 1, top: ownTop, title: 'Signierte Komponenten', bottom: ownBottom + 12 });
-            y += 10;
-        }
-        var bottom = Math.max(y, PAD + TITLE + ROW * Math.max(1, models.length));
-        var mid = (PAD + TITLE + bottom - ROW) / 2;
-        var kn = node(3, mid, 'Knovas (Schweiz)', 'Brain, Chat und Agenten', null, null, 'core');
-        core.pending.forEach(function (p) { edges.push(p[2] ? [kn, p[0], p[1]] : [p[0], kn, p[1]]); });
-        models.forEach(function (m, i) {
-            var n = node(4, mid + (i - (models.length - 1) / 2) * ROW, modelName(m), modelProvider(m), null, null, 'ext');
-            edges.push([kn, n, 'core']);
-        });
-        var top = Math.min.apply(null, nodes.map(function (n) { return n.y; }).concat([PAD + TITLE]));
-        var shift = top < PAD + TITLE ? PAD + TITLE - top : 0;
-        nodes.forEach(function (n) { n.y += shift; });
-        groups.forEach(function (g) { g.top += shift; g.bottom += shift; });
-        var height = Math.max.apply(null, nodes.map(function (n) { return n.y + H; })) + PAD + 8;
-        var width = x(COLS.length - 1) + W + PAD;
-
-        var wrap = el('div', null, 'bb-graph');
-        var canvas = el('div', null, 'bb-graph-canvas');
-        canvas.style.width = width + 'px'; canvas.style.height = height + 'px';
-        COLS.forEach(function (t, i) {
-            if (i === 1 || i === 2) return;                                  // the site groups carry those columns
-            var h = el('div', t, 'bb-graph-col'); h.style.left = x(i) + 'px'; h.style.top = '4px'; canvas.appendChild(h);
-        });
-        groups.forEach(function (g) {
-            var b = el('div', null, 'bb-graph-group');
-            b.style.left = (x(g.c0) - 12) + 'px'; b.style.top = g.top + 'px';
-            b.style.width = (x(g.c1) + W - x(g.c0) + 24) + 'px'; b.style.height = (g.bottom - g.top) + 'px';
-            b.appendChild(el('div', g.title, 'bb-graph-group-title'));
-            canvas.appendChild(b);
-        });
-        var NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg');
-        svg.setAttribute('width', width); svg.setAttribute('height', height); svg.setAttribute('class', 'bb-graph-edges');
-        edges.forEach(function (e) {
-            var a = e[0], b = e[1], back = a.col > b.col;                     // from Knovas to a component: leftwards
-            var x1 = x(a.col) + (back ? 0 : W), y1 = a.y + H / 2, x2 = x(b.col) + (back ? W : 0), y2 = b.y + H / 2, dx = (x2 - x1) / 2;
-            var path = document.createElementNS(NS, 'path');
-            path.setAttribute('d', 'M' + x1 + ',' + y1 + ' C' + (x1 + dx) + ',' + y1 + ' ' + (x2 - dx) + ',' + y2 + ' ' + x2 + ',' + y2);
-            path.setAttribute('stroke', EDGE[e[2]] || EDGE.off);
-            if (e[2] === 'sig') path.setAttribute('class', 'bb-graph-live');
-            svg.appendChild(path);
-        });
-        canvas.appendChild(svg);
-        nodes.forEach(function (n) {
-            var b = el(n.open ? 'button' : 'div', null, 'bb-graph-node' + (n.cls ? ' bb-graph-' + n.cls : ''));
-            if (n.open) { b.type = 'button'; b.addEventListener('click', n.open); }
-            b.style.left = x(n.col) + 'px'; b.style.top = n.y + 'px'; b.style.width = W + 'px'; b.title = n.tip;
-            var head = el('div', null, 'bb-graph-name');
-            if (n.st) head.appendChild(dot(n.st));
-            head.appendChild(el('span', n.name));
-            b.appendChild(head);
-            if (n.sub) b.appendChild(el('div', n.sub, 'bb-graph-sub'));
-            canvas.appendChild(b);
-        });
-        var legend = el('div', null, 'bb-graph-legend');
-        [['ok', 'läuft'], ['warn', 'wartet oder verspätet'], ['bad', 'offline'], ['off', 'pausiert oder widerrufen']]
-            .concat(own.length ? [['sig', 'signiert, mit Traffic']] : []).forEach(function (l) {
-            var i = el('span'); var d = el('span', null, 'bb-graph-key'); d.style.background = EDGE[l[0]]; i.appendChild(d); i.appendChild(document.createTextNode(l[1])); legend.appendChild(i);
-        });
-        wrap.appendChild(legend);
-        wrap.appendChild(canvas);
-        return wrap;
+    /* -- «Link», the map (Carl, 16 Dec): on the left what feeds the Brain, on the right what reads from it ---------- */
+    var LAYER = { frontend: 'Frontend', backend: 'Backend' };
+    var ICON = {
+        frontend: '<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M3 9h18M6.5 6.5h.01M9.5 6.5h.01"/>',
+        backend: '<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01M11 7.5h6M11 16.5h6"/>',
+        model: '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M18 6l-2.5 2.5M8.5 15.5 6 18"/>',
+        seal: '<path d="M12 2.5 20 6v5.5c0 5-3.4 8.6-8 10-4.6-1.4-8-5-8-10V6z"/><path d="m8.5 12 2.5 2.5 4.5-5"/>',
+        plus: '<path d="M12 5v14M5 12h14"/>'
+    };
+    function icon(name, cls) {
+        var s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); s.setAttribute('class', 'kl-icon ' + (cls || ''));
+        s.innerHTML = ICON[name];                                              // constants above, never data
+        return s;
     }
+    // One entry per card: {name, sub, kind: frontend|backend|model, state: ok|warn|bad|off|live|wait, sealed, joined, open}
+    function parts() {
+        var comps = data.components || [], sources = data.sources || [], into = [], out = [], used = {};
+        comps.forEach(function (c) {
+            sources.forEach(function (s) { if (s.component === c.id) used[s.key] = true; });
+            into.push({ name: c.kind === 'knovas_link' ? 'Knovas Link' + (c.site ? ' · ' + c.site : '') : compName(c), sub: compWhat(c, sources),
+                        kind: 'backend', state: STATE[c.state] || 'off', joined: true, open: function () { partCard(c, sources); } });
+        });
+        sources.forEach(function (s) { if (!used[s.key]) into.push({ name: s.name || s.key, sub: s.kind + ' · noch nicht verbunden', kind: 'backend', state: 'wait', joined: false }); });
+        (signed || []).forEach(function (c) {
+            if (c.state === 'revoked') return;
+            var feeds = c.hops.some(function (h) { return h.direction === 'out' && h.peer === 'knovas'; });
+            var reads = c.hops.some(function (h) { return h.direction === 'in' && h.peer === 'knovas'; });
+            // Its traffic says which side it belongs to; before that, and when it never names Knovas, what its maker said.
+            (feeds || reads ? [feeds && 'in', reads && 'out'] : [c.flow]).filter(Boolean).forEach(function (way) {
+                var peers = c.hops.filter(function (h) { return h.direction === way && h.peer !== 'knovas'; }).map(function (h) { return h.peer; });
+                var apart = c.hops.length && !feeds && !reads;                  // it runs, but not with Knovas
+                (way === 'in' ? into : out).push({
+                    name: c.name, kind: c.layer, sealed: c.state !== 'pending', joined: !apart,
+                    state: c.state === 'live' ? 'live' : c.state === 'pending' ? 'wait' : 'off',
+                    sub: !c.hops.length ? c.state_label : apart ? 'nicht mit dem Brain verbunden' : peers.length ? (way === 'in' ? 'aus ' : 'für ') + peers.join(', ') : size(c.bytes) + ' · ' + c.requests + ' Requests',
+                    open: function () { signedCard(c.id); }
+                });
+            });
+        });
+        (modelsList || []).forEach(function (m) { out.push({ name: modelName(m), sub: 'Sprachmodell · ' + modelProvider(m), kind: 'model', state: 'ok', joined: true }); });
+        return { 'in': into, out: out };
+    }
+    function partCard(c, sources) {
+        var k = card(c.name), ul = el('ul', null, 'bb-card-lines');
+        ['Zustand: ' + c.state_label, c.kind_label || c.kind, c.site && 'Standort: ' + c.site, compWhat(c, sources),
+         'Meldet sich mit einem eigenen Zertifikat oder Schlüssel an.'].filter(Boolean).forEach(function (l) { ul.appendChild(el('li', l)); });
+        k.content.appendChild(ul);
+        k.bar.appendChild(button('Schliessen', 'bb-btn', closeCard));
+    }
+    function partNode(p, i) {
+        var n = p.open ? button('', '', p.open) : el('div');
+        n.className = 'kl-part kl-' + p.kind + ' kl-is-' + p.state + (p.joined ? '' : ' kl-apart');
+        n.style.setProperty('--i', i);
+        n.title = p.name + ' · ' + p.sub;
+        var tile = el('span', null, 'kl-tile'); tile.appendChild(icon(p.kind)); n.appendChild(tile);
+        var t = el('span', null, 'kl-text'); t.appendChild(el('strong', p.name)); t.appendChild(el('span', p.sub)); n.appendChild(t);
+        if (LAYER[p.kind]) t.appendChild(el('span', ', ' + LAYER[p.kind] + (p.sealed ? ', signiert' : ''), 'visually-hidden'));
+        if (p.sealed) { var s = el('span', null, 'kl-seal'); s.title = 'Signiert: meldet sich mit eigenem Schlüssel'; s.appendChild(icon('seal')); n.appendChild(s); }
+        return n;
+    }
+    function drawLink() {
+        if (!onMap()) return;
+        var tops = Array.prototype.map.call(map.querySelectorAll('.kl-list'), function (l) { return l.scrollTop; });
+        // The parts fly in once per visit, not each time new traffic redraws them.
+        if (entering) { entering = false; map.classList.add('is-entering'); setTimeout(function () { map.classList.remove('is-entering'); }, 2500); }
+        map.textContent = '';
+        var why = data.errors && (data.errors.all || data.errors.components);
+        if (why) { map.appendChild(el('p', why, 'kl-note bb-error')); }
+        var sides = why ? { 'in': [], out: [] } : parts();
+        var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('class', 'kl-edges'); svg.setAttribute('aria-hidden', 'true');
+        map.appendChild(svg);
+        [['in', 'Input', 'geht ins Brain'], ['out', 'Output', 'kommt aus dem Brain']].forEach(function (w, side) {
+            var col = el('section', null, 'kl-col kl-col-' + w[0]), h = el('h2', w[1]); h.appendChild(el('span', w[2])); col.appendChild(h);
+            var list = el('div', null, 'kl-list'); col.appendChild(list);
+            sides[w[0]].forEach(function (p, i) { var n = partNode(p, i); n.klPart = p; list.appendChild(n); });
+            if (!why) {
+                var add = button('', 'kl-add', function () { addPart(w[0]); });
+                add.appendChild(icon('plus')); add.appendChild(el('span', w[1] + ' hinzufügen')); add.style.setProperty('--i', sides[w[0]].length);
+                col.appendChild(add);
+            }
+            map.appendChild(col);
+            list.scrollTop = tops[side] || 0;
+            list.addEventListener('scroll', drawEdges, { passive: true });
+        });
+        var core = button('', 'kl-core', function () { if (brainSrc) go('#brain'); });
+        core.setAttribute('aria-label', 'Brain öffnen'); core.title = 'Brain öffnen'; core.disabled = !brainSrc;
+        core.appendChild(el('span', 'Brain')); map.appendChild(core);
+        var legend = el('div', null, 'kl-legend');
+        [['frontend', 'Frontend'], ['backend', 'Backend'], ['seal', 'signiert']].forEach(function (l) {
+            var i = el('span', null, 'kl-' + l[0]); i.appendChild(icon(l[0])); i.appendChild(document.createTextNode(l[1])); legend.appendChild(i);
+        });
+        map.appendChild(legend);
+        var tools = el('div', null, 'kl-tools');
+        if (!why) tools.appendChild(hints());
+        tools.appendChild(button('Neu lesen', 'bb-btn', refresh));
+        tools.appendChild(button('Mit dem Begleiter besprechen', 'bb-btn', function () { guide('fluesse'); }));
+        map.appendChild(tools);
+        layMap();
+    }
+    // The galaxy's size and place (the frame itself keeps its full size) and the lines to it.
+    function layMap() {
+        var w = stage.clientWidth, h = stage.clientHeight;
+        if (!w || !h) return;
+        var col = Math.max(150, Math.min(250, w * 0.22)), across = Math.max(130, Math.min(440, h * 0.58, w - 2 * col - 190));
+        stage.style.setProperty('--kl-col', col + 'px');
+        stage.style.setProperty('--kl-core', across + 'px');
+        stage.style.setProperty('--kl-scale', (across / (0.8 * Math.min(w, h))).toFixed(4));   // the galaxy is 0.8 of the short side
+        drawEdges();
+    }
+    function drawEdges() {
+        var svg = map.querySelector('.kl-edges');
+        if (!svg) return;
+        // offset*, not getBoundingClientRect: the cards may still be flying in.
+        var w = map.clientWidth, h = map.clientHeight, r = parseFloat(stage.style.getPropertyValue('--kl-core')) / 2 * 0.94;
+        svg.setAttribute('viewBox', '0 0 ' + w + ' ' + h); svg.textContent = '';
+        ['in', 'out'].forEach(function (way) {
+            var colm = map.querySelector('.kl-col-' + way), list = colm.querySelector('.kl-list'), nodes = list.children;
+            var top = colm.offsetTop - colm.offsetHeight / 2 + list.offsetTop;                // the column is centred by a transform
+            Array.prototype.forEach.call(nodes, function (n, i) {
+                var p = n.klPart, y = top + n.offsetTop - list.scrollTop + n.offsetHeight / 2;
+                if (!p.joined || y < top || y > top + list.clientHeight) return;
+                var spread = nodes.length > 1 ? (i / (nodes.length - 1) - 0.5) * 1.5 : 0;       // where it meets the galaxy's rim
+                var left = way === 'in', rx = w / 2 + (left ? -1 : 1) * r * Math.cos(spread), ry = h / 2 + r * Math.sin(spread);
+                var cx = left ? colm.offsetLeft + colm.offsetWidth : colm.offsetLeft, bend = Math.abs(rx - cx) / 2;
+                var a = left ? [cx, y] : [rx, ry], b = left ? [rx, ry] : [cx, y];
+                var path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+                path.setAttribute('d', 'M' + a[0] + ',' + a[1] + ' C' + (a[0] + bend) + ',' + a[1] + ' ' + (b[0] - bend) + ',' + b[1] + ' ' + b[0] + ',' + b[1]);
+                path.setAttribute('class', 'kl-edge kl-' + p.kind + ' kl-is-' + p.state);
+                svg.appendChild(path);
+            });
+        });
+    }
+    if (window.ResizeObserver) new ResizeObserver(layMap).observe(stage); else window.addEventListener('resize', layMap);
 
-    function drawFlows() {
-        if (failed('components')) return;
-        var comps = data.components || [], sources = data.sources || [];
-        var s = section('Datenflüsse', 'Woher Daten kommen und wohin sie gehen: jede Quelle über ihre Komponente und Knovas Link zu Knovas.');
-        var bar0 = el('div', null, 'bb-acts');
-        bar0.appendChild(button('+ Verbindung anmelden', 'bb-btn bb-btn-main', function () { connect(); }));
-        if (signed) bar0.appendChild(button('+ Signierte Komponente', 'bb-btn', newSigned));
-        s.appendChild(bar0);
-        var holder = el('div'), own = el('div');
-        s.appendChild(holder); s.appendChild(own);
-        paintFlows = function () {
-            var old = holder.querySelector('.bb-graph'), left = old ? old.scrollLeft : 0;
-            var seen = (signed || []).filter(function (c) { return c.last_seen_at && c.state !== 'pending' && c.state !== 'revoked'; });
-            holder.textContent = ''; own.textContent = '';
-            holder.appendChild(flowGraph(comps, sources, modelsList || [], seen));
-            holder.firstChild.scrollLeft = left;
-            if (signed) drawSigned(own);
-        };
-        paintFlows();
-        drawFound(s);
-        var bad = comps.filter(function (c) { return c.state !== 'online'; });
+    // What needs a look, and what the Brain knows but nobody connected: behind one button, so the map stays a map.
+    function hints() {
+        var b = button('Hinweise', 'bb-btn', openHints);
+        var bad = attention().length;
+        (cands ? Promise.resolve(cands) : loadCands()).then(function (c) {
+            var n = bad + (c.found || []).filter(function (f) { return !f.adopted; }).length;
+            b.textContent = n ? 'Hinweise · ' + n : 'Hinweise'; b.classList.toggle('kl-has', n > 0);
+        });
+        return b;
+    }
+    function attention() {
+        return (data.components || []).filter(function (c) { return c.state !== 'online'; })
+            .concat((signed || []).filter(function (c) { return c.state === 'revoked'; }));
+    }
+    function openHints() {
+        var k = card('Hinweise'), bad = attention();
         if (bad.length) {
-            var w = section('Braucht Aufmerksamkeit');
-            var ul = el('ul', null, 'bb-list'); w.appendChild(ul);
+            k.content.appendChild(el('h3', 'Braucht Aufmerksamkeit', 'bb-found-title'));
+            var ul = el('ul', null, 'bb-list'); k.content.appendChild(ul);
             bad.forEach(function (c) {
                 var li = el('li'); li.appendChild(dot(STATE[c.state] || 'off'));
                 li.appendChild(el('span', c.name + ': ' + c.state_label +
                     (c.offline_minutes ? ' seit ' + Math.round(c.offline_minutes / 60) + ' h' : '')));
+                if (c.signature) li.appendChild(button('Ansehen', 'bb-link', function () { signedCard(c.id); }));
                 // An entry nothing runs (never enrolled, or revoked) can go: the same delete the component page offers.
-                if ((c.state === 'pending' || c.state === 'revoked') && !c.parent_id && c.id) {
+                else if ((c.state === 'pending' || c.state === 'revoked') && !c.parent_id && c.id) {
                     li.appendChild(button('Entfernen', 'bb-link', function () {
                         confirmCard('«' + c.name + '» entfernen', [
                             c.state === 'pending' ? 'Sie hat sich nie angemeldet; ihr Einmal-Token gilt danach nicht mehr.'
@@ -421,7 +430,9 @@
                 }
                 ul.appendChild(li);
             });
-        }
+        } else k.content.appendChild(el('p', 'Alle Verbindungen laufen.', 'bb-muted'));
+        drawFound(k.content);
+        k.bar.appendChild(button('Schliessen', 'bb-btn', closeCard));
     }
 
     /* -- Signed components (BB-01): a component of the company's own code appears with its first signed call ------- */
@@ -429,25 +440,13 @@
     function size(b) {
         return b >= 1e9 ? (b / 1e9).toFixed(1) + ' GB' : b >= 1e6 ? (b / 1e6).toFixed(1) + ' MB' : b >= 1e3 ? (b / 1e3).toFixed(1) + ' KB' : b + ' B';
     }
-    function drawSigned(into) {
-        var rest = signed.filter(function (c) { return !c.last_seen_at || c.state === 'pending' || c.state === 'revoked'; });
-        if (!rest.length) return;
-        into.appendChild(el('h3', 'Signierte Komponenten ohne Traffic', 'bb-found-title'));
-        rest.forEach(function (c) {
-            var row = el('div', null, 'bb-found-row'), t = el('div', null, 'bb-found-text');
-            t.appendChild(el('strong', c.name)); t.appendChild(el('span', c.state_label, 'bb-muted'));
-            row.appendChild(t);
-            row.appendChild(button('Ansehen', 'bb-btn', function () { signedCard(c.id); }));
-            into.appendChild(row);
-        });
-    }
     function signedCard(id) {
         var c = signed.filter(function (x) { return x.id === id; })[0];
         if (!c) return;
         var k = card(c.name), at = SIGNED_API + '/' + encodeURIComponent(c.id);
         if (c.purpose) k.content.appendChild(el('p', c.purpose));
         var ul = el('ul', null, 'bb-card-lines');
-        [c.signature, 'Zustand: ' + c.state_label, 'Requests: ' + c.requests + (c.errors ? ', davon fehlgeschlagen: ' + c.errors : ''),
+        ['Signiert als ' + c.signature, LAYER[c.layer] + '-Modul', 'Zustand: ' + c.state_label, 'Requests: ' + c.requests + (c.errors ? ', davon fehlgeschlagen: ' + c.errors : ''),
          'Datenvolumen: ' + size(c.bytes), 'Zuerst gesehen: ' + when(c.first_seen_at), 'Zuletzt gesehen: ' + when(c.last_seen_at)]
             .forEach(function (l) { ul.appendChild(el('li', l)); });
         c.hops.forEach(function (h) {
@@ -479,32 +478,40 @@
             confirmCard('«' + c.name + '» entfernen', ['Die Komponente und ihre Zahlen werden gelöscht.'], function () { return post(at + '/delete', {}); });
         }));
     }
-    function newSigned() {
-        var c = card('Signierte Komponente');
-        c.content.appendChild(el('p', 'Eigener Code, der sich im Datenfluss selbst meldet. Wie legen Sie sie an?', 'bb-muted'));
+    // «+» under a column: a new part that feeds the Brain («in») or reads from it («out»).
+    function addPart(flow) {
+        var c = card(flow === 'in' ? 'Neuer Input' : 'Neuer Output');
+        c.content.appendChild(el('p', flow === 'in' ? 'Was soll Daten in das Brain bringen?' : 'Was soll Daten aus dem Brain bekommen?', 'bb-muted'));
+        var ways = !signed ? [] : [
+            ['Eigenes Modul, hier anlegen', 'Sie bekommen Signatur, Einmal-Token und den Code zum Einsetzen.', function () { nameSigned(flow); }],
+            ['Eigenes Modul, über MCP', 'Ihr Agent in der Entwicklungsumgebung legt es an und schreibt den Code.', mcpSigned]];
+        if (flow === 'in') ways.push(['Fertige Verbindung', 'Knovas Link, Dateiablage, GitHub oder eine HTTP/JSON-Schnittstelle.', function () { connect(); }]);
         var list = el('div', null, 'ki-choices bb-ways');
-        [['Hier benennen', 'Sie bekommen Signatur, Einmal-Token und den Code zum Einsetzen.', nameSigned],
-         ['Über MCP', 'Ihr Agent in der Entwicklungsumgebung legt sie an und schreibt den Code.', mcpSigned]].forEach(function (w, i) {
+        ways.forEach(function (w, i) {
             var b = button('', 'ki-choice', w[2]); b.appendChild(el('span', String(i + 1), 'ki-choice-n'));
             var t = el('span', null, 'ki-choice-label'); t.appendChild(el('strong', w[0])); t.appendChild(el('span', ' · ' + w[1], 'bb-muted'));
             b.appendChild(t); list.appendChild(b);
         });
         c.content.appendChild(list);
+        if (!signed) c.content.appendChild(el('p', signedOff, 'bb-muted'));
         c.bar.appendChild(button('Abbrechen', 'bb-btn', closeCard));
     }
     var SHORT = /^[a-z0-9][a-z0-9._-]{0,60}$/;
-    function nameSigned() {
-        ask('Signierte Komponente', [
-            { name: 'name', label: 'Name', required: true, placeholder: 'z. B. bexio-invoice-sync' },
-            { name: 'purpose', label: 'Was sie tut', placeholder: 'z. B. liest neue Rechnungen aus Bexio' },
-            { name: 'from', label: 'Liest aus', placeholder: 'z. B. bexio, optional' },
-            { name: 'to', label: 'Schreibt nach', required: true, value: 'knovas' }
+    function nameSigned(flow) {
+        var into = flow === 'in';
+        ask(into ? 'Neues Input-Modul' : 'Neues Output-Modul', [
+            { name: 'name', label: 'Name', required: true, placeholder: into ? 'z. B. bexio-invoice-sync' : 'z. B. mandanten-portal' },
+            { name: 'layer', label: 'Art', options: [['backend', 'Backend: läuft im Hintergrund'], ['frontend', 'Frontend: wird von Menschen bedient']], value: into ? 'backend' : 'frontend' },
+            { name: 'purpose', label: 'Was es tut', placeholder: into ? 'z. B. liest neue Rechnungen aus Bexio' : 'z. B. zeigt Mandanten ihre Akten' },
+            { name: 'peer', label: into ? 'Liest aus' : 'Gibt weiter an', placeholder: into ? 'z. B. bexio, optional' : 'z. B. mandanten, optional' }
         ], function (v, c) {
-            var bad = [['name', 'Name'], ['from', 'Liest aus'], ['to', 'Schreibt nach']].filter(function (f) { return v[f[0]] && !SHORT.test(v[f[0]]); })[0];
+            var bad = [['name', 'Name'], ['peer', into ? 'Liest aus' : 'Gibt weiter an']].filter(function (f) { return v[f[0]] && !SHORT.test(v[f[0]]); })[0];
             if (bad) { c.fail(bad[1] + ': nur Kleinbuchstaben, Ziffern, Punkt, Binde- und Unterstrich.'); return; }
-            preview('Komponente anlegen', ['«' + v.name + '»' + (v.from ? ', liest aus ' + v.from : '') + ', schreibt nach ' + v.to + '.',
-                'Sie erscheint im Datenfluss, sobald ihr erster signierter Aufruf eintrifft.'],
-            function () { return post(SIGNED_API, { name: v.name, purpose: v.purpose }); }, function (r) { signedDone(r.data, v); });
+            v.from = into ? v.peer : 'knovas'; v.to = into ? 'knovas' : v.peer;
+            preview('Modul anlegen', ['«' + v.name + '» (' + LAYER[v.layer] + ') ' + (into ? 'bringt Daten in das Brain' + (v.peer ? ', gelesen aus ' + v.peer : '')
+                                                                                      : 'bekommt Daten aus dem Brain' + (v.peer ? ', für ' + v.peer : '')) + '.',
+                'Es steht sofort auf der Karte und wird aktiv, sobald sein erster signierter Aufruf eintrifft.'],
+            function () { return post(SIGNED_API, { name: v.name, purpose: v.purpose, layer: v.layer, flow: flow }); }, function (r) { signedDone(r.data, v); });
         });
     }
     function copyBox(c, lines) {
@@ -518,7 +525,7 @@
                   'Beim ersten Aufruf erzeugt sie dort ihren eigenen Schlüssel und meldet sich an.']);
         copyBox(c, ['KNOVAS_PLATFORM_URL=' + location.origin, 'KNOVAS_COMPONENT_TOKEN=' + d.token]);
         if (v) copyBox(c, ['import { component } from "@knovas/sdk";', '', 'const sync = component({', '  name: "' + d.name + '",',
-            '  signature: "' + d.signature + '",'].concat(v.from ? ['  from: "' + v.from + '",'] : [], ['  to: "' + v.to + '",', '});', '',
+            '  signature: "' + d.signature + '",'].concat(v.from ? ['  from: "' + v.from + '",'] : [], v.to ? ['  to: "' + v.to + '",'] : [], ['});', '',
             'const result = await sync.run(payload, async (data) => {', '  // die eigentliche Arbeit', '});']));
         finish(c);
     }
@@ -534,13 +541,13 @@
             finish(c);
         });
     }
-    // While the flow graph is open and nothing lies over it, new traffic shows by itself.
+    // While the map is open and nothing lies over it, new traffic shows by itself.
     setInterval(function () {
-        if (!signed || !data || !paintFlows || step !== 'fluesse' || view.hidden || modal || document.hidden) return;
+        if (!signed || !data || !onMap() || modal || document.hidden) return;
         get(SIGNED_API).then(function (r) {
-            if (r.status !== 200 || !data || modal || step !== 'fluesse' || JSON.stringify(r.data.components) === JSON.stringify(signed)) return;
+            if (r.status !== 200 || !data || modal || !onMap() || JSON.stringify(r.data.components) === JSON.stringify(signed)) return;
             signed = r.data.components;
-            paintFlows();
+            drawLink();
         });
     }, 5000);
 

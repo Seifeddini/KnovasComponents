@@ -1,7 +1,7 @@
 # Signierte Komponenten
 
 **Stand: Vorschlag (BB-01), standardmässig aus.** Eigener Code meldet jeden Aufruf mit seiner eigenen Signatur an die
-Plattform und erscheint mit dem ersten Aufruf von selbst unter «Link».
+Plattform. Unter «Link» steht er auf der Karte um das Brain: links, was Daten hineinbringt, rechts, was Daten daraus bekommt.
 
 ## Einschalten
 
@@ -12,7 +12,8 @@ Schalter antworten alle Adressen dieser Funktion mit 404 und die Oberfläche zei
 
 Beide Wege brauchen die Berechtigung «Zugänge verwalten».
 
-- **Im Builder:** «+ Signierte Komponente › Hier benennen». Sie erhalten Signatur, Einmal-Token (24 h) und Code.
+- **Unter «Link»:** «+ Input hinzufügen» oder «+ Output hinzufügen», dann «Eigenes Modul, hier anlegen». Sie erhalten
+  Signatur, Einmal-Token (24 h) und Code.
 - **Über MCP:** «Über MCP» gibt Ihnen einen persönlichen Schlüssel (90 Tage) und den Eintrag für Ihre
   Entwicklungsumgebung. Der Agent ruft `create_component` auf. Das Einmal-Token bekommt das Modell nicht zu sehen.
 
@@ -31,6 +32,11 @@ const result = await sync.run(payload, async (data) => {
 });
 await sync.flush();             // nur nötig vor process.exit()
 ```
+
+Beim Anlegen wählen Sie **Frontend** (wird von Menschen bedient) oder **Backend** (läuft im Hintergrund). Auf welcher Seite
+das Modul steht, sagt sein Traffic: `to: "knovas"` ist Input, `from: "knovas"` ist Output. Vor dem ersten Aufruf gilt die Seite,
+auf der es angelegt wurde. Ein Modul, dessen Traffic Knovas nicht nennt, steht ohne Linie da. Das Siegel erscheint, sobald
+der Schlüssel registriert ist.
 
 `@knovas/sdk` liegt unter [`component-sdk/js`](../component-sdk/js) (Node 20 oder neuer, ohne Abhängigkeiten) und ist
 nicht auf npm veröffentlicht: `npm install /PFAD/ZU/KnovasPlatform/component-sdk/js`.

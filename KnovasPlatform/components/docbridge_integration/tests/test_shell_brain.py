@@ -49,3 +49,4 @@ def test_no_brain_where_cortex_is_switched_off():
     html = _chat_page(False)
     assert re.findall(r'data-shell-go="(\w+)"', _left_side(html)) == ["link", "builder"]
     assert "data-brain-src" not in html
+    assert "data-kl-map" in html                                  # «Link» has its map, without the galaxy

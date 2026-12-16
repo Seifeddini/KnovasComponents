@@ -11,11 +11,13 @@ class MemorySignedStore:
     def _find(self, tenant, **by):
         return next((r for r in self.rows if r["tenant"] == tenant and all(r[k] == v for k, v in by.items())), None)
 
-    def create(self, tenant, *, signature, name, purpose, channel, actor_id, token_hash, token_expires_at):
+    def create(self, tenant, *, signature, name, purpose, channel, layer, flow, actor_id, token_hash,
+               token_expires_at):
         if self._find(tenant, name=name):
             return None
         self.rows.append({"id": str(uuid.uuid4()), "tenant": tenant, "signature": signature, "name": name,
-                          "purpose": purpose, "channel": channel, "state": "pending", "token_hash": token_hash,
+                          "purpose": purpose, "channel": channel, "layer": layer, "flow": flow,
+                          "state": "pending", "token_hash": token_hash,
                           "token_expires_at": token_expires_at, "public_key": None, "registered_at": None,
                           "created_at": dt.datetime.now(dt.timezone.utc).isoformat(), "first_seen_at": None,
                           "last_seen_at": None, "requests": 0, "errors": 0, "bytes": 0, "hops": [], "calls": [],

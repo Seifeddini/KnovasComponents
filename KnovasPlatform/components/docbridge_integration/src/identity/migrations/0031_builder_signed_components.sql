@@ -15,6 +15,9 @@ CREATE TABLE IF NOT EXISTS builder_signed_component (
     name              TEXT NOT NULL CHECK (name ~ '^[a-z0-9][a-z0-9._-]{0,60}$'),
     purpose           TEXT NOT NULL DEFAULT '' CHECK (length(purpose) <= 500),
     channel           TEXT NOT NULL CHECK (channel IN ('builder', 'mcp')),
+    -- What its maker says it is: a part people see or one that runs behind, and whether it feeds Knovas or reads from it.
+    layer             TEXT NOT NULL DEFAULT 'backend' CHECK (layer IN ('frontend', 'backend')),
+    flow              TEXT NOT NULL DEFAULT 'in' CHECK (flow IN ('in', 'out')),
     state             TEXT NOT NULL DEFAULT 'pending' CHECK (state IN ('pending', 'active', 'revoked')),
     token_hash        TEXT,
     token_expires_at  TIMESTAMPTZ,

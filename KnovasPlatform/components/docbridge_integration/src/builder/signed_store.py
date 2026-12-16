@@ -6,8 +6,8 @@ import datetime as dt
 import uuid
 from typing import Any, Optional
 
-_COLUMNS = ("id", "name", "signature", "purpose", "channel", "state", "token_hash", "token_expires_at", "public_key",
-            "created_at", "registered_at", "first_seen_at", "last_seen_at", "requests", "errors", "bytes")
+_COLUMNS = ("id", "name", "signature", "purpose", "channel", "layer", "flow", "state", "token_hash",
+            "token_expires_at", "public_key", "created_at", "registered_at", "first_seen_at", "last_seen_at", "requests", "errors", "bytes")
 _SELECT = f"SELECT {', '.join(_COLUMNS)} FROM builder_signed_component"
 #: How long single calls are kept: well beyond the time a signed report is valid, so a nonce never counts twice.
 KEEP_CALLS = dt.timedelta(days=1)
@@ -40,13 +40,13 @@ class SignedComponentStore:
     def __init__(self, conn: Any):
         self.conn = conn
 
-    def create(self, tenant: str, *, signature: str, name: str, purpose: str, channel: str, actor_id: Any,
-               token_hash: str, token_expires_at: str) -> Optional[str]:
+    def create(self, tenant: str, *, signature: str, name: str, purpose: str, channel: str, layer: str,
+               flow: str, actor_id: Any, token_hash: str, token_expires_at: str) -> Optional[str]:
         row = self.conn.execute(
-            """INSERT INTO builder_signed_component (tenant, signature, name, purpose, channel, created_by, token_hash,
-                                                     token_expires_at)
-               VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (tenant, name) DO NOTHING RETURNING id""",
-            (tenant, signature, name, purpose, channel, actor_id, token_hash, token_expires_at)).fetchone()
+            """INSERT INTO builder_signed_component (tenant, signature, name, purpose, channel, layer, flow, created_by,
+                                                     token_hash, token_expires_at)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (tenant, name) DO NOTHING RETURNING id""",
+            (tenant, signature, name, purpose, channel, layer, flow, actor_id, token_hash, token_expires_at)).fetchone()
         return str(row[0]) if row else None
 
     def get(self, tenant: str, component_id: str) -> Optional[dict]:
