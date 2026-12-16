@@ -77,7 +77,7 @@
 .kl-edge.kl-is-live { opacity: .95; stroke-dasharray: 7 8; animation: kl-flow .9s linear infinite; }
 @keyframes kl-flow { to { stroke-dashoffset: -15; } }
 
-.kl-col { position: absolute; top: 50%; width: var(--kl-col, 230px); max-height: calc(100% - 170px); transform: translateY(-50%);
+.kl-col { position: absolute; top: 50%; width: var(--kl-col, 230px); max-height: calc(100% - 210px); transform: translateY(-50%);
           display: flex; flex-direction: column; gap: 10px; }
 .kl-col-in { left: 34px; }
 .kl-col-out { right: 34px; }
@@ -116,7 +116,7 @@ button.kl-part:hover { transform: translateY(-2px); box-shadow: 0 12px 26px rgba
 .kl-core:hover:not(:disabled) { background: radial-gradient(circle, rgba(40, 89, 205, .1), transparent 70%); }
 .kl-core:disabled { cursor: default; background: radial-gradient(circle, rgba(40, 89, 205, .16), transparent 70%); }
 .kl-part:focus-visible, .kl-add:focus-visible, .kl-core:focus-visible { outline: 3px solid rgba(40, 89, 205, .35); outline-offset: 2px; }
-.kl-legend { position: absolute; bottom: 22px; left: 50%; transform: translateX(-50%); display: flex; gap: 18px; padding: 8px 16px; font-size: .78rem;
+.kl-legend { position: absolute; top: 22px; left: 34px; display: flex; gap: 18px; padding: 8px 16px; font-size: .78rem;
              color: #3c4a5e; border: 1px solid rgba(40, 89, 205, .18); border-radius: 14px; background: rgba(255, 255, 255, .94); }
 .kl-legend > span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .kl-legend .kl-frontend .kl-icon { color: var(--kl-front); }
@@ -164,6 +164,53 @@ button.kl-part:hover { transform: translateY(-2px); box-shadow: 0 12px 26px rgba
 .kl-log span, .kl-log strong { display: block; }
 .kl-log span { font-size: .76rem; color: #64748b; }
 @media (max-width: 760px) { .kl-show { grid-template-columns: 1fr; } }
+
+/* -- the chat over the stage: the input at the bottom in the middle, the answers in a pop-up at the side. The layer itself
+   lets clicks through to the galaxy and the map. -- */
+.sc-head, .sc-open { display: none; }
+.chat-body .chat { position: relative; }
+.chat-on-stage { --sc-width: 380px; }
+.chat-on-stage .chat-main { position: absolute; inset: 0 0 0 14.25rem; z-index: 2; display: block; pointer-events: none; }
+.chat-on-stage .chat-head, .chat-on-stage .chat-hero, .chat-on-stage .chat-pick { display: none; }
+.chat-on-stage .sc-head { display: flex; align-items: center; gap: 4px; position: absolute; top: 22px; right: 22px; width: var(--sc-width); height: 52px;
+    box-sizing: border-box; padding: 0 10px 0 18px; border: 1px solid rgba(40, 89, 205, .18); border-bottom: 0; border-radius: 18px 18px 0 0; background: #fff; }
+.sc-head h2 { flex: 1; margin: 0; font-size: .95rem; font-weight: 650; color: #16233b; }
+.sc-head button { display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 10px; background: none; color: #3c4a5e; cursor: pointer; }
+.sc-head button:hover { background: #eaf0ff; color: #2859cd; }
+.sc-head svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.chat-on-stage .chat-scroll { position: absolute; top: 74px; right: 22px; bottom: 22px; width: var(--sc-width); box-sizing: border-box;
+    border: 1px solid rgba(40, 89, 205, .18); border-top: 0; border-radius: 0 0 18px 18px; background: #fff; box-shadow: 0 18px 40px rgba(28, 55, 123, .16); }
+.chat-on-stage .chat-log { padding: 6px 18px 20px; font-size: .9rem; }
+.chat-on-stage .chat-log .chat-md :is(ul, ol) { margin: .5rem 0; padding-inline-start: 1.2rem; }
+.chat-on-stage .chat-card { padding: 0 18px; }
+.chat-on-stage .chat-msg-person { background: #eaf0ff; }
+.chat-on-stage .sc-head, .chat-on-stage .chat-scroll { pointer-events: auto; animation: sc-in 380ms var(--sc-ease, cubic-bezier(.3, .85, .25, 1)); }
+.chat-on-stage:not(.chat-answers) .sc-head, .chat-on-stage:not(.chat-answers) .chat-scroll { display: none; }
+@keyframes sc-in { from { opacity: 0; transform: translateX(40px); } }
+
+.chat-on-stage .chat-bottom { position: absolute; left: 0; right: 0; bottom: 22px; padding: 0; }
+.chat-on-stage .chat-composer, .chat-on-stage .chat-error { width: min(620px, 100% - 180px); box-sizing: border-box; pointer-events: auto; }
+.chat-on-stage .chat-composer { display: flex; align-items: flex-end; gap: 8px; padding: 7px 7px 7px 20px; border: 2px solid #2859cd; border-radius: 21px;
+    box-shadow: 0 18px 48px rgba(28, 55, 123, .18), 0 0 0 6px rgba(40, 89, 205, .08); }
+.chat-on-stage .chat-composer textarea { flex: 1; min-width: 0; padding: 10px 0; max-height: 9rem; }
+.chat-on-stage .chat-composer-bar { flex: none; margin: 0; gap: 6px; }
+.chat-on-stage .chat-hint:empty { display: none; }
+.chat-on-stage .chat-send, .chat-on-stage .chat-stop { width: 44px; height: 44px; border-radius: 14px; background: #2859cd; font-size: 1.15rem; }
+.chat-on-stage .chat-send:disabled { background: #a9bdec; }
+.chat-on-stage .chat-stop { background: #eaf0ff; color: #2859cd; font-size: .8rem; }
+.chat-on-stage .chat-error { padding: 8px 14px; border-radius: 12px; background: #fff; box-shadow: 0 6px 18px rgba(28, 55, 123, .12); }
+/* Closed, but there is something to read: the way back to it. */
+.chat-on-stage:not(.chat-answers) .chat-scroll:has(> .chat-log:not([hidden]):not(:empty)) ~ .chat-bottom .sc-open,
+.chat-on-stage:not(.chat-answers) .chat-scroll:has(> .chat-card:not([hidden])) ~ .chat-bottom .sc-open { display: block; }
+.sc-open { height: 36px; padding: 0 12px; border: 0; border-radius: 11px; background: #eaf0ff; color: #2859cd; font: inherit; font-size: .82rem; font-weight: 600; cursor: pointer; }
+
+@media (min-width: 1101px) {
+    .chat-on-stage.chat-answers .kl-map, .chat-on-stage.chat-answers .kl-galaxy { right: calc(var(--sc-width) + 22px); }
+    .chat-on-stage.chat-answers .chat-bottom { right: calc(var(--sc-width) + 22px); }
+}
+@media (max-width: 1100px) { .chat-on-stage .chat-scroll { bottom: 106px; } .chat-on-stage { --sc-width: min(380px, 100vw - 44px); } }
+@media (max-width: 720px) { .chat-on-stage .chat-main { left: 0; } .chat-on-stage .chat-composer, .chat-on-stage .chat-error { width: calc(100% - 28px); } }
+@media (prefers-reduced-motion: reduce) { .chat-on-stage .sc-head, .chat-on-stage .chat-scroll { animation: none; } }
 
 /* The way in: the galaxy falls back, then the parts come from their side and the lines reach for the middle. */
 .is-entering .kl-col h2, .is-entering .kl-part, .is-entering .kl-add { animation: kl-left 620ms var(--kl-ease) backwards;

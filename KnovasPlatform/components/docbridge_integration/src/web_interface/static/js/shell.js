@@ -1,8 +1,9 @@
 /* The one shell of the Platform (local, 12 Dec 2026; Siran: "one clean dashboard manageable from the chat view").
  *
- * The chat view is the only page. The left side holds three places (Carl, 16 Dec 2026): «Link» (what feeds the Brain and what reads from it, on a map around it),
- * «Brain» (the star view of the Brain, the page /ontology in a frame) and «Builder» (Datenzugriff, Personen und
- * Agenten). The logo leads to the chat, which has its chats and «Suchen» (an overlay over whatever is open) in a
+ * The chat view is the only page. The left side holds two places (Carl, 16 Dec 2026): «Link» (what feeds
+ * the Brain and what reads from it, on a map around it) and «Brain» (the star view of the Brain, the page /ontology in
+ * a frame). Over both stands the chat: its input at the bottom, its answers in a pop-up at the side. The Builder
+ * (Datenzugriff, Personen und Agenten) is reached by its address only. The logo leads to the chat, which has its chats and «Suchen» (an overlay over whatever is open) in a
  * column of its own. The address says where one is: #link, #brain, #builder/<step>, #suche, or nothing for the chat. The Builder reads
  * GET /builder/api/overview (the tenant's groups, folder rules, people, agents and components) and the models from
  * /chat/api/models; nothing is changed from here: a change goes through the Begleiter, the «Brain Builder» chat,
@@ -56,8 +57,9 @@
         var place = onLink ? 'link' : onBuilder ? 'builder' : onBrain ? 'brain' : '';
         view.hidden = !onBuilder;
         setStage(onLink ? 'link' : onBrain ? 'brain' : '');
-        main.hidden = !!place;
-        showChats(!main.hidden);
+        main.hidden = onBuilder;
+        showChats(!place);
+        root.classList.toggle('chat-on-stage', !stage.hidden);
         Array.prototype.forEach.call(root.querySelectorAll('[data-shell-go]'), function (b) {
             b.setAttribute('aria-current', b.getAttribute('data-shell-go') === place ? 'true' : 'false');
         });
@@ -109,6 +111,22 @@
         frame.src = brainSrc;
         galaxy.appendChild(frame);
     }
+    /* The chat over the stage: what is typed at the bottom is answered at the side. It is the one chat (chat.js), only
+       placed differently; the stage makes room for the answers, so what they are about stays in view. */
+    function answers(on) {
+        root.classList.toggle('chat-answers', on);
+        layMap();
+        if (on) { var s = $('[data-chat-scroll]'); s.scrollTop = s.scrollHeight; }
+    }
+    root.addEventListener('submit', function (ev) {             // before chat.js sends it and empties the field
+        if (ev.target === $('[data-chat-composer]') && !stage.hidden && $('[data-chat-text]').value.trim()) answers(true);
+    }, true);
+    $('[data-stage-chat-open]').addEventListener('click', function () { answers(true); });
+    $('[data-stage-chat-close]').addEventListener('click', function () { answers(false); $('[data-chat-text]').focus(); });
+    $('[data-stage-chat-full]').addEventListener('click', function () { go(''); });
+    document.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Escape' && !modal && overlay.hidden && !stage.hidden && root.classList.contains('chat-answers')) answers(false);
+    });
     function go(hash) { if (location.hash !== hash) location.hash = hash; else route(); }
 
     root.addEventListener('click', function (ev) {
@@ -192,8 +210,7 @@
     };
     $('[data-bb-guide]').addEventListener('click', function () { guide(step); });
     function guide(about) {
-        history.pushState(null, '', location.pathname + location.search);
-        route();
+        if (!onMap()) { history.pushState(null, '', location.pathname + location.search); route(); }   // the map has the chat's input itself
         if (window.KnovasChat) window.KnovasChat.openNamed('Brain Builder', GUIDE[about]);
         var t = $('[data-chat-text]'); if (t) t.focus();
     }
@@ -451,9 +468,9 @@
     }
     // The galaxy's size and place (the frame itself keeps its full size) and the lines to it.
     function layMap() {
-        var w = stage.clientWidth, h = stage.clientHeight;
+        var w = map.clientWidth, h = map.clientHeight;
         if (!w || !h) return;
-        var col = Math.max(150, Math.min(250, w * 0.22)), across = Math.max(130, Math.min(440, h * 0.58, w - 2 * col - 190));
+        var col = Math.max(150, Math.min(250, w * 0.22)), across = Math.max(130, Math.min(440, h * 0.54, w - 2 * col - 190));
         stage.style.setProperty('--kl-col', col + 'px');
         stage.style.setProperty('--kl-core', across + 'px');
         stage.style.setProperty('--kl-scale', (across / (0.8 * Math.min(w, h))).toFixed(4));   // the galaxy is 0.8 of the short side

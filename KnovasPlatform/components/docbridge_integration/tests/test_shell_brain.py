@@ -31,10 +31,10 @@ def _left_side(html):
     return html[html.index('<aside class="chat-side shell-side"'):html.index("</aside>")]
 
 
-def test_the_left_side_has_the_logo_three_places_and_the_profile():
+def test_the_left_side_has_the_logo_two_places_and_the_profile():
     html = _chat_page(True)
     side = _left_side(html)
-    assert re.findall(r'data-shell-go="(\w+)"', side) == ["link", "brain", "builder"]
+    assert re.findall(r'data-shell-go="(\w+)"', side) == ["link", "brain"]
     assert side.index("chat-brand") < side.index("shell-nav") < side.index("shell-me")
     assert 'data-brain-src="/ontology"' in html
 
@@ -45,8 +45,16 @@ def test_the_chats_and_the_search_stand_beside_the_chat():
     assert "data-chat-new" in chats and "data-chat-projects" in chats and 'data-shell-go="search"' in chats
 
 
+def test_the_one_chat_also_answers_over_the_stage():
+    html = _chat_page(True)
+    chat = html[html.index("data-chat-main>"):html.index("</main>")]
+    for part in ("data-stage-chat-head", "data-stage-chat-close", "data-stage-chat-open", "data-chat-log", "data-chat-text"):
+        assert chat.count(part) == 1
+    assert html.count("data-chat-composer") == 1                  # one input, not a second chat
+
+
 def test_no_brain_where_cortex_is_switched_off():
     html = _chat_page(False)
-    assert re.findall(r'data-shell-go="(\w+)"', _left_side(html)) == ["link", "builder"]
+    assert re.findall(r'data-shell-go="(\w+)"', _left_side(html)) == ["link"]
     assert "data-brain-src" not in html
     assert "data-kl-map" in html                                  # «Link» has its map, without the galaxy

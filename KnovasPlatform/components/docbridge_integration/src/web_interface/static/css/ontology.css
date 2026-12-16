@@ -2012,17 +2012,19 @@ body.galaxy-live .galaxy-versions {
 .in-shell body.cortex-page,
 .in-shell .cortex-surface { background: none; }
 
+/* In the shell the chat's input stands where the search was; an address with ?q= still searches. */
+.in-shell .cortex-galaxy-search { display: none; }
+.in-shell .ontology-empty { bottom: 108px; }
+
 /* «Link»: only the galaxy stays, everything around it fades. */
 .in-shell .galaxy-breadcrumb,
 .in-shell .cortex-account-dock,
-.in-shell .cortex-galaxy-search,
 .in-shell .galaxy-layers,
 .in-shell .galaxy-hidden,
 .in-shell .graph-toolbar { transition: opacity 260ms ease, visibility 260ms; }
 
 .in-map .galaxy-breadcrumb,
 .in-map .cortex-account-dock,
-.in-map .cortex-galaxy-search,
 .in-map .galaxy-layers,
 .in-map .galaxy-hidden,
 .in-map .graph-toolbar { opacity: 0; visibility: hidden; }
