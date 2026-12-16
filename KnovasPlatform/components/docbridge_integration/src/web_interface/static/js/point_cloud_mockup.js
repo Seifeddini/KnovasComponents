@@ -2562,37 +2562,13 @@
         else showNeighborhood(system);
     }
 
+    // An entry opens its details at once; a type (clickSun) first shows what lies around it.
     function clickEntity(systemLabel, entityLabel) {
-        const system = systems.find((candidate) => candidate.label === systemLabel);
-        const entity = system && system.entityNodes.find(
-            (candidate) => candidate.label === entityLabel);
-        if (!system || !entity) return;
-        const index = system.entityNodes.indexOf(entity);
         const same = centralNode
             && centralNode.kind === 'entity'
-            && centralNode.entity === entity;
-        if (same && centralNode.opened) return;
-        if (same) {
-            openEntityDetail(systemLabel, entityLabel);
-            return;
-        }
-        centralNode = {
-            kind: 'entity',
-            system,
-            entity,
-            opened: false,
-            slot: (system.siblingPoints && system.siblingPoints[index]) || { x: 0, y: 0 },
-        };
-        focusedSystem = system;
-        selectedEntity = null;
-        highlightedEntity = entity.label;
-        targetEntityMix = 0;
-        targetFocusMix = 1;
-        connectionPopover.hidden = true;
-        hideEntityPanel();
-        showEntityBreadcrumb(system, entity);
-        loadEntityRelated(entity);
-        setZoom(Math.max(targetZoom, 2.05));
+            && centralNode.system.label === systemLabel
+            && centralNode.entity.label === entityLabel;
+        if (!same) openEntityDetail(systemLabel, entityLabel);
     }
 
     function nodeChildren(system, entity) {
