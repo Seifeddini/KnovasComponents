@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // The Knovas MCP server (stdio): one tool, create_component (BB-01).
 //
-// Set KNOVAS_PLATFORM_URL and KNOVAS_MCP_KEY (Brain Builder, «Datenflüsse», «MCP-Schlüssel»). The new component's key
+// Set KNOVAS_PLATFORM_URL and KNOVAS_MCP_KEY («Link», «MCP-Schlüssel»). The new component's key
 // is made and registered here, in KNOVAS_KEY_DIR, so its one-time token never reaches the model.
 import { createInterface } from "node:readline";
 import { realpathSync } from "node:fs";
@@ -58,7 +58,7 @@ async function createComponent(args) {
     await register({ signature: made.signature, token: made.token, platform });
   } catch (error) {
     throw new Error(`${made.name} (${made.signature}) was created, but its key is not registered: ${error.message}. `
-      + "Give it a new token in the Brain Builder («Token erneuern»), or revoke it there.");
+      + "Give it a new token under «Link» («Token erneuern»), or revoke it there.");
   }
   return [
     `Component ${made.name} is created and its key registered.`, `Signature: ${made.signature}`,

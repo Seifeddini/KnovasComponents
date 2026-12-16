@@ -1,4 +1,6 @@
-"""BB-01: the star view of the Brain (/ontology) is a place of the one shell, next to the Brain Builder."""
+"""BB-01: the star view of the Brain (/ontology) is a place of the one shell, between «Link» and «Builder»."""
+import re
+
 import pytest
 from flask import Flask, render_template
 
@@ -25,13 +27,25 @@ def _chat_page(cortex_enabled):
         return render_template("chat.html", has_person=True, me_name="Ada", cortex_enabled=cortex_enabled)
 
 
-def test_the_left_column_has_brain_before_the_brain_builder():
+def _left_side(html):
+    return html[html.index('<aside class="chat-side"'):html.index("</aside>")]
+
+
+def test_the_left_side_has_the_logo_three_places_and_the_profile():
     html = _chat_page(True)
+    side = _left_side(html)
+    assert re.findall(r'data-shell-go="(\w+)"', side) == ["link", "brain", "builder"]
+    assert side.index("chat-brand") < side.index("shell-nav") < side.index("shell-me")
     assert 'data-brain-src="/ontology"' in html
-    assert html.index('data-shell-go="brain"') < html.index('data-shell-go="builder"')
+
+
+def test_the_chats_and_the_search_stand_beside_the_chat():
+    html = _chat_page(True)
+    chats = html[html.index("data-shell-chats"):html.index("data-chat-main>")]
+    assert "data-chat-new" in chats and "data-chat-projects" in chats and 'data-shell-go="search"' in chats
 
 
 def test_no_brain_where_cortex_is_switched_off():
     html = _chat_page(False)
-    assert 'data-shell-go="brain"' not in html and "data-brain-src" not in html
-    assert 'data-shell-go="builder"' in html
+    assert re.findall(r'data-shell-go="(\w+)"', _left_side(html)) == ["link", "builder"]
+    assert "data-brain-src" not in html

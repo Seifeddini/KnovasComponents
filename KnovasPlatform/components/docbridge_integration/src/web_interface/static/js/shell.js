@@ -1,8 +1,9 @@
 /* The one shell of the Platform (local, 12 Dec 2026; Siran: "one clean dashboard manageable from the chat view").
  *
- * The chat view is the only page. Its left column holds the chats and three more places: «Suchen» (an overlay over
- * whatever is open), «Brain» (the star view of the Brain, the page /ontology in a frame) and «Brain Builder» (three steps in the main area: Datenflüsse, Datenzugriff, Personen und
- * Agenten). The address says where one is: #brain, #builder/<step>, #suche, or nothing for the chat. The Builder reads
+ * The chat view is the only page. The left side holds three places (Carl, 16 Dec 2026): «Link» (the data flows),
+ * «Brain» (the star view of the Brain, the page /ontology in a frame) and «Builder» (Datenzugriff, Personen und
+ * Agenten). The logo leads to the chat, which has its chats and «Suchen» (an overlay over whatever is open) in a
+ * column of its own. The address says where one is: #link, #brain, #builder/<step>, #suche, or nothing for the chat. The Builder reads
  * GET /builder/api/overview (the tenant's groups, folder rules, people, agents and components) and the models from
  * /chat/api/models; nothing is changed from here: a change goes through the Begleiter, the «Brain Builder» chat,
  * which asks for a confirmation before anything is written.
@@ -16,6 +17,7 @@
     var overlay = $('[data-shell-search]'), brain = $('[data-shell-view="brain"]');   // brain: null when Cortex is off
     var SIGNED_API = '/builder/api/signed-components', signed = null, paintFlows = null;   // null: switched off
     var data = null, loading = null, modelsList = null, step = 'fluesse', openGroup = null, folded = {};
+    var chats = $('[data-shell-chats]'), tab0 = 'zugriff';   // tab0: the Builder's step shown last
 
     function el(tag, text, cls) {
         var n = document.createElement(tag);
@@ -48,22 +50,31 @@
         closeSearch(true);
         if (parts[0] === 'posteingang') { openInbox(parts[1]); return; }
         closeInbox();
-        var onBuilder = parts[0] === 'builder', onBrain = !!brain && parts[0] === 'brain';
+        var onLink = parts[0] === 'link' || (parts[0] === 'builder' && parts[1] === 'fluesse');   // the old address
+        var onBuilder = onLink || parts[0] === 'builder', onBrain = !!brain && parts[0] === 'brain';
+        var place = onLink ? 'link' : onBuilder ? 'builder' : onBrain ? 'brain' : '';
         view.hidden = !onBuilder;
         if (brain) brain.hidden = !onBrain;
         main.hidden = onBuilder || onBrain;
+        showChats(!main.hidden);
         if (onBrain) openBrain();
         Array.prototype.forEach.call(root.querySelectorAll('[data-shell-go]'), function (b) {
-            b.setAttribute('aria-current', b.getAttribute('data-shell-go') === parts[0] ? 'true' : 'false');
+            b.setAttribute('aria-current', b.getAttribute('data-shell-go') === place ? 'true' : 'false');
         });
         if (onBuilder) {
-            step = ['fluesse', 'zugriff', 'personen'].indexOf(parts[1]) >= 0 ? parts[1] : 'fluesse';
+            if (!onLink) tab0 = ['zugriff', 'personen'].indexOf(parts[1]) >= 0 ? parts[1] : tab0;
+            step = onLink ? 'fluesse' : tab0;
+            view.classList.toggle('shell-link', onLink);
+            view.setAttribute('aria-label', onLink ? 'Link' : 'Builder');
+            $('[data-bb-title]').textContent = onLink ? 'Link' : 'Builder';
+            $('[data-bb-tabs]').hidden = onLink;
             Array.prototype.forEach.call(view.querySelectorAll('[data-bb-tab]'), function (t) {
                 t.setAttribute('aria-selected', t.getAttribute('data-bb-tab') === step ? 'true' : 'false');
             });
             load().then(draw);
         }
     }
+    function showChats(on) { chats.hidden = !on; root.classList.toggle('shell-with-chats', on); }
     // The star view is loaded on the first visit and then kept, so its position survives a look at the chat.
     function openBrain() {
         if (brain.firstChild) return;
@@ -87,7 +98,7 @@
         var nav = ev.target.closest('[data-shell-go]');
         if (nav) {
             var where = nav.getAttribute('data-shell-go');
-            go(where === 'search' ? '#suche' : where === 'inbox' ? '#posteingang' : where === 'brain' ? '#brain' : '#builder/' + step); return;
+            go(where === 'search' ? '#suche' : where === 'inbox' ? '#posteingang' : where === 'builder' ? '#builder/' + tab0 : '#' + where); return;
         }
         var tab = ev.target.closest('[data-bb-tab]');
         if (tab) { go('#builder/' + tab.getAttribute('data-bb-tab')); return; }
@@ -115,6 +126,7 @@
         (mails ? Promise.resolve(mails) : loadMails()).then(function (list) {
             closeInbox();
             view.hidden = true; main.hidden = true; if (brain) brain.hidden = true;
+            showChats(true);
             Array.prototype.forEach.call(root.querySelectorAll('[data-shell-go]'), function (b) {
                 b.setAttribute('aria-current', b.getAttribute('data-shell-go') === 'inbox' ? 'true' : 'false');
             });
@@ -177,8 +189,8 @@
             .then(function (r) {
                 loading = null;
                 if (r[0].status !== 200) {
-                    data = { errors: { all: r[0].status === 403 ? 'Den Brain Builder öffnen Administratoren.' :
-                        'Der Brain Builder konnte nicht gelesen werden.' } };
+                    data = { errors: { all: r[0].status === 403 ? 'Link und Builder öffnen Administratoren.' :
+                        'Link und Builder konnten nicht gelesen werden.' } };
                 } else data = r[0].data;
                 modelsList = r[1].status === 200 ? (r[1].data.models || []) : null;
                 signed = r[2].status === 200 ? r[2].data.components : null;

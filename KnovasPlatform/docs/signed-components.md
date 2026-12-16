@@ -1,7 +1,7 @@
 # Signierte Komponenten
 
 **Stand: Vorschlag (BB-01), standardmässig aus.** Eigener Code meldet jeden Aufruf mit seiner eigenen Signatur an die
-Plattform und erscheint mit dem ersten Aufruf von selbst unter «Brain Builder › Datenflüsse».
+Plattform und erscheint mit dem ersten Aufruf von selbst unter «Link».
 
 ## Einschalten
 

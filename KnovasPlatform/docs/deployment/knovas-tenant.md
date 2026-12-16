@@ -410,8 +410,10 @@ they register the company's model endpoints with their effort levels and notes o
 chat they pick model and effort. Nobody else can; their caller token carries `adm: true` only for them.
 
 **The chat is the standard view** (Siran, 14 Dec 2026). With both switches on, every page a browser opens goes to
-`/chat`: the left side shows only the person's chats with their threads and artifacts, plus «Suchen», «Brain» (the
-star view of the Brain, `/ontology`, shown while `web.cortex_enabled` is on) and «Brain Builder»; the other old pages (Suche, KI-Threads, KI-Modelle, Builder, ...) are not reachable as pages, their APIs stay.
+`/chat`. The left side shows the logo (it leads to the chat), three places and the profile: «Link» (the data flows),
+«Brain» (the star view of the Brain, `/ontology`, shown while `web.cortex_enabled` is on) and «Builder» (data access,
+people and agents). The person's chats with their threads and artifacts, plus «Suchen», stand in a column beside the
+chat; the other old pages (Suche, KI-Threads, KI-Modelle, Builder, ...) are not reachable as pages, their APIs stay.
 `PLATFORM_SINGLE_SHELL=false` in `knovas.env` keeps the old pages (opt-out). Without the chat switches nothing
 changes.
 
