@@ -28,7 +28,7 @@ def _chat_page(cortex_enabled):
 
 
 def _left_side(html):
-    return html[html.index('<aside class="chat-side"'):html.index("</aside>")]
+    return html[html.index('<aside class="chat-side shell-side"'):html.index("</aside>")]
 
 
 def test_the_left_side_has_the_logo_three_places_and_the_profile():
