@@ -279,7 +279,6 @@
     var ICON = {
         frontend: '<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M3 9h18M6.5 6.5h.01M9.5 6.5h.01"/>',
         backend: '<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01M11 7.5h6M11 16.5h6"/>',
-        model: '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M18 6l-2.5 2.5M8.5 15.5 6 18"/>',
         seal: '<path d="M12 2.5 20 6v5.5c0 5-3.4 8.6-8 10-4.6-1.4-8-5-8-10V6z"/><path d="m8.5 12 2.5 2.5 4.5-5"/>',
         plus: '<path d="M12 5v14M5 12h14"/>',
         again: '<path d="M20 11a8 8 0 1 0-2.3 6.3"/><path d="M20 5v6h-6"/>',
@@ -380,7 +379,7 @@
         if (m.planned) k.content.appendChild(el('p', 'Geplant: Dieses Modul gibt es auf der Plattform noch nicht.', 'bb-muted'));
         k.bar.appendChild(button('Schliessen', 'bb-btn', closeCard));
     }
-    // One entry per card: {name, sub, kind: frontend|backend|model, state: ok|warn|bad|off|live|wait, sealed, joined, open}
+    // One entry per card: {name, sub, kind: frontend|backend, state: ok|warn|bad|off|live|wait, sealed, joined, open}
     function parts() {
         var comps = data.components || [], sources = data.sources || [], into = [], out = [], used = {};
         OWN.forEach(function (m) { if (!m.brain || brainSrc) (m.way === 'in' ? into : out).push(ownPart(m)); });
@@ -406,7 +405,6 @@
                 });
             });
         });
-        (modelsList || []).forEach(function (m) { out.push({ name: modelName(m), sub: 'Sprachmodell · ' + modelProvider(m), kind: 'model', state: 'ok', joined: true }); });
         return { 'in': into, out: out };
     }
     function partCard(c, sources) {
