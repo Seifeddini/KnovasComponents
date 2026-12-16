@@ -21,6 +21,8 @@
     const breadcrumbCurrent = document.getElementById('galaxyBreadcrumbCurrent');
     const galaxyUp = document.getElementById('galaxyUp');
     const galaxySystemUp = document.getElementById('galaxySystemUp');
+    const childUp = document.getElementById('galaxyChildUp');      // between «Galaxie» and the type: the child one has entered
+    const childSeparator = document.getElementById('galaxyChildSeparator');
     const entitySeparator = document.getElementById('galaxyEntitySeparator');
     const systemSeparator = document.getElementById('galaxySystemSeparator');
     const entityPanel = document.getElementById('galaxyEntityPanel');
@@ -1263,7 +1265,7 @@
         context.textBaseline = 'top';
         context.fillStyle = `rgba(40, 54, 71, ${1 - mapMix})`;
         const own = person && person.get(system.label);
-        context.fillText(shortLabel(system.shown || system.label, 22) + (own ? ` · ${own.size}` : ''), projected.x, projected.y + radius + 9);
+        context.fillText(shortLabel(system.label, 22) + (own ? ` · ${own.size}` : ''), projected.x, projected.y + radius + 9);
     }
 
     function positionSunTarget(system, projected) {
@@ -2420,8 +2422,16 @@
         if (systemSeparator) systemSeparator.hidden = isGalaxy;
         if (breadcrumbCurrent) breadcrumbCurrent.hidden = isGalaxy;
         if (!galaxyUp) return;
-        if (isGalaxy) galaxyUp.setAttribute('aria-current', 'location');
-        else galaxyUp.removeAttribute('aria-current');
+        if (childSeparator) childSeparator.hidden = !modelChild;
+        if (childUp) {
+            childUp.hidden = !modelChild;
+            childUp.textContent = modelChild;
+        }
+        [[galaxyUp, isGalaxy && !modelChild], [childUp, isGalaxy]].forEach(([level, here]) => {
+            if (!level) return;
+            if (here) level.setAttribute('aria-current', 'location');
+            else level.removeAttribute('aria-current');
+        });
     }
 
     function showGalaxyLevel() {
@@ -2441,6 +2451,7 @@
             : total > 0
                 ? `${system.label} · ${formatGalaxyCount(total)}`
                 : system.label;
+        if (system.label === modelChild) breadcrumbCurrent.textContent = 'Überblick';
         breadcrumbCurrent.title = system.label;
         setGalaxyLevel(false);
     }
@@ -2574,6 +2585,7 @@
     }
 
     function clickSun(system) {
+        if (system.kind) { openSystem(system.label); return; }
         const same = centralNode
             && centralNode.kind === 'sun'
             && centralNode.system === system;
@@ -2671,6 +2683,7 @@
         window.clearTimeout(travelTimer);
         const system = systems.find((candidate) => candidate.label === label);
         if (!system) return;
+        if (system.enters !== undefined) { enterChild(system.enters); return; }
         centralNode = { kind: 'sun', system, opened: true };
         focusedSystem = system;
         highlightedEntity = null;
@@ -3323,7 +3336,7 @@
         targetTiltX = mapOn ? 1.5 : 0.58;
         targetTiltY = 0.14;
         if (reducedMotion.matches) tiltX = targetTiltX;
-        fitGalaxy();
+        goToTop();
     }
 
     // The shell's «Benutzer»: only what one person works with stands out. entries: {type: [entry, …]}, or null for all.
@@ -3342,15 +3355,17 @@
         fitGalaxy();
     }
 
-    /* A schema as in object-oriented programming. model is the class: {name, dimensions: [{name, many, fields: [[field, type], …]}]};
-       object is one instance: {name, values: {dimension: {field: value} or, for many, [{title, field: value}, …]}}.
-       The class stands in the middle with its dimensions around it. Without an object the fields show their types, with one their values. */
-    function modelDefinitions(model, object) {
-        const dimensions = model.dimensions;
-        const valuesOf = (dimension) => (object && object.values[dimension.name]) || (dimension.many ? [] : {});
+    /* A schema as in object-oriented programming. model is a class: {name, dimensions: [{name, many, fields: [[field, type], …]}],
+       child}; child is the class of what belongs to it, in the same form and with a plural: a therapist has clients. object is one
+       instance: {name, values: {dimension: {field: value} or, for many, [{title, field: value}, …]}, children: [{name, about, values}]}.
+       The class shows as one picture, both classes with their fields and types. An object shows with its children around it; a child
+       is entered and shows its own dimensions with their values. */
+    function modelPart(cls, object, kind) {
+        const dimensions = cls.dimensions;
+        const valuesOf = (dimension) => (object && (object.values || {})[dimension.name]) || (dimension.many ? [] : {});
         const said = (record, field) => (record[field] === undefined || record[field] === '' ? '—' : String(record[field]));
         const rowsOf = (dimension, record) => dimension.fields.map(([field]) => [field, said(record, field)]);
-        const kicker = object ? `Objekt ${object.name}` : `Klasse ${model.name}`;
+        const kicker = object ? `Objekt ${object.name}` : `Klasse ${cls.name}`;
         const extent = (dimension) => {
             const values = valuesOf(dimension);
             if (dimension.many) return `${values.length} ${values.length === 1 ? 'Eintrag' : 'Einträge'}`;
@@ -3358,7 +3373,7 @@
         };
         const fieldNodes = (dimension) => dimension.fields.map(([field, type]) => {
             const value = object ? said(valuesOf(dimension), field) : '';
-            const origin = ['Feld im Schema', [['Datentyp', type], ['Gehört zu', `${model.name}.${dimension.name}`]]];
+            const origin = ['Feld im Schema', [['Datentyp', type], ['Gehört zu', `${cls.name}.${dimension.name}`]]];
             return {
                 label: object ? `${field}: ${value}` : field,
                 panel: {
@@ -3376,8 +3391,7 @@
                 groups: [['Werte', rowsOf(dimension, record)]],
             },
         }));
-        const around = dimensions.map((dimension, index) => {
-            const angle = (index / dimensions.length) * Math.PI * 2 - Math.PI / 2;
+        const around = dimensions.map((dimension) => {
             let groups = [[dimension.many ? 'Felder je Eintrag' : 'Felder', dimension.fields]];
             if (object) {
                 groups = dimension.many
@@ -3385,46 +3399,136 @@
                     : [['Werte', rowsOf(dimension, valuesOf(dimension))]];
             }
             return {
-                x: Math.cos(angle) * 0.74,
-                y: 0,
-                z: Math.sin(angle) * 0.74,
                 label: dimension.name,
+                kind: 'dimension',
+                of: kind,
                 primary: true,
                 warm: false,
                 entities: object && dimension.many ? recordNodes(dimension) : fieldNodes(dimension),
                 panel: { kicker, title: dimension.name, groups },
             };
         });
-        return [{
-            x: 0,
-            y: 0,
-            z: 0,
-            label: model.name,
-            shown: object ? object.name : model.name,
+        const hub = {
+            label: object ? object.name : cls.name,
+            kind,
+            of: kind,
             primary: true,
             warm: true,
-            size: 12,
-            entities: dimensions.map((dimension) => ({ label: dimension.name, opens: dimension.name })),
-            links: dimensions.map((dimension) => ({ label: dimension.name, predicate: '' })),
+            size: kind === 'self' ? 12 : 10,
+            entities: [],
+            links: [],
             panel: {
-                kicker: object ? `Objekt der Klasse ${model.name}` : 'Klasse',
-                title: object ? object.name : model.name,
+                kicker: object ? `Objekt der Klasse ${cls.name}` : 'Klasse',
+                title: object ? object.name : cls.name,
                 groups: [['Dimensionen', dimensions.map((dimension) => [
                     dimension.name, object ? extent(dimension)
                         : `${dimension.many ? 'Liste, ' : ''}${dimension.fields.length} Felder`])]],
             },
-        }, ...around];
+        };
+        around.forEach((system) => joinHub(hub, system));
+        return { hub, around };
     }
 
-    // An open dimension stays open, so going from the class to an object shows the same fields with their values.
+    function joinHub(hub, system) {
+        hub.links.push({ label: system.label, predicate: '' });
+        hub.entities.push({ label: system.label, opens: system.label });
+    }
+
+    // Around a point of the disk: the whole ring, or the arc given by its start and length in turns.
+    function placeAround(list, x, z, radius, start = -0.25, turns = 1) {
+        list.forEach((system, index) => {
+            const angle = (start + (turns * (turns === 1 ? index : index + 0.5)) / list.length) * Math.PI * 2;
+            Object.assign(system, { x: x + Math.cos(angle) * radius, y: 0, z: z + Math.sin(angle) * radius });
+        });
+    }
+
+    function modelDefinitions({ model, object }, childName) {
+        const childClass = model.child;
+        const children = (object && object.children) || [];
+        const entered = children.find((child) => child.name === childName);
+        const middle = { x: 0, y: 0, z: 0 };
+        if (entered) {                                              // one child, with the way back to whom it belongs
+            const { hub, around } = modelPart(childClass, entered, 'child');
+            const owner = { label: object.name, kind: 'self', of: 'self', enters: '', primary: true, warm: true, size: 7, entities: [] };
+            joinHub(hub, owner);
+            hub.panel.groups.unshift(['Gehört zu', [[model.name, object.name]]]);
+            const ring = [...around, owner];
+            placeAround(ring, 0, 0, 0.74);
+            return [Object.assign(hub, middle), ...ring];
+        }
+        const { hub, around } = modelPart(model, object, 'self');
+        if (!childClass) {
+            placeAround(around, 0, 0, 0.74);
+            return [Object.assign(hub, middle), ...around];
+        }
+        if (object) {
+            const suns = children.map((child) => ({
+                label: child.name, kind: 'child', of: 'child', enters: child.name, primary: true, warm: true, size: 10, entities: [],
+            }));
+            suns.forEach((system) => joinHub(hub, system));
+            hub.panel.groups.unshift([childClass.plural, children.map((child) => [child.name, child.about || childClass.name])]);
+            const ring = [...suns, ...around];
+            placeAround(ring, 0, 0, 0.66);
+            return [Object.assign(hub, middle), ...ring];
+        }
+        const part = modelPart(childClass, null, 'child');          // the two classes side by side, joined
+        joinHub(hub, part.hub);
+        hub.panel.groups.unshift([childClass.plural, [[childClass.name, 'Liste, eigene Klasse']]]);
+        part.hub.panel.groups.unshift(['Gehört zu', [[model.name, 'genau einer Person']]]);
+        Object.assign(hub, { x: -0.5, y: 0, z: 0 });
+        placeAround(around, -0.5, 0, 0.44, 0.25, 0.5);
+        Object.assign(part.hub, { x: 0.36, y: 0, z: 0 });
+        placeAround(part.around, 0.36, 0, 0.56, 0.0625);
+        return [hub, part.hub, ...around, ...part.around];
+    }
+
+    let shownModel = null;
+    let modelChild = '';                                            // the child that is entered
+    let lastChild = '';
+    function enterChild(name) {
+        modelChild = name;
+        if (name) lastChild = name;
+        mountSystems(modelDefinitions(shownModel, name));
+        if (!reducedMotion.matches) zoom = name ? 0.7 : 1.5;        // one goes in, or comes out again
+        fitGalaxy();
+    }
+
+    function goToTop() {
+        if (modelChild) enterChild('');
+        else fitGalaxy();
+    }
+
+    // Opens a point also when it lies on the other level: a child from the top, the owner's dimension from within a child.
+    function openAnywhere(label) {
+        const children = (shownModel && shownModel.object && shownModel.object.children) || [];
+        if (children.some((child) => child.name === label)) {
+            if (label === modelChild) fitGalaxy();
+            else enterChild(label);
+            return;
+        }
+        if (modelChild && !systems.some((system) => system.label === label && system.enters === undefined)) enterChild('');
+        openSystem(label);
+    }
+
+    // What is open stays open when the class gives way to an object or back: the same dimension, with its types or its values.
     function setModel(model, object) {
         const key = model ? JSON.stringify([model, object || null]) : '';
         if (key === modelKey) return;
         modelKey = key;
+        shownModel = model ? { model, object: object || null } : null;
+        modelChild = '';
         if (!model) { loadLiveGalaxy(); return; }
-        const open = focusedSystem && focusedSystem.label;
-        mountSystems(modelDefinitions(model, object));
-        if (open && systems.some((system) => system.label === open && !isNodeHidden(system))) openSystem(open);
+        const was = focusedSystem && focusedSystem.kind ? focusedSystem : null;
+        const children = (object && object.children) || [];
+        if (was && was.of === 'child' && children.length) {
+            modelChild = (children.find((child) => child.name === lastChild) || children[0]).name;
+            lastChild = modelChild;
+        }
+        mountSystems(modelDefinitions(shownModel, modelChild));
+        const same = was && systems.find((system) => system.enters === undefined && !isNodeHidden(system) && system.of === was.of
+            && system.kind === was.kind && (was.kind !== 'dimension' || system.label === was.label));
+        if (same) openSystem(same.label);
+        else if (modelChild) enterChild('');
         else fitGalaxy();
     }
 
@@ -3437,8 +3541,9 @@
         zoomBy(factor) {
             setZoom(targetZoom * factor);
         },
-        fit: fitGalaxy,
-        open: openSystem,
+        fit: goToTop,
+        open: openAnywhere,
+        get child() { return modelChild; },
         systems,
         documents,
         version: searchVersion,
@@ -3472,9 +3577,10 @@
         galaxyUp.addEventListener('click', () => {
             // The result views (?version=2 to 4) have no levels of their own: back to the star view.
             if (searchVersion !== 1) window.location.assign(window.location.pathname);
-            else fitGalaxy();
+            else goToTop();
         });
     }
+    if (childUp) childUp.addEventListener('click', fitGalaxy);
     if (galaxySystemUp) {
         galaxySystemUp.addEventListener(
             'click', () => openSystem(galaxySystemUp.dataset.system));
@@ -3508,6 +3614,8 @@
             searchInput.focus();
         } else if (focusedSystem) {
             fitGalaxy();
+        } else if (modelChild) {
+            enterChild('');
         }
     });
     window.addEventListener('resize', restart);

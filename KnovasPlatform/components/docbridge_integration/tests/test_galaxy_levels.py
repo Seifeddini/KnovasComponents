@@ -63,20 +63,45 @@ def test_a_schema_holds_only_its_types_and_leaves_an_open_type():
     assert heard == ["Mandate", ""]
 
 
+MODEL = """
+      const G = window.cortexGalaxy, title = () => document.getElementById('galaxyEntityTitle').textContent, heard = []; G.onLevel = (l) => heard.push(l);
+      const labels = () => G.systems.map((s) => s.label), nodes = (l) => G.systems.find((s) => s.label === l).entityNodes.map((n) => n.label);
+      const model = { name: 'Therapeut', dimensions: [{ name: 'Profil', fields: [['Funktion', 'Text']] }],
+        child: { name: 'Client', plural: 'Clients', dimensions: [{ name: 'Stammdaten', fields: [['Jahrgang', 'Zahl'], ['Sprache', 'Text']] },
+                                                                 { name: 'Diagnosen', many: true, fields: [['Code', 'Code']] }] } };
+      const lena = { name: 'Lena H.', values: { Profil: { Funktion: 'Leitung' } }, children: [
+        { name: 'Miriam K.', values: { Stammdaten: { Jahrgang: '1988' }, Diagnosen: [{ title: 'F32.1', Code: 'F32.1' }] } }, { name: 'Stefan R.', values: {} }] };
+"""
+
+
 @needs_node
-def test_a_schema_is_a_class_and_a_person_an_object_of_it():
-    got = _boot("""
-      const G = window.cortexGalaxy, title = () => document.getElementById('galaxyEntityTitle').textContent;
-      const nodes = (l) => G.systems.find((s) => s.label === l).entityNodes.map((n) => n.label), heard = []; G.onLevel = (l) => heard.push(l);
-      const model = { name: 'Client', dimensions: [{ name: 'Stammdaten', fields: [['Jahrgang', 'Zahl'], ['Sprache', 'Text']] },
-                                                   { name: 'Diagnosen', many: true, fields: [['Code', 'Code']] }] };
-      G.setModel(model); const asClass = [G.systems.map((s) => s.label), nodes('Stammdaten'), nodes('Diagnosen')]; G.open('Stammdaten');
-      G.setModel(model, { name: 'Miriam K.', values: { Stammdaten: { Jahrgang: '1988' }, Diagnosen: [{ title: 'F32.1', Code: 'F32.1' }] } });
-      out([asClass, G.systems[0].shown, nodes('Stammdaten'), nodes('Diagnosen'), heard[heard.length - 1], title()]);
+def test_a_schema_is_a_class_with_the_class_that_belongs_to_it():
+    labels, fields, top = _boot(MODEL + """
+      G.setModel(model); const all = labels(), fields = [nodes('Stammdaten'), nodes('Diagnosen'), nodes('Therapeut')];
+      G.setModel(model, lena); out([all, fields, labels()]);
     """)
-    assert got[0] == [["Client", "Stammdaten", "Diagnosen"], ["Jahrgang", "Sprache"], ["Code"]]
-    assert got[1:4] == ["Miriam K.", ["Jahrgang: 1988", "Sprache: —"], ["F32.1"]]
-    assert got[4:] == ["Stammdaten", "Stammdaten"]                      # the open dimension stays open
+    assert labels == ["Therapeut", "Client", "Profil", "Stammdaten", "Diagnosen"]
+    assert fields == [["Jahrgang", "Sprache"], ["Code"], ["Profil", "Client"]]
+    assert top == ["Lena H.", "Miriam K.", "Stefan R.", "Profil"]
+
+
+@needs_node
+def test_a_child_is_entered_and_left_again():
+    got = _boot(MODEL + """
+      G.setModel(model, lena); G.open('Miriam K.'); const inside = [G.child, labels(), nodes('Stammdaten'), nodes('Diagnosen')];
+      G.open('Stefan R.'); const next = G.child; G.open('Profil'); const own = [G.child, title()]; G.open('Stefan R.'); G.fit(); out([inside, next, own, G.child]);
+    """)
+    assert got[0] == ["Miriam K.", ["Miriam K.", "Stammdaten", "Diagnosen", "Lena H."], ["Jahrgang: 1988", "Sprache: —"], ["F32.1"]]
+    assert got[1:] == ["Stefan R.", ["", "Profil"], ""]
+
+
+@needs_node
+def test_an_open_dimension_stays_open_from_the_class_to_an_object_and_back():
+    got = _boot(MODEL + """
+      const at = () => [G.child, heard[heard.length - 1], title()];
+      G.setModel(model); G.open('Diagnosen'); G.setModel(model, lena); const object = at(); G.setModel(model); out([object, at()]);
+    """)
+    assert got == [["Miriam K.", "Diagnosen", "Diagnosen"], ["", "Diagnosen", "Diagnosen"]]
 
 
 @needs_node

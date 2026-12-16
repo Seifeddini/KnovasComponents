@@ -80,8 +80,8 @@
     function showChats(on) { chats.hidden = !on; side.hidden = on; }
     /* Two levels (Carl, 16 Dec 2026): «Schema» is the whole; «Benutzer» is «Link» and «Brain» for one person, found with the
        search at the top. Who there is comes from the overview's people; what a person uses from its `people_usage`:
-       [{name, role, modules: {module: what}, entries: {type: [entry, …]}, values}]. Where the schema has a `model` (a class, see
-       setModel in point_cloud_mockup.js), «Benutzer» is one object of it and `values` are its values. The Platform does not count that yet, and the view says so. */
+       [{name, role, modules: {module: what}, entries: {type: [entry, …]}, values, children}]. Where the schema has a `model` (a class, see
+       setModel in point_cloud_mockup.js), «Benutzer» is one object of it, with its `values` and the `children` that belong to it. The Platform does not count that yet, and the view says so. */
     var byUser = false, who = '', levels = $('[data-shell-levels]'), find = $('[data-shell-find]');
     var findQ = $('[data-shell-find-q]'), findList = $('[data-shell-find-list]');
     try { who = sessionStorage.getItem('kn-user') || ''; byUser = sessionStorage.getItem('kn-level') === 'user'; } catch (e) { /* no storage: not kept */ }
@@ -94,10 +94,10 @@
         var all = people();
         return all.filter(function (p) { return p.name === who; })[0] || all[0] || null;
     }
-    function setLevel(user, name) {
+    function setLevel(user, name, place) {
         byUser = user; if (name) who = name;
         try { sessionStorage.setItem('kn-level', user ? 'user' : 'schema'); if (name) sessionStorage.setItem('kn-user', name); } catch (e) { /* not kept */ }
-        if (stage.hidden) go('#link'); else showLevel();
+        if (place || stage.hidden) go(place || '#link'); else showLevel();
     }
     function showLevel() {
         Array.prototype.forEach.call(levels.children, function (b) {
@@ -153,7 +153,17 @@
         t.appendChild(el('strong', name)); t.appendChild(el('span', sub)); n.appendChild(tile); n.appendChild(t); return n;
     }
     function findable() {
-        if (byUser) return people().map(function (p) { return { name: p.name, sub: p.role || '', line: function () { return personLine(p); }, go: function () { setLevel(true, p.name); } }; });
+        if (byUser) {
+            var sub = ((schema() || {}).model || {}).child, all = people();
+            return all.map(function (p) { return { name: p.name, sub: p.role || '', line: function () { return personLine(p); }, go: function () { setLevel(true, p.name); } }; })
+                .concat(!sub ? [] : all.reduce(function (list, p) {         // and who belongs to them: found by name, opened in the Brain
+                    return list.concat((p.children || []).map(function (c) {
+                        var about = sub.name + ' von ' + p.name;
+                        return { name: c.name, sub: about, line: function () { return personLine({ name: c.name, role: about }); },
+                                 go: function () { openNext = function () { var g = galaxyApi(); if (g) g.open(c.name); }; setLevel(true, p.name, '#brain'); } };
+                    }));
+                }, []));
+        }
         return schemas().map(function (s) {
             var sub = (s.about || 'Schema') + (s === schema() ? ', aktiv' : '');
             return { name: schemaName(s), sub: sub, line: function () { return findLine(schemaName(s), sub, 'template'); }, go: function () { useSchema(s.id); } };
@@ -251,13 +261,27 @@
         try { g = frame.contentWindow.cortexGalaxy; } catch (e) { /* not loaded yet */ }
         if (!g) { drawSide([]); return; }
         var p = person(), own = p && p.entries, types = (schema() || {}).types;
-        var model = (schema() || {}).model, values = model && p && p.values;
+        var model = (schema() || {}).model;
+        var whole = { title: 'Brain', note: p && !own && !p.values ? 'Womit eine Person arbeitet, wird noch nicht erfasst. Sie sehen alles.' : '',
+                      items: [{ name: 'Ganze Galaxie', on: !level && !g.child, open: function () { g.fit(); } }] };
+        if (model) { drawSide([whole].concat(sideModel(g, model, p && p.values ? p : null))); return; }
         var shown = g.systems.filter(function (s) { return s.label && (!types || types.indexOf(s.label) >= 0); });
-        drawSide([{ title: 'Brain', note: p && !own && !p.values ? 'Womit eine Person arbeitet, wird noch nicht erfasst. Sie sehen alles.' : '',
-                    items: [{ name: 'Ganze Galaxie', on: !level, open: function () { g.fit(); } }] },
-                  { title: !model ? 'Typen' : values ? 'Objekt ' + p.name : 'Klasse ' + model.name, note: shown.length ? '' : 'Noch keine Typen.', items: shown.map(function (s) {
-                      return { name: s.shown || s.label, on: level === s.label, count: values ? (Array.isArray(values[s.label]) ? values[s.label].length : undefined) : own ? (own[s.label] || []).length : undefined, away: !!own && !own[s.label], open: function () { g.open(s.label); } };
-                  }) }]);
+        drawSide([whole, { title: 'Typen', note: shown.length ? '' : 'Noch keine Typen.', items: shown.map(function (s) {
+            return { name: s.label, on: level === s.label, count: own ? (own[s.label] || []).length : undefined, away: !!own && !own[s.label], open: function () { g.open(s.label); } };
+        }) }]);
+    }
+    // A schema that is a class: the class and the one that belongs to it, or one person, theirs, and the one that is entered.
+    function sideModel(g, model, p) {
+        function item(name, values) { return { name: name, on: level === name, count: Array.isArray(values) ? values.length : undefined, open: function () { g.open(name); } }; }
+        function dims(cls, values) { return cls.dimensions.map(function (d) { return item(d.name, (values || {})[d.name]); }); }
+        var sub = model.child;
+        if (!p) return [{ title: 'Klasse ' + model.name, items: [item(model.name)].concat(dims(model)) }]
+            .concat(sub ? [{ title: 'Klasse ' + sub.name, items: [item(sub.name)].concat(dims(sub)) }] : []);
+        var all = p.children || [], now = all.filter(function (c) { return c.name === g.child; })[0];
+        var groups = [{ title: model.name, items: [item(p.name)].concat(now ? [] : dims(model, p.values)) }];
+        if (sub) groups.push({ title: sub.plural, items: all.map(function (c) { var i = item(c.name); i.on = c === now; return i; }) });
+        if (now) groups.push({ title: sub.name + ' ' + now.name, items: dims(sub, now.values) });
+        return groups;
     }
     function sideBuilder() {
         drawSide([{ title: 'Builder', items: [['zugriff', 'Datenzugriff'], ['personen', 'Personen und Agenten']].map(function (t) {
@@ -295,7 +319,7 @@
             g.setMap(stage.classList.contains('is-link'));
             var p = person();
             var s = schema(), one = person();
-            if (s && s.model) g.setModel(s.model, one && one.values ? { name: one.name, values: one.values } : null);
+            if (s && s.model) g.setModel(s.model, one && one.values ? { name: one.name, values: one.values, children: one.children } : null);
             if (data) g.setTypes((schema() || {}).types || null);
             if (data || !byUser) g.setPerson(p && p.entries ? p.entries : null);
         } catch (e) { /* not loaded yet */ }
@@ -654,7 +678,7 @@
             sides[way].sort(function (a, b) { return (a.away ? 1 : 0) - (b.away ? 1 : 0); });
         });
         if (p1 && !p1.modules && !why) map.appendChild(el('p', 'Welche Module eine Person nutzt, wird noch nicht erfasst. Sie sehen alle.', 'kl-note'));
-        [['in', 'Input', p1 ? 'zu ' + p1.name : 'geht ins Brain'], ['out', 'Output', p1 ? 'zu ' + p1.name : 'kommt aus dem Brain']].forEach(function (w, side) {
+        [['in', 'Input', p1 ? 'von ' + p1.name : 'geht ins Brain'], ['out', 'Output', p1 ? 'für ' + p1.name : 'kommt aus dem Brain']].forEach(function (w, side) {
             var col = el('section', null, 'kl-col kl-col-' + w[0]), h = el('h2', w[1]); h.appendChild(el('span', w[2])); col.appendChild(h);
             var list = el('div', null, 'kl-list'); col.appendChild(list);
             sides[w[0]].forEach(function (p, i) { var n = partNode(p, i); n.klPart = p; list.appendChild(n); });
