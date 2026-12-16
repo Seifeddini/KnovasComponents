@@ -64,6 +64,22 @@ def test_a_schema_holds_only_its_types_and_leaves_an_open_type():
 
 
 @needs_node
+def test_a_schema_is_a_class_and_a_person_an_object_of_it():
+    got = _boot("""
+      const G = window.cortexGalaxy, title = () => document.getElementById('galaxyEntityTitle').textContent;
+      const nodes = (l) => G.systems.find((s) => s.label === l).entityNodes.map((n) => n.label), heard = []; G.onLevel = (l) => heard.push(l);
+      const model = { name: 'Client', dimensions: [{ name: 'Stammdaten', fields: [['Jahrgang', 'Zahl'], ['Sprache', 'Text']] },
+                                                   { name: 'Diagnosen', many: true, fields: [['Code', 'Code']] }] };
+      G.setModel(model); const asClass = [G.systems.map((s) => s.label), nodes('Stammdaten'), nodes('Diagnosen')]; G.open('Stammdaten');
+      G.setModel(model, { name: 'Miriam K.', values: { Stammdaten: { Jahrgang: '1988' }, Diagnosen: [{ title: 'F32.1', Code: 'F32.1' }] } });
+      out([asClass, G.systems[0].shown, nodes('Stammdaten'), nodes('Diagnosen'), heard[heard.length - 1], title()]);
+    """)
+    assert got[0] == [["Client", "Stammdaten", "Diagnosen"], ["Jahrgang", "Sprache"], ["Code"]]
+    assert got[1:4] == ["Miriam K.", ["Jahrgang: 1988", "Sprache: —"], ["F32.1"]]
+    assert got[4:] == ["Stammdaten", "Stammdaten"]                      # the open dimension stays open
+
+
+@needs_node
 def test_link_shows_the_whole_galaxy_and_brain_gives_the_controls_back():
     on, off = _boot("""
       const root = document.documentElement = { classList: document.body.classList };

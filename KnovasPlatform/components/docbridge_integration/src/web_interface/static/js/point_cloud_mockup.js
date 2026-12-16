@@ -60,6 +60,7 @@
     let mapOn = false;
     let person = null;       // {type: Set of labels}: what one person works with; null: everything
     let personLabels = null;
+    let modelKey = '';       // the schema's class (and object) that is shown; '': the live types
     let schemaTypes = null;  // Set of type labels the schema holds; null: all
     let mapMix = 0;
     let focusedSystem = null;
@@ -1114,7 +1115,23 @@
         entityType.textContent = system.label;
         entityTitle.textContent = entity.label;
         entityFields.replaceChildren();
-        detailGroups(system, entity).forEach(([heading, rows]) => {
+        renderGroups(detailGroups(system, entity));
+        renderDocuments(system, entity);
+        renderHistory(system, entity);
+        entityPanel.hidden = false;
+        documentsPanel.hidden = false;
+        historyPanel.hidden = false;
+        entityTabs.hidden = false;
+        setDetailTab('fields');
+        window.requestAnimationFrame(() => {
+            entityPanel.classList.add('open');
+            documentsPanel.classList.add('open');
+            historyPanel.classList.add('open');
+        });
+    }
+
+    function renderGroups(groups) {
+        groups.forEach(([heading, rows]) => {
             const section = document.createElement('section');
             section.className = 'galaxy-field-group';
             const title = document.createElement('h3');
@@ -1136,18 +1153,19 @@
             section.append(title, table);
             entityFields.appendChild(section);
         });
-        renderDocuments(system, entity);
-        renderHistory(system, entity);
-        entityPanel.hidden = false;
-        documentsPanel.hidden = false;
-        historyPanel.hidden = false;
-        entityTabs.hidden = false;
-        setDetailTab('fields');
-        window.requestAnimationFrame(() => {
-            entityPanel.classList.add('open');
-            documentsPanel.classList.add('open');
-            historyPanel.classList.add('open');
-        });
+    }
+
+    // A schema's class or one object of it: only what it says, without the controls of live entries.
+    function showModelPanel({ kicker, title, groups }) {
+        if (!entityPanel || !entityType || !entityTitle || !entityFields) return;
+        entityType.textContent = kicker;
+        entityTitle.textContent = title;
+        entityFields.replaceChildren();
+        if (documentsPanel) documentsPanel.hidden = true;
+        if (historyPanel) historyPanel.hidden = true;
+        if (entityTabs) entityTabs.hidden = true;
+        renderGroups(groups);
+        revealDetailPanel();
     }
 
     function hideEntityPanel() {
@@ -1245,7 +1263,7 @@
         context.textBaseline = 'top';
         context.fillStyle = `rgba(40, 54, 71, ${1 - mapMix})`;
         const own = person && person.get(system.label);
-        context.fillText(shortLabel(system.label, 22) + (own ? ` · ${own.size}` : ''), projected.x, projected.y + radius + 9);
+        context.fillText(shortLabel(system.shown || system.label, 22) + (own ? ` · ${own.size}` : ''), projected.x, projected.y + radius + 9);
     }
 
     function positionSunTarget(system, projected) {
@@ -2662,6 +2680,7 @@
         connectionPopover.hidden = true;
         showBreadcrumb(system);
         setZoom(2.65);
+        if (system.panel) { showModelPanel(system.panel); return; }
         loadChildLinks(system);
         showTypeDetails(system);
     }
@@ -2671,6 +2690,7 @@
         const entity = system && system.entityNodes.find(
             (candidate) => candidate.label === entityLabel);
         if (!system || !entity) return;
+        if (entity.opens) { openSystem(entity.opens); return; }
         const index = system.entityNodes.indexOf(entity);
         centralNode = {
             kind: 'entity',
@@ -2687,7 +2707,8 @@
         connectionPopover.hidden = true;
         showEntityBreadcrumb(system, entity);
         loadEntityRelated(entity);
-        if (entity.id) showEntityDetails(system, entity);
+        if (entity.panel) showModelPanel(entity.panel);
+        else if (entity.id) showEntityDetails(system, entity);
         else renderEntityPanel(system, entity);
         setZoom(1.7);
     }
@@ -3321,7 +3342,94 @@
         fitGalaxy();
     }
 
+    /* A schema as in object-oriented programming. model is the class: {name, dimensions: [{name, many, fields: [[field, type], …]}]};
+       object is one instance: {name, values: {dimension: {field: value} or, for many, [{title, field: value}, …]}}.
+       The class stands in the middle with its dimensions around it. Without an object the fields show their types, with one their values. */
+    function modelDefinitions(model, object) {
+        const dimensions = model.dimensions;
+        const valuesOf = (dimension) => (object && object.values[dimension.name]) || (dimension.many ? [] : {});
+        const said = (record, field) => (record[field] === undefined || record[field] === '' ? '—' : String(record[field]));
+        const rowsOf = (dimension, record) => dimension.fields.map(([field]) => [field, said(record, field)]);
+        const kicker = object ? `Objekt ${object.name}` : `Klasse ${model.name}`;
+        const extent = (dimension) => {
+            const values = valuesOf(dimension);
+            if (dimension.many) return `${values.length} ${values.length === 1 ? 'Eintrag' : 'Einträge'}`;
+            return `${dimension.fields.filter(([field]) => said(values, field) !== '—').length} von ${dimension.fields.length} Feldern`;
+        };
+        const fieldNodes = (dimension) => dimension.fields.map(([field, type]) => {
+            const value = object ? said(valuesOf(dimension), field) : '';
+            const origin = ['Feld im Schema', [['Datentyp', type], ['Gehört zu', `${model.name}.${dimension.name}`]]];
+            return {
+                label: object ? `${field}: ${value}` : field,
+                panel: {
+                    kicker: `${kicker} · ${dimension.name}`,
+                    title: field,
+                    groups: object ? [['Wert', [[field, value]]], origin] : [origin],
+                },
+            };
+        });
+        const recordNodes = (dimension) => valuesOf(dimension).map((record) => ({
+            label: record.title,
+            panel: {
+                kicker: `${kicker} · ${dimension.name}`,
+                title: record.title,
+                groups: [['Werte', rowsOf(dimension, record)]],
+            },
+        }));
+        const around = dimensions.map((dimension, index) => {
+            const angle = (index / dimensions.length) * Math.PI * 2 - Math.PI / 2;
+            let groups = [[dimension.many ? 'Felder je Eintrag' : 'Felder', dimension.fields]];
+            if (object) {
+                groups = dimension.many
+                    ? valuesOf(dimension).map((record) => [record.title, rowsOf(dimension, record)])
+                    : [['Werte', rowsOf(dimension, valuesOf(dimension))]];
+            }
+            return {
+                x: Math.cos(angle) * 0.74,
+                y: 0,
+                z: Math.sin(angle) * 0.74,
+                label: dimension.name,
+                primary: true,
+                warm: false,
+                entities: object && dimension.many ? recordNodes(dimension) : fieldNodes(dimension),
+                panel: { kicker, title: dimension.name, groups },
+            };
+        });
+        return [{
+            x: 0,
+            y: 0,
+            z: 0,
+            label: model.name,
+            shown: object ? object.name : model.name,
+            primary: true,
+            warm: true,
+            size: 12,
+            entities: dimensions.map((dimension) => ({ label: dimension.name, opens: dimension.name })),
+            links: dimensions.map((dimension) => ({ label: dimension.name, predicate: '' })),
+            panel: {
+                kicker: object ? `Objekt der Klasse ${model.name}` : 'Klasse',
+                title: object ? object.name : model.name,
+                groups: [['Dimensionen', dimensions.map((dimension) => [
+                    dimension.name, object ? extent(dimension)
+                        : `${dimension.many ? 'Liste, ' : ''}${dimension.fields.length} Felder`])]],
+            },
+        }, ...around];
+    }
+
+    // An open dimension stays open, so going from the class to an object shows the same fields with their values.
+    function setModel(model, object) {
+        const key = model ? JSON.stringify([model, object || null]) : '';
+        if (key === modelKey) return;
+        modelKey = key;
+        if (!model) { loadLiveGalaxy(); return; }
+        const open = focusedSystem && focusedSystem.label;
+        mountSystems(modelDefinitions(model, object));
+        if (open && systems.some((system) => system.label === open && !isNodeHidden(system))) openSystem(open);
+        else fitGalaxy();
+    }
+
     window.cortexGalaxy = {
+        setModel,
         setPerson,
         setTypes,
         setMap,
@@ -3536,6 +3644,7 @@
     }
 
     function applyLiveLayers() {
+        if (modelKey) return;
         focusedSystem = null;
         centralNode = null;
         selectedEntity = null;
@@ -3666,7 +3775,7 @@
             chooseGalaxyTop();
             applyLiveLayers();
         } catch (err) {
-            mountSystems(systemDefinitions);
+            if (!modelKey) mountSystems(systemDefinitions);
         }
     }
     reducedMotion.addEventListener('change', restart);

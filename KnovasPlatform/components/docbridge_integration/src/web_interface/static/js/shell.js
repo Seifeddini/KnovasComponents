@@ -80,7 +80,8 @@
     function showChats(on) { chats.hidden = !on; side.hidden = on; }
     /* Two levels (Carl, 16 Dec 2026): «Schema» is the whole; «Benutzer» is «Link» and «Brain» for one person, found with the
        search at the top. Who there is comes from the overview's people; what a person uses from its `people_usage`:
-       [{name, role, modules: {module: what}, entries: {type: [entry, …]}}]. The Platform does not count that yet, and the view says so. */
+       [{name, role, modules: {module: what}, entries: {type: [entry, …]}, values}]. Where the schema has a `model` (a class, see
+       setModel in point_cloud_mockup.js), «Benutzer» is one object of it and `values` are its values. The Platform does not count that yet, and the view says so. */
     var byUser = false, who = '', levels = $('[data-shell-levels]'), find = $('[data-shell-find]');
     var findQ = $('[data-shell-find-q]'), findList = $('[data-shell-find-list]');
     try { who = sessionStorage.getItem('kn-user') || ''; byUser = sessionStorage.getItem('kn-level') === 'user'; } catch (e) { /* no storage: not kept */ }
@@ -250,11 +251,12 @@
         try { g = frame.contentWindow.cortexGalaxy; } catch (e) { /* not loaded yet */ }
         if (!g) { drawSide([]); return; }
         var p = person(), own = p && p.entries, types = (schema() || {}).types;
+        var model = (schema() || {}).model, values = model && p && p.values;
         var shown = g.systems.filter(function (s) { return s.label && (!types || types.indexOf(s.label) >= 0); });
-        drawSide([{ title: 'Brain', note: p && !own ? 'Womit eine Person arbeitet, wird noch nicht erfasst. Sie sehen alles.' : '',
+        drawSide([{ title: 'Brain', note: p && !own && !p.values ? 'Womit eine Person arbeitet, wird noch nicht erfasst. Sie sehen alles.' : '',
                     items: [{ name: 'Ganze Galaxie', on: !level, open: function () { g.fit(); } }] },
-                  { title: 'Typen', note: shown.length ? '' : 'Noch keine Typen.', items: shown.map(function (s) {
-                      return { name: s.label, on: level === s.label, count: own ? (own[s.label] || []).length : undefined, away: !!own && !own[s.label], open: function () { g.open(s.label); } };
+                  { title: !model ? 'Typen' : values ? 'Objekt ' + p.name : 'Klasse ' + model.name, note: shown.length ? '' : 'Noch keine Typen.', items: shown.map(function (s) {
+                      return { name: s.shown || s.label, on: level === s.label, count: values ? (Array.isArray(values[s.label]) ? values[s.label].length : undefined) : own ? (own[s.label] || []).length : undefined, away: !!own && !own[s.label], open: function () { g.open(s.label); } };
                   }) }]);
     }
     function sideBuilder() {
@@ -292,6 +294,8 @@
             g.onLevel = function (label) { level = label; setTimeout(sideBrain, 0); };   // after the galaxy has its new types
             g.setMap(stage.classList.contains('is-link'));
             var p = person();
+            var s = schema(), one = person();
+            if (s && s.model) g.setModel(s.model, one && one.values ? { name: one.name, values: one.values } : null);
             if (data) g.setTypes((schema() || {}).types || null);
             if (data || !byUser) g.setPerson(p && p.entries ? p.entries : null);
         } catch (e) { /* not loaded yet */ }
@@ -548,14 +552,14 @@
     function mindmapPreview() {
         var NS = 'http://www.w3.org/2000/svg', s = document.createElementNS(NS, 'svg');
         s.setAttribute('viewBox', '0 0 400 250'); s.setAttribute('class', 'kl-mind'); s.setAttribute('role', 'img');
-        s.setAttribute('aria-label', 'Mindmap: Patientin Miriam K. mit sechs verbundenen Einträgen');
+        s.setAttribute('aria-label', 'Mindmap: Client Miriam K. mit sechs verbundenen Einträgen');
         function add(tag, at, text) {
             var n = document.createElementNS(NS, tag); Object.keys(at).forEach(function (k) { n.setAttribute(k, at[k]); });
             if (text) n.textContent = text;
             s.appendChild(n);
         }
         var nodes = [[72, 40, 'Lena Hofmann', 'Therapeutin'], [72, 125, 'Behandlungsplan', 'Dokument'], [72, 210, '6. Jan., 09:00', 'Termin'],
-                     [328, 40, 'Verhaltenstherapie', 'Behandlung'], [328, 125, 'Sitzung 14', 'Sitzung'], [328, 210, 'Muster Kasse', 'Kostenträger']];
+                     [328, 40, 'F32.1', 'Diagnose'], [328, 125, 'Sitzung 14', 'Sitzung'], [328, 210, 'PHQ-9: 6', 'Befund']];
         nodes.forEach(function (n) {
             var side = n[0] < 200 ? -1 : 1;
             add('path', { 'class': 'kl-mind-line', d: 'M200,125 C' + (200 + side * 75) + ',125 ' + (200 + side * 40) + ',' + n[1] + ' ' + (n[0] - side * 58) + ',' + n[1] });
@@ -565,13 +569,13 @@
             add('text', { x: n[0], y: n[1] - 2 }, n[2]); add('text', { x: n[0], y: n[1] + 12, 'class': 'kl-mind-type' }, n[3]);
         });
         add('rect', { 'class': 'kl-mind-core', x: 146, y: 101, width: 108, height: 48, rx: 16 });
-        add('text', { x: 200, y: 122, 'class': 'kl-mind-main' }, 'Miriam K.'); add('text', { x: 200, y: 138, 'class': 'kl-mind-main kl-mind-type' }, 'Patientin');
+        add('text', { x: 200, y: 122, 'class': 'kl-mind-main' }, 'Miriam K.'); add('text', { x: 200, y: 138, 'class': 'kl-mind-main kl-mind-type' }, 'Client');
         return s;
     }
     function historyPreview() {
         var ol = el('ol', null, 'kl-log');
         [['Heute, 14:02', 'Termin auf 6. Januar gesetzt', 'Lena Hofmann'], ['Heute, 09:41', 'Verlaufsnotiz verknüpft', 'Assistent'],
-         ['Gestern, 16:20', 'Kostenträger ergänzt', 'Assistent'], ['12. Dez., 11:05', 'Behandlung eröffnet', 'Lena Hofmann']].forEach(function (e) {
+         ['Gestern, 16:20', 'Diagnose F32.1 ergänzt', 'Assistent'], ['12. Dez., 11:05', 'Behandlung eröffnet', 'Lena Hofmann']].forEach(function (e) {
             var li = el('li'); li.appendChild(el('span', e[0])); li.appendChild(el('strong', e[1])); li.appendChild(el('span', e[2])); ol.appendChild(li);
         });
         return ol;
@@ -650,7 +654,7 @@
             sides[way].sort(function (a, b) { return (a.away ? 1 : 0) - (b.away ? 1 : 0); });
         });
         if (p1 && !p1.modules && !why) map.appendChild(el('p', 'Welche Module eine Person nutzt, wird noch nicht erfasst. Sie sehen alle.', 'kl-note'));
-        [['in', 'Input', p1 ? 'von ' + p1.name : 'geht ins Brain'], ['out', 'Output', p1 ? 'für ' + p1.name : 'kommt aus dem Brain']].forEach(function (w, side) {
+        [['in', 'Input', p1 ? 'zu ' + p1.name : 'geht ins Brain'], ['out', 'Output', p1 ? 'zu ' + p1.name : 'kommt aus dem Brain']].forEach(function (w, side) {
             var col = el('section', null, 'kl-col kl-col-' + w[0]), h = el('h2', w[1]); h.appendChild(el('span', w[2])); col.appendChild(h);
             var list = el('div', null, 'kl-list'); col.appendChild(list);
             sides[w[0]].forEach(function (p, i) { var n = partNode(p, i); n.klPart = p; list.appendChild(n); });
