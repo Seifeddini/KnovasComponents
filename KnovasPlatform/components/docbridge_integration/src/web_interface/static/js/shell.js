@@ -14,6 +14,7 @@
     var $ = function (sel) { return root.querySelector(sel); };
     var main = $('[data-chat-main]'), view = $('[data-shell-view="builder"]'), body = $('[data-bb-body]');
     var overlay = $('[data-shell-search]');
+    var SIGNED_API = '/builder/api/signed-components', signed = null, paintFlows = null;   // null: switched off
     var data = null, loading = null, modelsList = null, step = 'fluesse', openGroup = null, folded = {};
 
     function el(tag, text, cls) {
@@ -153,7 +154,7 @@
         if (data) return Promise.resolve(data);
         if (loading) return loading;
         body.textContent = ''; body.appendChild(el('p', 'Wird aus dem Brain gelesen …', 'bb-muted'));
-        loading = Promise.all([get(root.getAttribute('data-overview-api')), get(root.getAttribute('data-models-api'))])
+        loading = Promise.all([get(root.getAttribute('data-overview-api')), get(root.getAttribute('data-models-api')), get(SIGNED_API)])
             .then(function (r) {
                 loading = null;
                 if (r[0].status !== 200) {
@@ -161,6 +162,7 @@
                         'Der Brain Builder konnte nicht gelesen werden.' } };
                 } else data = r[0].data;
                 modelsList = r[1].status === 200 ? (r[1].data.models || []) : null;
+                signed = r[2].status === 200 ? r[2].data.components : null;
                 return data;
             });
         return loading;
@@ -209,9 +211,9 @@
     // The flow graph (Siran, 14 Dec, after Carl's flow dashboard): columns for the company's systems, the components at
     // each site (Knovas Link the one door, the Jira connector and the sync component behind it), Knovas and the
     // models; curved edges coloured by the state of the part that carries them. Read-only; changes go through cards.
-    var EDGE = { ok: '#34d399', warn: '#fbbf24', bad: '#f87171', off: '#64748b', core: '#38bdf8' };
+    var EDGE = { ok: '#34d399', warn: '#fbbf24', bad: '#f87171', off: '#64748b', core: '#38bdf8', sig: '#4cc9f0' };
     var COLS = ['Ihre Systeme', 'Komponenten', 'Knovas Link', 'Knovas (Schweiz)', 'Sprachmodelle'];
-    function flowGraph(comps, sources, models) {
+    function flowGraph(comps, sources, models, own) {
         var W = 178, GAP = 64, H = 48, ROW = 62, PAD = 16, TITLE = 30;
         var x = function (col) { return PAD + col * (W + GAP); };
         var nodes = [], edges = [], groups = [], used = {};
@@ -260,10 +262,35 @@
             y += TITLE + 10;
         });
         sources.forEach(function (src) { if (!used[src.key]) { node(0, y, src.name || src.key, src.kind + ' · keine Komponente', null, null, 'ext'); y += ROW; } });
+        // Signed components (BB-01) that had traffic: what they read from, the component, what they write to. A peer
+        // named «knovas» is Knovas itself; one that several components name is drawn once.
+        if (own.length) {
+            var ownTop = y - TITLE + 4, peers = {}, ownBottom = y;
+            own.forEach(function (c) {
+                var ends = { 'in': [], out: [] }, top = y;
+                var st = c.state === 'live' ? 'sig' : 'off';
+                c.hops.forEach(function (h) { ends[h.direction].push(h); });
+                var rows = Math.max(1, ends['in'].length, ends.out.length);
+                var n = node(1, top + (rows - 1) * ROW / 2, c.name, 'signiert · ' + c.signature.slice(-4), st, c.name + ' · ' + c.state_label, 'signed');
+                n.open = function () { signedCard(c.id); };
+                ['in', 'out'].forEach(function (way) {
+                    ends[way].forEach(function (h, i) {
+                        if (h.peer === 'knovas') { core.pending.push([n, st, way === 'in']); return; }
+                        var col = way === 'in' ? 0 : 2, id = way + h.peer;
+                        var p = peers[id] = peers[id] || node(col, top + i * ROW, h.peer, 'laut Komponente', null, null, 'ext');
+                        edges.push(way === 'in' ? [p, n, st] : [n, p, st]);
+                    });
+                });
+                ownBottom = n.y + H;
+                y += rows * ROW;
+            });
+            groups.push({ c0: 1, c1: 1, top: ownTop, title: 'Signierte Komponenten', bottom: ownBottom + 12 });
+            y += 10;
+        }
         var bottom = Math.max(y, PAD + TITLE + ROW * Math.max(1, models.length));
         var mid = (PAD + TITLE + bottom - ROW) / 2;
         var kn = node(3, mid, 'Knovas (Schweiz)', 'Brain, Chat und Agenten', null, null, 'core');
-        core.pending.forEach(function (p) { edges.push([p[0], kn, p[1]]); });
+        core.pending.forEach(function (p) { edges.push(p[2] ? [kn, p[0], p[1]] : [p[0], kn, p[1]]); });
         models.forEach(function (m, i) {
             var n = node(4, mid + (i - (models.length - 1) / 2) * ROW, modelName(m), modelProvider(m), null, null, 'ext');
             edges.push([kn, n, 'core']);
@@ -292,15 +319,18 @@
         var NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg');
         svg.setAttribute('width', width); svg.setAttribute('height', height); svg.setAttribute('class', 'bb-graph-edges');
         edges.forEach(function (e) {
-            var a = e[0], b = e[1], x1 = x(a.col) + W, y1 = a.y + H / 2, x2 = x(b.col), y2 = b.y + H / 2, dx = (x2 - x1) / 2;
+            var a = e[0], b = e[1], back = a.col > b.col;                     // from Knovas to a component: leftwards
+            var x1 = x(a.col) + (back ? 0 : W), y1 = a.y + H / 2, x2 = x(b.col) + (back ? W : 0), y2 = b.y + H / 2, dx = (x2 - x1) / 2;
             var path = document.createElementNS(NS, 'path');
             path.setAttribute('d', 'M' + x1 + ',' + y1 + ' C' + (x1 + dx) + ',' + y1 + ' ' + (x2 - dx) + ',' + y2 + ' ' + x2 + ',' + y2);
             path.setAttribute('stroke', EDGE[e[2]] || EDGE.off);
+            if (e[2] === 'sig') path.setAttribute('class', 'bb-graph-live');
             svg.appendChild(path);
         });
         canvas.appendChild(svg);
         nodes.forEach(function (n) {
-            var b = el('div', null, 'bb-graph-node' + (n.cls ? ' bb-graph-' + n.cls : ''));
+            var b = el(n.open ? 'button' : 'div', null, 'bb-graph-node' + (n.cls ? ' bb-graph-' + n.cls : ''));
+            if (n.open) { b.type = 'button'; b.addEventListener('click', n.open); }
             b.style.left = x(n.col) + 'px'; b.style.top = n.y + 'px'; b.style.width = W + 'px'; b.title = n.tip;
             var head = el('div', null, 'bb-graph-name');
             if (n.st) head.appendChild(dot(n.st));
@@ -310,7 +340,8 @@
             canvas.appendChild(b);
         });
         var legend = el('div', null, 'bb-graph-legend');
-        [['ok', 'läuft'], ['warn', 'wartet oder verspätet'], ['bad', 'offline'], ['off', 'pausiert oder widerrufen']].forEach(function (l) {
+        [['ok', 'läuft'], ['warn', 'wartet oder verspätet'], ['bad', 'offline'], ['off', 'pausiert oder widerrufen']]
+            .concat(own.length ? [['sig', 'signiert, mit Traffic']] : []).forEach(function (l) {
             var i = el('span'); var d = el('span', null, 'bb-graph-key'); d.style.background = EDGE[l[0]]; i.appendChild(d); i.appendChild(document.createTextNode(l[1])); legend.appendChild(i);
         });
         wrap.appendChild(legend);
@@ -324,8 +355,19 @@
         var s = section('Datenflüsse', 'Woher Daten kommen und wohin sie gehen: jede Quelle über ihre Komponente und Knovas Link zu Knovas.');
         var bar0 = el('div', null, 'bb-acts');
         bar0.appendChild(button('+ Verbindung anmelden', 'bb-btn bb-btn-main', function () { connect(); }));
+        if (signed) bar0.appendChild(button('+ Signierte Komponente', 'bb-btn', newSigned));
         s.appendChild(bar0);
-        s.appendChild(flowGraph(comps, sources, modelsList || []));
+        var holder = el('div'), own = el('div');
+        s.appendChild(holder); s.appendChild(own);
+        paintFlows = function () {
+            var old = holder.querySelector('.bb-graph'), left = old ? old.scrollLeft : 0;
+            var seen = (signed || []).filter(function (c) { return c.last_seen_at && c.state !== 'pending' && c.state !== 'revoked'; });
+            holder.textContent = ''; own.textContent = '';
+            holder.appendChild(flowGraph(comps, sources, modelsList || [], seen));
+            holder.firstChild.scrollLeft = left;
+            if (signed) drawSigned(own);
+        };
+        paintFlows();
         drawFound(s);
         var bad = comps.filter(function (c) { return c.state !== 'online'; });
         if (bad.length) {
@@ -350,6 +392,126 @@
             });
         }
     }
+
+    /* -- Signed components (BB-01): a component of the company's own code appears with its first signed call ------- */
+    function when(t) { return t ? new Date(t).toLocaleString('de-CH') : '–'; }
+    function size(b) {
+        return b >= 1e9 ? (b / 1e9).toFixed(1) + ' GB' : b >= 1e6 ? (b / 1e6).toFixed(1) + ' MB' : b >= 1e3 ? (b / 1e3).toFixed(1) + ' KB' : b + ' B';
+    }
+    function drawSigned(into) {
+        var rest = signed.filter(function (c) { return !c.last_seen_at || c.state === 'pending' || c.state === 'revoked'; });
+        if (!rest.length) return;
+        into.appendChild(el('h3', 'Signierte Komponenten ohne Traffic', 'bb-found-title'));
+        rest.forEach(function (c) {
+            var row = el('div', null, 'bb-found-row'), t = el('div', null, 'bb-found-text');
+            t.appendChild(el('strong', c.name)); t.appendChild(el('span', c.state_label, 'bb-muted'));
+            row.appendChild(t);
+            row.appendChild(button('Ansehen', 'bb-btn', function () { signedCard(c.id); }));
+            into.appendChild(row);
+        });
+    }
+    function signedCard(id) {
+        var c = signed.filter(function (x) { return x.id === id; })[0];
+        if (!c) return;
+        var k = card(c.name), at = SIGNED_API + '/' + encodeURIComponent(c.id);
+        if (c.purpose) k.content.appendChild(el('p', c.purpose));
+        var ul = el('ul', null, 'bb-card-lines');
+        [c.signature, 'Zustand: ' + c.state_label, 'Requests: ' + c.requests + (c.errors ? ', davon fehlgeschlagen: ' + c.errors : ''),
+         'Datenvolumen: ' + size(c.bytes), 'Zuerst gesehen: ' + when(c.first_seen_at), 'Zuletzt gesehen: ' + when(c.last_seen_at)]
+            .forEach(function (l) { ul.appendChild(el('li', l)); });
+        c.hops.forEach(function (h) {
+            ul.appendChild(el('li', (h.direction === 'in' ? h.peer + ' → ' + c.name : c.name + ' → ' + h.peer) + ': ' + h.requests + ' Requests, ' + size(h.bytes)));
+        });
+        k.content.appendChild(ul);
+        if (c.calls.length) {
+            var log = el('ol', null, 'bb-signed-log');
+            c.calls.forEach(function (x) {
+                log.appendChild(el('li', new Date(x.at).toLocaleTimeString('de-CH') + '  ' + [x.source, c.name, x.target].filter(Boolean).join(' → ') + '  ' + size(x.bytes) +
+                    '  ' + x.duration_ms + ' ms' + (x.ok ? '' : '  fehlgeschlagen')));
+            });
+            k.content.appendChild(log);
+        }
+        k.content.appendChild(el('p', 'Die Signatur belegt, welche Komponente gemeldet hat. Quelle, Ziel und Volumen gibt die Komponente selbst an.', 'bb-muted bb-small'));
+        k.bar.appendChild(button('Schliessen', 'bb-btn', closeCard));
+        if (c.state !== 'revoked') {
+            k.bar.appendChild(button('Widerrufen', 'bb-btn', function () {
+                confirmCard('«' + c.name + '» widerrufen', ['Ihr Schlüssel gilt sofort nicht mehr; sie meldet keinen Traffic mehr.',
+                    'Der Code der Komponente läuft weiter: ihn stoppen Sie dort, wo er läuft.'], function () { return post(at + '/revoke', {}); });
+            }));
+            k.bar.appendChild(button('Token erneuern', 'bb-btn', function () {
+                preview('Token erneuern', ['Der bisherige Schlüssel von «' + c.name + '» gilt sofort nicht mehr.',
+                    'Sie bekommen ein neues Einmal-Token (24 h gültig) für den nächsten Start.'],
+                function () { return post(at + '/renew', {}); }, function (r) { signedDone(r.data); });
+            }));
+        }
+        if (c.state === 'pending' || c.state === 'revoked') k.bar.appendChild(button('Entfernen', 'bb-btn', function () {
+            confirmCard('«' + c.name + '» entfernen', ['Die Komponente und ihre Zahlen werden gelöscht.'], function () { return post(at + '/delete', {}); });
+        }));
+    }
+    function newSigned() {
+        var c = card('Signierte Komponente');
+        c.content.appendChild(el('p', 'Eigener Code, der sich im Datenfluss selbst meldet. Wie legen Sie sie an?', 'bb-muted'));
+        var list = el('div', null, 'ki-choices bb-ways');
+        [['Hier benennen', 'Sie bekommen Signatur, Einmal-Token und den Code zum Einsetzen.', nameSigned],
+         ['Über MCP', 'Ihr Agent in der Entwicklungsumgebung legt sie an und schreibt den Code.', mcpSigned]].forEach(function (w, i) {
+            var b = button('', 'ki-choice', w[2]); b.appendChild(el('span', String(i + 1), 'ki-choice-n'));
+            var t = el('span', null, 'ki-choice-label'); t.appendChild(el('strong', w[0])); t.appendChild(el('span', ' · ' + w[1], 'bb-muted'));
+            b.appendChild(t); list.appendChild(b);
+        });
+        c.content.appendChild(list);
+        c.bar.appendChild(button('Abbrechen', 'bb-btn', closeCard));
+    }
+    var SHORT = /^[a-z0-9][a-z0-9._-]{0,60}$/;
+    function nameSigned() {
+        ask('Signierte Komponente', [
+            { name: 'name', label: 'Name', required: true, placeholder: 'z. B. bexio-invoice-sync' },
+            { name: 'purpose', label: 'Was sie tut', placeholder: 'z. B. liest neue Rechnungen aus Bexio' },
+            { name: 'from', label: 'Liest aus', placeholder: 'z. B. bexio, optional' },
+            { name: 'to', label: 'Schreibt nach', required: true, value: 'knovas' }
+        ], function (v, c) {
+            var bad = [['name', 'Name'], ['from', 'Liest aus'], ['to', 'Schreibt nach']].filter(function (f) { return v[f[0]] && !SHORT.test(v[f[0]]); })[0];
+            if (bad) { c.fail(bad[1] + ': nur Kleinbuchstaben, Ziffern, Punkt, Binde- und Unterstrich.'); return; }
+            preview('Komponente anlegen', ['«' + v.name + '»' + (v.from ? ', liest aus ' + v.from : '') + ', schreibt nach ' + v.to + '.',
+                'Sie erscheint im Datenfluss, sobald ihr erster signierter Aufruf eintrifft.'],
+            function () { return post(SIGNED_API, { name: v.name, purpose: v.purpose }); }, function (r) { signedDone(r.data, v); });
+        });
+    }
+    function copyBox(c, lines) {
+        var ta = el('textarea', null, 'bb-code'); ta.readOnly = true; ta.wrap = 'off'; ta.rows = lines.length + 1; ta.value = lines.join('\n');
+        c.content.appendChild(ta);
+        c.content.appendChild(button('Kopieren', 'bb-btn', function () { ta.select(); try { navigator.clipboard.writeText(ta.value); } catch (e) { document.execCommand('copy'); } }));
+    }
+    function signedDone(d, v) {
+        var c = card('«' + d.name + '» wartet auf ihren Schlüssel');
+        steps(c, ['Diese Werte dort setzen, wo die Komponente läuft. Das Token sehen Sie nur jetzt; es gilt einmal und 24 Stunden.',
+                  'Beim ersten Aufruf erzeugt sie dort ihren eigenen Schlüssel und meldet sich an.']);
+        copyBox(c, ['KNOVAS_PLATFORM_URL=' + location.origin, 'KNOVAS_COMPONENT_TOKEN=' + d.token]);
+        if (v) copyBox(c, ['import { component } from "@knovas/sdk";', '', 'const sync = component({', '  name: "' + d.name + '",',
+            '  signature: "' + d.signature + '",'].concat(v.from ? ['  from: "' + v.from + '",'] : [], ['  to: "' + v.to + '",', '});', '',
+            'const result = await sync.run(payload, async (data) => {', '  // die eigentliche Arbeit', '});']));
+        finish(c);
+    }
+    function mcpSigned() {
+        preview('MCP-Schlüssel', ['Mit diesem Schlüssel legt Ihr Agent signierte Komponenten in Ihrem Namen an.',
+            'Er gilt 90 Tage und nur, solange Sie Komponenten verwalten dürfen. Ein früherer Schlüssel von Ihnen gilt danach nicht mehr.'],
+        function () { return post(SIGNED_API + '/mcp-key', {}); }, function (r) {
+            var c = card('MCP-Schlüssel');
+            steps(c, ['Diesen Eintrag in die MCP-Konfiguration Ihrer Entwicklungsumgebung übernehmen und den Pfad anpassen. Den Schlüssel sehen Sie nur jetzt.',
+                      'Danach zum Beispiel: «Baue einen Adapter, der neue Rechnungen aus Bexio liest.»']);
+            copyBox(c, JSON.stringify({ mcpServers: { knovas: { command: 'node', args: ['/PFAD/ZU/component-sdk/js/mcp.js'],
+                env: { KNOVAS_PLATFORM_URL: location.origin, KNOVAS_MCP_KEY: r.data.key } } } }, null, 2).split('\n'));
+            finish(c);
+        });
+    }
+    // While the flow graph is open and nothing lies over it, new traffic shows by itself.
+    setInterval(function () {
+        if (!signed || !data || !paintFlows || step !== 'fluesse' || view.hidden || modal || document.hidden) return;
+        get(SIGNED_API).then(function (r) {
+            if (r.status !== 200 || !data || modal || step !== 'fluesse' || JSON.stringify(r.data.components) === JSON.stringify(signed)) return;
+            signed = r.data.components;
+            paintFlows();
+        });
+    }, 5000);
 
     /* -- «Verbindung anmelden» (12 Dec): one step per card; what the Brain knows is offered first ------------------ */
     var cands = null;

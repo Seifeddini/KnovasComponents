@@ -1,0 +1,12 @@
+{
+  "name": "@knovas/sdk",
+  "version": "0.1.0",
+  "description": "Signed components: report each call of your own code to the Knovas Platform, signed with the component's own key.",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "exports": { ".": { "types": "./index.d.ts", "default": "./index.js" } },
+  "bin": { "knovas-mcp": "./mcp.js" },
+  "files": ["index.js", "index.d.ts", "mcp.js"],
+  "scripts": { "test": "node --test test/*.test.js" }
+}

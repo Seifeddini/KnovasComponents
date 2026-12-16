@@ -121,6 +121,13 @@
                  border-radius: 8px; background: #0f172a; overflow: hidden; }
 .bb-graph-node.bb-graph-ext { border-style: dashed; }
 .bb-graph-node.bb-graph-door { border: 2px solid #38bdf8; }
+.bb-graph-node.bb-graph-signed { background: #0a2030; border: 2px solid #4cc9f0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.bb-graph-node.bb-graph-signed:focus-visible { outline: 2px solid #e2e8f0; outline-offset: 2px; }
+.bb-dot-sig { background: #4cc9f0; }
+.bb-graph-edges path.bb-graph-live { stroke-dasharray: 7 6; animation: bb-graph-flow 1s linear infinite; }
+@keyframes bb-graph-flow { to { stroke-dashoffset: -13; } }
+@media (prefers-reduced-motion: reduce) { .bb-graph-edges path.bb-graph-live { animation: none; } }
+.bb-signed-log { max-height: 11rem; overflow: auto; margin: .6rem 0; padding: 0; list-style: none; font: .78rem/1.6 ui-monospace, monospace; white-space: pre; }
 .bb-graph-node.bb-graph-core { background: #0e2a3b; border-color: #38bdf8; }
 .bb-graph-name { display: flex; align-items: center; gap: .4rem; font-size: .88rem; font-weight: 600; white-space: nowrap;
                  overflow: hidden; text-overflow: ellipsis; color: #f1f5f9; }

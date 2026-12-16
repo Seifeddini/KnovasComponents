@@ -1809,8 +1809,24 @@ def create_app(config_path: Optional[str] = None):
                 return None
             return text if 'BEGIN CERTIFICATE' in text else None
 
+        def _signed_store():
+            """The signed components of «Datenflüsse» (BB-01; BUILDER_SIGNED_COMPONENTS, off by default)."""
+            from builder.signed_store import SignedComponentStore
+
+            return SignedComponentStore(identity_gate.connection())
+
+        def _may_manage_components(user_id):
+            """Whether the owner of an MCP key may manage components now: a disabled, locked or demoted account's key
+            stops working with it."""
+            from builder import team as _team
+
+            user = identity_gate.users().get(user_id)
+            return (user is not None and user.is_active and not user.is_locked and not user.must_change_password
+                    and 'manage' in _team.permissions_of(user.roles))
+
         app.register_blueprint(create_builder_blueprint(
             identity_gate,
+            signed_store=_signed_store,
             page_context=lambda: {
                 'app_title': web_app_title,
                 'brand': web_brand,
@@ -1895,6 +1911,8 @@ def create_app(config_path: Optional[str] = None):
             brain_ca=_builder_brain_ca,
             issue_certificates=_builder_issue_certificates,
             client_ca=_builder_client_ca,
+            signed_store=_signed_store,
+            may_manage=_may_manage_components,
         ))
         identity_gate.allow_bearer_endpoints(_PROTOCOL_ENDPOINTS)
 

@@ -835,7 +835,7 @@ def make_app(user=None, store=None, tenant=None, engine=None, tenant_types=None,
              component_secrets=None, adapters=None, limits=None, signer=None, require_certificate=True,
              access=None, assistant=None, graph=None, brain_url=None, brain_ca=None,
              issue_certificates=True, views_source=None, tenant_bundle=None, tenant_client=None,
-             roles_source=None, client_ca=None, local_services=None) -> Flask:
+             roles_source=None, client_ca=None, local_services=None, signed_store=None, may_manage=None) -> Flask:
     """The builder on a bare app. ``store``: a MemoryWorkspaceStore, or None for none.
 
     ``app.extensions["builder_gate"]`` is the stand-in gate: set its ``user``
@@ -892,6 +892,7 @@ def make_app(user=None, store=None, tenant=None, engine=None, tenant_types=None,
         tenant_graph=(lambda: graph) if graph is not None else None,
         tenant_client=(lambda: tenant_client) if tenant_client is not None else None,
         local_services=local_services,
+        signed_store=(lambda: signed_store) if signed_store is not None else None,
     ))
     if component_secrets is not None and store is not None:
         from web_interface.connector_protocol import create_connector_protocol_blueprint
@@ -900,7 +901,8 @@ def make_app(user=None, store=None, tenant=None, engine=None, tenant_types=None,
             store_factory=lambda: store, secrets=lambda: component_secrets, tenant_provider=lambda: tenant,
             signer=signer or fake_signer, require_client_certificate=require_certificate,
             brain_url=(lambda: brain_url) if brain_url else None, brain_ca=(lambda: brain_ca) if brain_ca else None,
-            issue_certificates=issue_certificates, client_ca=(lambda: client_ca) if client_ca is not None else None))
+            issue_certificates=issue_certificates, client_ca=(lambda: client_ca) if client_ca is not None else None,
+            signed_store=(lambda: signed_store) if signed_store is not None else None, may_manage=may_manage))
     return app
 
 
