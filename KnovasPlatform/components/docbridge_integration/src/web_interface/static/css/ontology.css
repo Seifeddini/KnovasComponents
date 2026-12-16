@@ -1979,3 +1979,7 @@ body.galaxy-live .galaxy-versions {
     font-size: 0.82rem;
     cursor: pointer;
 }
+
+/* Inside the one shell (BB-01): its left column already has the logo, the account and the way to the other pages. */
+.in-shell .cortex-brand,
+.in-shell .cortex-account-dock a { display: none; }

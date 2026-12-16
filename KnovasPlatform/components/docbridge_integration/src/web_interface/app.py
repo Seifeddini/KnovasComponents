@@ -451,6 +451,16 @@ _ON = ('1', 'true', 'yes', 'on')
 _OFF = ('0', 'false', 'no', 'off')
 
 
+#: What the single shell does not send to /chat. «/ontology» is the star view of the Brain: the shell shows it under
+#: «Brain», embedded, so it has to answer as a page of its own (BB-01).
+SINGLE_SHELL_KEEP = ('/chat', '/login', '/logout', '/account/', '/static/', '/favicon')
+
+
+def single_shell_keeps(path: str) -> bool:
+    """Whether a page navigation to ``path`` stays where it is while the single shell is on."""
+    return path == '/ontology' or path.startswith(SINGLE_SHELL_KEEP) or '/api/' in path or path.startswith('/api')
+
+
 def single_shell_enabled(environ) -> bool:
     """The single shell (only the chat) is on unless PLATFORM_SINGLE_SHELL says off, and only where the chat is on."""
     if str(environ.get('PLATFORM_SINGLE_SHELL', '')).strip().lower() in _OFF:
@@ -1558,19 +1568,18 @@ def create_app(config_path: Optional[str] = None):
 
     # The single shell is the standard view (Siran, 14 Dec 2026: "I want this to be the standard view"; first
     # local, 12 Dec 2026: "one clean dashboard manageable from the chat view"): every page a browser opens is the
-    # chat view, the old pages are not reachable. Only page navigations are sent there (GET asking for HTML); the
+    # chat view, the old pages are not reachable, except the star view the shell itself shows under «Brain». Only page navigations are sent there (GET asking for HTML); the
     # APIs, assets and the login stay as they are. It needs the chat itself (PLATFORM_CHAT_ENABLED and
     # AGENTS_VIEW_ENABLED): without it there is nothing to send a browser to, and the old pages stay.
     # PLATFORM_SINGLE_SHELL=false keeps the old pages (opt-out).
     _single_shell = single_shell_enabled(os.environ)
-    _shell_keep = ('/chat', '/login', '/logout', '/account/', '/static/', '/favicon')
 
     @app.before_request
     def single_shell():
         if not _single_shell or request.method != 'GET':
             return None
         path = request.path or '/'
-        if path.startswith(_shell_keep) or '/api/' in path or path.startswith('/api'):
+        if single_shell_keeps(path):
             return None
         if 'text/html' not in (request.headers.get('Accept') or ''):
             return None

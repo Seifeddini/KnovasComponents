@@ -20,6 +20,10 @@
 .shell-logout button:hover { background: var(--k-gray-100, #f1f5f9); color: inherit; }
 .chat-main[hidden], .shell-view[hidden] { display: none !important; }
 
+/* -- Brain: the star view (/ontology) in a frame -- */
+.shell-brain { overflow: hidden; }
+.shell-brain iframe { display: block; width: 100%; height: 100%; border: 0; }
+
 /* -- the Brain Builder ------------------------------------------------------------------------------------------ */
 .shell-view { min-width: 0; overflow-y: auto; height: 100vh; }
 .bb-head { position: sticky; top: 0; z-index: 2; background: var(--k-color-page, #fff); display: flex; align-items: center;
