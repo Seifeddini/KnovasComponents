@@ -411,9 +411,10 @@ chat they pick model and effort. Nobody else can; their caller token carries `ad
 
 **The chat is the standard view** (Siran, 14 Dec 2026). With both switches on, every page a browser opens goes to
 `/chat`. The bar at the top shows the logo (it leads to the chat), two places, a search and the switch «Schema» /
-«Benutzer» (the whole, where the search finds types and modules, or the two places for one person, where it finds people; what a person uses is not counted yet, and the
+«Benutzer» (the whole, where the search finds and starts schemas, or the two places for one person, where it finds people; what a person uses is not counted yet, and the
 view says so). The left side lists what the open place holds (the modules, the types), with the profile at its foot and, at its head, the
-person and the schema template in use (the overview's `schema_template`; the server does not send it yet, then nothing shows). The places: «Link» (a map: what
+person and the schema in use (the overview's `schemas`; the server does not send them yet, then neither card nor search shows,
+and a new schema lives in the browser tab only). The places: «Link» (a map: what
 feeds the Brain on the left, what reads from it on the right) and «Brain» (the star view of the Brain, `/ontology`,
 shown while `web.cortex_enabled` is on). Over both stands the chat's input at the bottom; its answers open in a pop-up
 at the side. The Builder's data access, people and agents have no entry there: `/chat#builder`. The person's chats with their threads and artifacts, plus «Suchen», stand in a column beside the

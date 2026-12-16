@@ -103,8 +103,9 @@
             b.setAttribute('aria-pressed', (b.getAttribute('data-shell-level') === 'user') === byUser ? 'true' : 'false');
         });
         var what = byUser ? 'Benutzer suchen' : 'Schema suchen';
-        findQ.placeholder = what; findQ.setAttribute('aria-label', what); findList.setAttribute('aria-label', byUser ? 'Benutzer' : 'Typen und Module');
+        findQ.placeholder = what; findQ.setAttribute('aria-label', what); findList.setAttribute('aria-label', byUser ? 'Benutzer' : 'Schemata');
         load().then(function () {
+            find.hidden = stage.hidden || !byUser && !schemas().length;
             calm(); if (onMap()) drawLink(); else sideBrain();
             var next = openNext; openNext = null; if (next) next();
         });
@@ -123,10 +124,27 @@
         if (p.role) t.appendChild(el('span', p.role));
         n.appendChild(t); return n;
     }
-    /* The search follows the switch: in «Benutzer» it finds people, in «Schema» the types of the Brain and the modules of Link.
-       An empty field and the word itself («User», «Typen») list everything. */
-    var findAt = 0, openNext = null;                                  // openNext: what to open once its place is drawn
-    var ALL_WORDS = { user: ['user', 'users', 'benutzer', 'nutzer'], schema: ['schema', 'schemata', 'typen', 'module', 'vorlagen'] };
+    /* The search follows the switch: in «Benutzer» it finds people, in «Schema» the schemas, with «Neues Schema erstellen» at the end.
+       An empty field and the word itself («User», «Schema») list everything. */
+    var findAt = 0, openNext = null;                                  // openNext: what to do once its place is drawn
+    var ALL_WORDS = { user: ['user', 'users', 'benutzer', 'nutzer'], schema: ['schema', 'schemata', 'schemas'] };
+    /* Schemas: the overview's `schemas`: [{id, name, about, types, modules}]; without types or modules it holds all of them. The server
+       does not send them yet; then there is no card and no search for them. New ones start empty and live in this tab only. */
+    var mine = { at: '', own: [], more: {} };                         // more: {schema id: [module taken in, …]}
+    try { mine = JSON.parse(sessionStorage.getItem('kn-schemas')) || mine; } catch (e) { /* not kept */ }
+    function keep() { try { sessionStorage.setItem('kn-schemas', JSON.stringify(mine)); } catch (e) { /* not kept */ } }
+    function schemas() { var given = (data && data.schemas) || []; return given.length ? given.concat(mine.own) : []; }
+    function schema() { var all = schemas(); return all.filter(function (s) { return s.id === mine.at; })[0] || all[0] || null; }
+    function schemaName(s) { return s.name || 'Neues Schema'; }
+    function schemaModules() { var s = schema(); return s && s.modules ? s.modules.concat(mine.more[s.id] || []) : null; }
+    function takeIn(name) { var s = schema(); if (!s || !s.modules) return; (mine.more[s.id] = mine.more[s.id] || []).push(name); keep(); }
+    function useSchema(id) { mine.at = id; keep(); if (stage.hidden) go('#link'); else showLevel(); }
+    function newSchema() {
+        var id = 'own-' + Date.now();
+        mine.own.push({ id: id, name: '', about: 'Eigenes Schema', types: [], modules: [], own: true }); mine.at = id; keep();
+        openNext = function () { var n = side.querySelector('.sh-name'); if (n) n.focus(); };
+        go('#link');
+    }
     function galaxyApi() { try { return frame.contentWindow.cortexGalaxy || null; } catch (e) { return null; } }
     function findLine(name, sub, kind) {
         var n = el('span', null, 'sh-person'), tile = el('span', null, 'sh-tile' + (kind ? ' kl-' + kind : '')), t = el('span', null, 'sh-person-text');
@@ -135,20 +153,10 @@
     }
     function findable() {
         if (byUser) return people().map(function (p) { return { name: p.name, sub: p.role || '', line: function () { return personLine(p); }, go: function () { setLevel(true, p.name); } }; });
-        var g = brainSrc && galaxyApi(), sides = data && !(data.errors && (data.errors.all || data.errors.components)) ? parts() : { 'in': [], out: [] };
-        var tpl = template();
-        var types = (g ? g.systems : []).filter(function (s) { return s.label; }).map(function (s) {
-            return { name: s.label, sub: 'Typ im Brain', line: function () { return findLine(s.label, 'Typ im Brain'); },
-                     go: function () { openNext = function () { var now = galaxyApi(); if (now) now.open(s.label); }; go('#brain'); } };
+        return schemas().map(function (s) {
+            var sub = (s.about || 'Schema') + (s === schema() ? ', aktiv' : '');
+            return { name: schemaName(s), sub: sub, line: function () { return findLine(schemaName(s), sub, 'template'); }, go: function () { useSchema(s.id); } };
         });
-        var templates = tpl ? [{ name: tpl.name, sub: 'Schema-Vorlage, aktiv', line: function () { return findLine(tpl.name, 'Schema-Vorlage, aktiv', 'template'); },
-                                go: function () { openNext = function () { var now = galaxyApi(); if (now) now.fit(); }; go('#brain'); } }] : [];
-        return templates.concat(types, ['in', 'out'].reduce(function (all, way) {
-            return all.concat(sides[way].map(function (p) {
-                var sub = 'Modul, ' + (way === 'in' ? 'Input' : 'Output');
-                return { name: p.name, sub: sub, line: function () { return findLine(p.name, sub, p.kind); }, go: function () { openNext = p.open || null; go('#link'); } };
-            }));
-        }, []));
     }
     function closeFind() { findList.hidden = true; findQ.setAttribute('aria-expanded', 'false'); findQ.removeAttribute('aria-activedescendant'); }
     function pick(p) { closeFind(); findQ.value = ''; findQ.blur(); p.go(); }
@@ -158,18 +166,21 @@
             var q = findQ.value.trim().toLowerCase(), words = ALL_WORDS[byUser ? 'user' : 'schema'], all = findable();
             var hits = all.filter(function (p) { return (p.name + ' ' + p.sub).toLowerCase().indexOf(q) >= 0; });
             if (words.indexOf(q) >= 0 && !hits.length || q && !hits.length && words.some(function (w) { return w.indexOf(q) === 0; })) hits = all;
+            var found = hits.length;
+            if (!byUser && all.length) hits = hits.concat({ create: true, line: function () { return findLine('Neues Schema erstellen', 'Beginnt leer', 'plus'); }, go: newSchema });
             findAt = Math.max(0, Math.min(findAt, hits.length - 1));
             findList.textContent = '';
             hits.forEach(function (p, i) {
                 var li = el('li'); li.id = 'shell-find-' + i; li.setAttribute('role', 'option'); li.setAttribute('aria-selected', i === findAt ? 'true' : 'false');
+                if (p.create) li.className = 'sh-create';
                 li.appendChild(p.line());
                 li.addEventListener('mousedown', function (ev) { ev.preventDefault(); pick(p); });
                 findList.appendChild(li);
             });
-            if (!hits.length) findList.appendChild(el('li', !all.length ? (byUser ? 'Benutzer sind' : 'Das Schema ist') + ' gerade nicht lesbar.'
-                : byUser ? 'Kein Benutzer gefunden.' : 'Kein Typ oder Modul gefunden.', 'sh-none'));
+            if (!found) findList.insertBefore(el('li', !all.length ? (byUser ? 'Benutzer' : 'Schemata') + ' sind gerade nicht lesbar.'
+                : byUser ? 'Kein Benutzer gefunden.' : 'Kein Schema gefunden.', 'sh-none'), findList.firstChild);
             findList.hidden = false; findQ.setAttribute('aria-expanded', 'true');
-            if (hits.length) { findQ.setAttribute('aria-activedescendant', 'shell-find-' + findAt); findList.children[findAt].scrollIntoView({ block: 'nearest' }); }
+            if (hits.length) { findQ.setAttribute('aria-activedescendant', 'shell-find-' + findAt); findList.querySelector('[aria-selected="true"]').scrollIntoView({ block: 'nearest' }); }
             else findQ.removeAttribute('aria-activedescendant');
             findList.klHits = hits;
         });
@@ -185,23 +196,31 @@
         } else if (ev.key === 'Enter' && hits[findAt]) { ev.preventDefault(); pick(hits[findAt]); }
         else if (ev.key === 'Escape') { ev.stopPropagation(); findQ.value = ''; findQ.blur(); }
     });
-    // The schema template in use, from the overview's `schema_template`: {name}. The server does not send it yet; then no card.
-    function template() { return (data && data.schema_template) || null; }
-    // At the top of the left side: whose level this is, or the schema template in use. A click goes to the search.
+    // At the top of the left side: whose level this is, or the schema in use. A click goes to the search; an own schema is named right there.
     function whoCard() {
-        var p = person(), t = template();
+        var p = person(), t = schema(), box;
         if (byUser ? !data : !t || view.hidden === false) return;
-        var box = button('', 'sh-who', function () { findQ.focus(); }); box.title = byUser ? 'Benutzer wechseln' : 'Schema suchen';
-        box.appendChild(!byUser ? findLine(t.name, 'Schema-Vorlage', 'template') : p ? personLine(p) : el('span', 'Benutzer sind gerade nicht lesbar.', 'sh-none'));
-        if (byUser && p && t) {                                       // the person works in the same template
-            var used = el('span', null, 'sh-uses'); used.appendChild(icon('template')); used.appendChild(el('span', 'Schema: ' + t.name));
-            box.appendChild(used);
+        if (!byUser && t.own) {
+            box = el('label', null, 'sh-who sh-own');
+            var line = findLine('', t.about, 'template'), name = el('input', null, 'sh-name');
+            name.type = 'text'; name.maxLength = 60; name.value = t.name; name.placeholder = 'Name eingeben'; name.autocomplete = 'off'; name.setAttribute('aria-label', 'Name des Schemas');
+            name.addEventListener('input', function () { t.name = name.value.trim(); keep(); });
+            name.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') name.blur(); });
+            line.lastChild.replaceChild(name, line.lastChild.firstChild); box.appendChild(line);
+        } else {
+            box = button('', 'sh-who', function () { findQ.focus(); }); box.title = byUser ? 'Benutzer wechseln' : 'Schema wechseln';
+            box.appendChild(!byUser ? findLine(schemaName(t), t.about || 'Schema', 'template') : p ? personLine(p) : el('span', 'Benutzer sind gerade nicht lesbar.', 'sh-none'));
+            if (byUser && p && t) {                                   // the person works in the same schema
+                var used = el('span', null, 'sh-uses'); used.appendChild(icon('template')); used.appendChild(el('span', schemaName(t)));
+                box.appendChild(used);
+            }
         }
         side.insertBefore(box, side.firstChild);
     }
     /* The left side: groups of {title, add, items: [{name, kind, open, on}]}, the points under the open place. */
     function drawSide(groups) {
-        var top = side.scrollTop;
+        var top = side.scrollTop, typing = side.querySelector('.sh-name');
+        typing = typing && document.activeElement === typing ? [typing.selectionStart, typing.selectionEnd, typing.value] : null;   // the map redraws itself every few seconds
         side.textContent = '';
         groups.forEach(function (g) {
             var box = el('nav', null, 'ss-group'), head = el('div', null, 'ss-head');
@@ -221,6 +240,8 @@
             side.appendChild(box);
         });
         whoCard();
+        var name = typing && side.querySelector('.sh-name');
+        if (name) { name.value = typing[2]; name.focus({ preventScroll: true }); name.setSelectionRange(typing[0], typing[1]); }
         side.scrollTop = top;
     }
     function sideBrain() {
@@ -228,10 +249,11 @@
         var g = null;
         try { g = frame.contentWindow.cortexGalaxy; } catch (e) { /* not loaded yet */ }
         if (!g) { drawSide([]); return; }
-        var p = person(), own = p && p.entries;
+        var p = person(), own = p && p.entries, types = (schema() || {}).types;
+        var shown = g.systems.filter(function (s) { return s.label && (!types || types.indexOf(s.label) >= 0); });
         drawSide([{ title: 'Brain', note: p && !own ? 'Womit eine Person arbeitet, wird noch nicht erfasst. Sie sehen alles.' : '',
                     items: [{ name: 'Ganze Galaxie', on: !level, open: function () { g.fit(); } }] },
-                  { title: 'Typen', items: g.systems.filter(function (s) { return s.label; }).map(function (s) {
+                  { title: 'Typen', note: shown.length ? '' : 'Noch keine Typen.', items: shown.map(function (s) {
                       return { name: s.label, on: level === s.label, count: own ? (own[s.label] || []).length : undefined, away: !!own && !own[s.label], open: function () { g.open(s.label); } };
                   }) }]);
     }
@@ -258,12 +280,19 @@
         calm();
         layMap();
     }
+    // The Brain of a new schema: nothing there, and where to begin.
+    var blank = el('div', null, 'kl-blank'); blank.hidden = true;
+    blank.appendChild(el('strong', 'Dieses Schema ist noch leer.')); blank.appendChild(button('Module in Link hinzufügen', 'bb-btn', function () { go('#link'); }));
+    stage.appendChild(blank);
     function calm() {
+        var types = (schema() || {}).types;
+        blank.hidden = stage.classList.contains('is-link') || !types || !!types.length;
         try {
             var g = frame.contentWindow.cortexGalaxy;
             g.onLevel = function (label) { level = label; setTimeout(sideBrain, 0); };   // after the galaxy has its new types
             g.setMap(stage.classList.contains('is-link'));
             var p = person();
+            if (data) g.setTypes((schema() || {}).types || null);
             if (data || !byUser) g.setPerson(p && p.entries ? p.entries : null);
         } catch (e) { /* not loaded yet */ }
     }
@@ -519,14 +548,14 @@
     function mindmapPreview() {
         var NS = 'http://www.w3.org/2000/svg', s = document.createElementNS(NS, 'svg');
         s.setAttribute('viewBox', '0 0 400 250'); s.setAttribute('class', 'kl-mind'); s.setAttribute('role', 'img');
-        s.setAttribute('aria-label', 'Mindmap: Mandat Muster AG mit sechs verbundenen Einträgen');
+        s.setAttribute('aria-label', 'Mindmap: Patientin Miriam K. mit sechs verbundenen Einträgen');
         function add(tag, at, text) {
             var n = document.createElementNS(NS, tag); Object.keys(at).forEach(function (k) { n.setAttribute(k, at[k]); });
             if (text) n.textContent = text;
             s.appendChild(n);
         }
-        var nodes = [[72, 40, 'Anna Keller', 'Person'], [72, 125, 'Mietvertrag', 'Dokument'], [72, 210, 'Frist 12. Jan.', 'Termin'],
-                     [328, 40, 'Bezirksgericht', 'Gericht'], [328, 125, 'Beispiel GmbH', 'Gegenpartei'], [328, 210, 'Klageschrift', 'Dokument']];
+        var nodes = [[72, 40, 'Lena Hofmann', 'Therapeutin'], [72, 125, 'Behandlungsplan', 'Dokument'], [72, 210, '6. Jan., 09:00', 'Termin'],
+                     [328, 40, 'Verhaltenstherapie', 'Behandlung'], [328, 125, 'Sitzung 14', 'Sitzung'], [328, 210, 'Muster Kasse', 'Kostenträger']];
         nodes.forEach(function (n) {
             var side = n[0] < 200 ? -1 : 1;
             add('path', { 'class': 'kl-mind-line', d: 'M200,125 C' + (200 + side * 75) + ',125 ' + (200 + side * 40) + ',' + n[1] + ' ' + (n[0] - side * 58) + ',' + n[1] });
@@ -536,13 +565,13 @@
             add('text', { x: n[0], y: n[1] - 2 }, n[2]); add('text', { x: n[0], y: n[1] + 12, 'class': 'kl-mind-type' }, n[3]);
         });
         add('rect', { 'class': 'kl-mind-core', x: 146, y: 101, width: 108, height: 48, rx: 16 });
-        add('text', { x: 200, y: 122, 'class': 'kl-mind-main' }, 'Muster AG'); add('text', { x: 200, y: 138, 'class': 'kl-mind-main kl-mind-type' }, 'Mandat');
+        add('text', { x: 200, y: 122, 'class': 'kl-mind-main' }, 'Miriam K.'); add('text', { x: 200, y: 138, 'class': 'kl-mind-main kl-mind-type' }, 'Patientin');
         return s;
     }
     function historyPreview() {
         var ol = el('ol', null, 'kl-log');
-        [['Heute, 14:02', 'Frist auf 12. Januar gesetzt', 'Anna Keller'], ['Heute, 09:41', 'Klageschrift verknüpft', 'Assistent'],
-         ['Gestern, 16:20', 'Gegenpartei Beispiel GmbH ergänzt', 'Assistent'], ['12. Dez., 11:05', 'Mandat eröffnet', 'Anna Keller']].forEach(function (e) {
+        [['Heute, 14:02', 'Termin auf 6. Januar gesetzt', 'Lena Hofmann'], ['Heute, 09:41', 'Verlaufsnotiz verknüpft', 'Assistent'],
+         ['Gestern, 16:20', 'Kostenträger ergänzt', 'Assistent'], ['12. Dez., 11:05', 'Behandlung eröffnet', 'Lena Hofmann']].forEach(function (e) {
             var li = el('li'); li.appendChild(el('span', e[0])); li.appendChild(el('strong', e[1])); li.appendChild(el('span', e[2])); ol.appendChild(li);
         });
         return ol;
@@ -607,7 +636,8 @@
         map.textContent = '';
         var why = data.errors && (data.errors.all || data.errors.components);
         if (why) { map.appendChild(el('p', why, 'kl-note bb-error')); }
-        var sides = why ? { 'in': [], out: [] } : parts();
+        var sides = why ? { 'in': [], out: [] } : parts(), has = schemaModules();
+        if (has) ['in', 'out'].forEach(function (way) { sides[way] = sides[way].filter(function (p) { return has.indexOf(p.name) >= 0; }); });
         var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('class', 'kl-edges'); svg.setAttribute('aria-hidden', 'true');
         map.appendChild(svg);
         // For one person: what they use comes first, with how much; the rest stays, faint and without a line.
@@ -778,6 +808,10 @@
             ['Eigenes Modul, hier anlegen', 'Sie bekommen Signatur, Einmal-Token und den Code zum Einsetzen.', function () { nameSigned(flow); }],
             ['Eigenes Modul, über MCP', 'Ihr Agent in der Entwicklungsumgebung legt es an und schreibt den Code.', mcpSigned]];
         if (flow === 'in') ways.push(['Fertige Verbindung', 'Knovas Link, Dateiablage, GitHub oder eine HTTP/JSON-Schnittstelle.', function () { connect(); }]);
+        var has = schemaModules();                                    // a schema with its own choice: first what is already connected
+        if (has) ways = parts()[flow].filter(function (p) { return has.indexOf(p.name) < 0; }).map(function (p) {
+            return [p.name, p.sub, function () { takeIn(p.name); closeCard(); drawLink(); }];
+        }).concat(ways);
         var list = el('div', null, 'ki-choices bb-ways');
         ways.forEach(function (w, i) {
             var b = button('', 'ki-choice', w[2]); b.appendChild(el('span', String(i + 1), 'ki-choice-n'));
@@ -794,7 +828,7 @@
         ask(into ? 'Neues Input-Modul' : 'Neues Output-Modul', [
             { name: 'name', label: 'Name', required: true, placeholder: into ? 'z. B. bexio-invoice-sync' : 'z. B. mandanten-portal' },
             { name: 'layer', label: 'Art', options: [['backend', 'Backend: läuft im Hintergrund'], ['frontend', 'Frontend: wird von Menschen bedient']], value: into ? 'backend' : 'frontend' },
-            { name: 'purpose', label: 'Was es tut', placeholder: into ? 'z. B. liest neue Rechnungen aus Bexio' : 'z. B. zeigt Mandanten ihre Akten' },
+            { name: 'purpose', label: 'Was es tut', placeholder: into ? 'z. B. liest neue Rechnungen aus Bexio' : 'z. B. zeigt Patienten ihre Termine' },
             { name: 'peer', label: into ? 'Liest aus' : 'Gibt weiter an', placeholder: into ? 'z. B. bexio, optional' : 'z. B. mandanten, optional' }
         ], function (v, c) {
             var bad = [['name', 'Name'], ['peer', into ? 'Liest aus' : 'Gibt weiter an']].filter(function (f) { return v[f[0]] && !SHORT.test(v[f[0]]); })[0];
@@ -803,7 +837,7 @@
             preview('Modul anlegen', ['«' + v.name + '» (' + LAYER[v.layer] + ') ' + (into ? 'bringt Daten in das Brain' + (v.peer ? ', gelesen aus ' + v.peer : '')
                                                                                       : 'bekommt Daten aus dem Brain' + (v.peer ? ', für ' + v.peer : '')) + '.',
                 'Es steht sofort auf der Karte und wird aktiv, sobald sein erster signierter Aufruf eintrifft.'],
-            function () { return post(SIGNED_API, { name: v.name, purpose: v.purpose, layer: v.layer, flow: flow }); }, function (r) { signedDone(r.data, v); });
+            function () { return post(SIGNED_API, { name: v.name, purpose: v.purpose, layer: v.layer, flow: flow }); }, function (r) { takeIn(v.name); signedDone(r.data, v); });
         });
     }
     function copyBox(c, lines) {

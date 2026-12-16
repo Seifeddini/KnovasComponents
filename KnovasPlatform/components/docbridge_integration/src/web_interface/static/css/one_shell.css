@@ -63,6 +63,15 @@
 .sh-person-text strong { font-size: .88rem; font-weight: 620; color: #16233b; }
 .sh-person-text span { font-size: .77rem; color: #64718a; }
 .sh-who { flex: none; width: 100%; margin: 0; padding: 10px; border: 1px solid #d5e0f8; border-radius: 12px; background: #f4f7fe; font: inherit; cursor: pointer; }
+.sh-own { display: block; box-sizing: border-box; cursor: text; }
+.sh-name { display: block; width: 100%; box-sizing: border-box; padding: 0 0 2px; border: 0; border-bottom: 1px dashed #a9bfee; background: none; color: #16233b; font: inherit; font-size: .88rem; font-weight: 620; outline: 0; }
+.sh-name:focus { border-bottom: 1px solid #2859cd; }
+.sh-own:focus-within { border-color: #2859cd; box-shadow: 0 0 0 3px rgba(40, 89, 205, .12); background: #fff; }
+.sh-find li.sh-create { position: sticky; bottom: -6px; margin: 6px -6px -6px; padding: 9px 14px; border-top: 1px solid #e3e8f2; border-radius: 0 0 13px 13px; background: #fff; }
+.sh-find li.sh-create strong { color: #2859cd; }
+.sh-tile.kl-plus { color: #2859cd; }
+.kl-blank { position: absolute; z-index: 3; left: 50%; top: 44%; transform: translate(-50%, -50%); display: grid; justify-items: center; gap: 14px; color: #283647; text-align: center; }
+.kl-blank[hidden] { display: none; }
 .sh-uses { display: flex; align-items: center; gap: 7px; margin-top: 9px; padding-top: 9px; border-top: 1px solid #dde6f8; color: #2859cd; font-size: .79rem; font-weight: 550; text-align: start; }
 .sh-uses svg { flex: none; width: 15px; height: 15px; }
 .sh-uses span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

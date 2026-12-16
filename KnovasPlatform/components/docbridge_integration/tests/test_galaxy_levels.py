@@ -55,6 +55,15 @@ def test_for_one_person_only_their_entries_are_listed():
 
 
 @needs_node
+def test_a_schema_holds_only_its_types_and_leaves_an_open_type():
+    heard = _boot("""
+      const G = window.cortexGalaxy, heard = []; G.onLevel = (l) => heard.push(l);
+      G.open('Mandate'); G.setTypes([]); const n = heard.length; G.setTypes([]); G.setTypes(null); out([heard[0], heard[n - 1]]);
+    """)
+    assert heard == ["Mandate", ""]
+
+
+@needs_node
 def test_link_shows_the_whole_galaxy_and_brain_gives_the_controls_back():
     on, off = _boot("""
       const root = document.documentElement = { classList: document.body.classList };

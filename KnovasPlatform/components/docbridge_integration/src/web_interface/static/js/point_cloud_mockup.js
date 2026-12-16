@@ -60,6 +60,7 @@
     let mapOn = false;
     let person = null;       // {type: Set of labels}: what one person works with; null: everything
     let personLabels = null;
+    let schemaTypes = null;  // Set of type labels the schema holds; null: all
     let mapMix = 0;
     let focusedSystem = null;
     let centralNode = null;
@@ -97,6 +98,7 @@
     }
 
     function isNodeHidden(system) {
+        if (schemaTypes && !schemaTypes.has(system.label)) return true;
         return hiddenKeyList('nodes').includes(nodeKey(system));
     }
 
@@ -2251,7 +2253,7 @@
             const depth = Math.max(0, Math.min(1, (star.z + 1.25) / 2.5));
             const depthFactor = foregroundDepthFactor(star.x, star.y);
             const alpha = (0.27 + depth * 0.73) * star.brightness
-                * (person ? 0.45 : 1)
+                * (person ? 0.45 : 1) * (schemaTypes && !schemaTypes.size ? 0 : 1)
                 * (1 - focusMix * 0.68)
                 * (1 - entityMix * 0.72)
                 * depthFactor;
@@ -3311,8 +3313,17 @@
         fitGalaxy();
     }
 
+    // The shell's schema: only its types are there; an empty list is an empty sky.
+    function setTypes(labels) {
+        const next = labels ? new Set(labels) : null;
+        if ([...(next || ['*'])].join('|') === [...(schemaTypes || ['*'])].join('|')) return;
+        schemaTypes = next;
+        fitGalaxy();
+    }
+
     window.cortexGalaxy = {
         setPerson,
+        setTypes,
         setMap,
         onLevel: null,
         zoomBy(factor) {
