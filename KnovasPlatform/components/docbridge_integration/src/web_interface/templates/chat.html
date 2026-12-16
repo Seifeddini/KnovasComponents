@@ -34,17 +34,20 @@
             <button type="button" data-shell-go="link">Link</button>
             {% if cortex_enabled %}<button type="button" data-shell-go="brain">Brain</button>{% endif %}
         </nav>
-        <div class="shell-me">
-            <span class="shell-avatar" aria-hidden="true">{{ (me_name or '?')[:1]|upper }}</span>
-            <span class="shell-me-name" dir="auto">{{ me_name }}</span>
-            <form method="post" action="{{ url_for('logout') }}" class="shell-logout">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                <button type="submit" title="Abmelden" aria-label="Abmelden">⏻</button>
-            </form>
+        <div class="sh-find" data-shell-find hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+            <input type="text" role="combobox" aria-expanded="false" aria-controls="shell-find-list" aria-autocomplete="list" aria-label="Benutzer suchen"
+                   placeholder="Benutzer suchen" autocomplete="off" spellcheck="false" data-shell-find-q>
+            <ul id="shell-find-list" role="listbox" aria-label="Benutzer" data-shell-find-list hidden></ul>
+        </div>
+        <div class="sh-level" role="group" aria-label="Ebene" data-shell-levels hidden>
+            <button type="button" data-shell-level="schema" aria-pressed="true">Schema</button>
+            <button type="button" data-shell-level="user" aria-pressed="false">Benutzer</button>
         </div>
     </header>
 
     {# The points under the place that is open (shell.js fills it): the modules of «Link», the types of «Brain». #}
+    <div class="shell-left">
     <aside class="chat-side shell-side" data-shell-side aria-label="Unterpunkte"></aside>
 
     {# Beside the chat (and the inbox) the chats stand there instead. #}
@@ -57,6 +60,15 @@
             <button type="button" class="shell-nav-item" data-shell-go="search"><span aria-hidden="true">⌕</span> Suchen</button>
         </nav>
     </aside>
+    <div class="shell-me">
+        <span class="shell-avatar" aria-hidden="true">{{ (me_name or '?')[:1]|upper }}</span>
+        <span class="shell-me-name" dir="auto">{{ me_name }}</span>
+        <form method="post" action="{{ url_for('logout') }}" class="shell-logout">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button type="submit" title="Abmelden" aria-label="Abmelden">⏻</button>
+        </form>
+    </div>
+    </div>
 
     {# On «Link» and «Brain» the same chat stands over the stage: its input at the bottom, its answers in a pop-up at the side. #}
     <main class="chat-main" data-chat-main>

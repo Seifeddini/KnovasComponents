@@ -58,6 +58,8 @@
     let focusMix = 0;
     let targetFocusMix = 0;
     let mapOn = false;
+    let person = null;       // {type: Set of labels}: what one person works with; null: everything
+    let personLabels = null;
     let mapMix = 0;
     let focusedSystem = null;
     let centralNode = null;
@@ -99,6 +101,7 @@
     }
 
     function isEntityHidden(entity) {
+        if (personLabels && entity && !personLabels.has(entity.label)) return true;
         return hiddenKeyList('entities').includes(entityKey(entity));
     }
 
@@ -1239,7 +1242,8 @@
         context.textAlign = 'center';
         context.textBaseline = 'top';
         context.fillStyle = `rgba(40, 54, 71, ${1 - mapMix})`;
-        context.fillText(shortLabel(system.label, 22), projected.x, projected.y + radius + 9);
+        const own = person && person.get(system.label);
+        context.fillText(shortLabel(system.label, 22) + (own ? ` · ${own.size}` : ''), projected.x, projected.y + radius + 9);
     }
 
     function positionSunTarget(system, projected) {
@@ -2247,6 +2251,7 @@
             const depth = Math.max(0, Math.min(1, (star.z + 1.25) / 2.5));
             const depthFactor = foregroundDepthFactor(star.x, star.y);
             const alpha = (0.27 + depth * 0.73) * star.brightness
+                * (person ? 0.45 : 1)
                 * (1 - focusMix * 0.68)
                 * (1 - entityMix * 0.72)
                 * depthFactor;
@@ -2296,6 +2301,7 @@
                 displayedSystem.x,
                 displayedSystem.y,
             );
+            if (person && !person.has(system.label)) context.globalAlpha *= 0.18;
             drawSun(system, displayedSystem);
             context.restore();
             positionSunTarget(system, displayedSystem);
@@ -3031,7 +3037,8 @@
         if (documentsPanel) documentsPanel.hidden = true;
         if (historyPanel) historyPanel.hidden = true;
         if (entityTabs) entityTabs.hidden = true;
-        const total = Number(system.count) || (system.entityNodes || []).length;
+        const total = person ? (person.get(system.label) || new Set()).size
+            : Number(system.count) || (system.entityNodes || []).length;
         const hint = document.createElement('p');
         hint.className = 'entity-hint';
         hint.textContent = total
@@ -3296,7 +3303,16 @@
         fitGalaxy();
     }
 
+    // The shell's «Benutzer»: only what one person works with stands out. entries: {type: [entry, …]}, or null for all.
+    function setPerson(entries) {
+        if (!entries && !person) return;
+        person = entries ? new Map(Object.entries(entries).map(([type, labels]) => [type, new Set(labels)])) : null;
+        personLabels = entries ? new Set(Object.values(entries).flat()) : null;
+        fitGalaxy();
+    }
+
     window.cortexGalaxy = {
+        setPerson,
         setMap,
         onLevel: null,
         zoomBy(factor) {

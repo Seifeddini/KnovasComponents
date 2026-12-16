@@ -45,6 +45,16 @@ def test_the_shell_hears_which_type_is_open():
 
 
 @needs_node
+def test_for_one_person_only_their_entries_are_listed():
+    mine, everything = _boot("""
+      const G = window.cortexGalaxy, hint = () => document.getElementById('galaxyEntityFields').children[0].textContent;
+      G.setPerson({ Mandate: ['Familie Baumann · Nachlass'] }); G.open('Mandate'); const mine = hint();
+      G.setPerson(null); G.open('Mandate'); out([mine, hint()]);
+    """)
+    assert mine == "1 Eintrag" and everything == "8 Einträge"
+
+
+@needs_node
 def test_link_shows_the_whole_galaxy_and_brain_gives_the_controls_back():
     on, off = _boot("""
       const root = document.documentElement = { classList: document.body.classList };

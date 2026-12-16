@@ -52,7 +52,7 @@
         var parts = h.split('/');
         if (parts[0] === 'suche') { openSearch(); return; }
         closeSearch(true);
-        if (parts[0] === 'posteingang') { openInbox(parts[1]); return; }
+        if (parts[0] === 'posteingang') { levels.hidden = find.hidden = true; openInbox(parts[1]); return; }
         closeInbox();
         var onLink = parts[0] === 'link' || (parts[0] === 'builder' && parts[1] === 'fluesse');   // the old address
         var onBuilder = !onLink && parts[0] === 'builder', onBrain = !!brainSrc && parts[0] === 'brain';
@@ -73,10 +73,96 @@
             sideBuilder();
             load().then(draw);
         }
+        levels.hidden = find.hidden = stage.hidden;
         if (onBrain) sideBrain();
-        if (onLink) load().then(drawLink);
+        if (!stage.hidden) showLevel();
     }
     function showChats(on) { chats.hidden = !on; side.hidden = on; }
+    /* Two levels (Carl, 16 Dec 2026): «Schema» is the whole; «Benutzer» is «Link» and «Brain» for one person, found with the
+       search at the top. Who there is comes from the overview's people; what a person uses from its `people_usage`:
+       [{name, role, modules: {module: what}, entries: {type: [entry, …]}}]. The Platform does not count that yet, and the view says so. */
+    var byUser = false, who = '', levels = $('[data-shell-levels]'), find = $('[data-shell-find]');
+    var findQ = $('[data-shell-find-q]'), findList = $('[data-shell-find-list]');
+    try { who = sessionStorage.getItem('kn-user') || ''; byUser = sessionStorage.getItem('kn-level') === 'user'; } catch (e) { /* no storage: not kept */ }
+    function people() {
+        if (!data) return [];
+        return data.people_usage || ((data.access || {}).people || []).map(function (p) { return { name: p.name, role: (p.roles || []).join(', ') }; });
+    }
+    function person() {
+        if (!byUser) return null;
+        var all = people();
+        return all.filter(function (p) { return p.name === who; })[0] || all[0] || null;
+    }
+    function setLevel(user, name) {
+        byUser = user; if (name) who = name;
+        try { sessionStorage.setItem('kn-level', user ? 'user' : 'schema'); if (name) sessionStorage.setItem('kn-user', name); } catch (e) { /* not kept */ }
+        if (stage.hidden) go('#link'); else showLevel();
+    }
+    function showLevel() {
+        Array.prototype.forEach.call(levels.children, function (b) {
+            b.setAttribute('aria-pressed', (b.getAttribute('data-shell-level') === 'user') === byUser ? 'true' : 'false');
+        });
+        load().then(function () { calm(); if (onMap()) drawLink(); else sideBrain(); });
+    }
+    levels.addEventListener('click', function (ev) {
+        var b = ev.target.closest('[data-shell-level]');
+        if (b) setLevel(b.getAttribute('data-shell-level') === 'user');
+    });
+    function initials(name) {
+        var w = String(name).split(/\s+/).filter(Boolean);
+        return ((w[0] || '?').charAt(0) + (w.length > 1 ? w[w.length - 1].charAt(0) : '')).toUpperCase();
+    }
+    function personLine(p, cls) {
+        var n = el('span', null, 'sh-person ' + (cls || '')), t = el('span', null, 'sh-person-text');
+        n.appendChild(el('span', initials(p.name), 'sh-initials')); t.appendChild(el('strong', p.name));
+        if (p.role) t.appendChild(el('span', p.role));
+        n.appendChild(t); return n;
+    }
+    // The search: an empty field and the word itself («User», «Benutzer») list everybody.
+    var findAt = 0;
+    function closeFind() { findList.hidden = true; findQ.setAttribute('aria-expanded', 'false'); findQ.removeAttribute('aria-activedescendant'); }
+    function pick(p) { closeFind(); findQ.value = ''; findQ.blur(); setLevel(true, p.name); }
+    function drawFind() {
+        load().then(function () {
+            if (document.activeElement !== findQ) return;
+            var q = findQ.value.trim().toLowerCase();
+            var any = !q || ['user', 'users', 'benutzer', 'nutzer'].some(function (w) { return w.indexOf(q) === 0; });
+            var direct = people().filter(function (p) { return (p.name + ' ' + (p.role || '')).toLowerCase().indexOf(q) >= 0; });
+            var hits = direct.length ? direct : any ? people() : [];
+            if (['user', 'users', 'benutzer', 'nutzer'].indexOf(q) >= 0) hits = people();
+            findAt = Math.max(0, Math.min(findAt, hits.length - 1));
+            findList.textContent = '';
+            hits.slice(0, 8).forEach(function (p, i) {
+                var li = el('li'); li.id = 'shell-find-' + i; li.setAttribute('role', 'option'); li.setAttribute('aria-selected', i === findAt ? 'true' : 'false');
+                li.appendChild(personLine(p));
+                li.addEventListener('mousedown', function (ev) { ev.preventDefault(); pick(p); });
+                findList.appendChild(li);
+            });
+            if (!hits.length) { var none = el('li', people().length ? 'Kein Benutzer gefunden.' : 'Benutzer sind gerade nicht lesbar.', 'sh-none'); findList.appendChild(none); }
+            findList.hidden = false; findQ.setAttribute('aria-expanded', 'true');
+            if (hits.length) findQ.setAttribute('aria-activedescendant', 'shell-find-' + findAt); else findQ.removeAttribute('aria-activedescendant');
+            findList.klHits = hits.slice(0, 8);
+        });
+    }
+    findQ.addEventListener('focus', function () { findAt = 0; drawFind(); });
+    findQ.addEventListener('input', function () { findAt = 0; drawFind(); });
+    findQ.addEventListener('blur', closeFind);
+    findQ.addEventListener('keydown', function (ev) {
+        var hits = findList.hidden ? [] : findList.klHits || [];
+        if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+            ev.preventDefault();
+            if (hits.length) { findAt = (findAt + (ev.key === 'ArrowDown' ? 1 : hits.length - 1)) % hits.length; drawFind(); }
+        } else if (ev.key === 'Enter' && hits[findAt]) { ev.preventDefault(); pick(hits[findAt]); }
+        else if (ev.key === 'Escape') { ev.stopPropagation(); findQ.value = ''; findQ.blur(); }
+    });
+    // At the top of the left side: whose level this is. A click looks for somebody else.
+    function whoCard() {
+        var p = person();
+        if (!byUser) return;
+        var box = button('', 'sh-who', function () { findQ.focus(); }); box.title = 'Benutzer wechseln';
+        box.appendChild(p ? personLine(p) : el('span', 'Benutzer sind gerade nicht lesbar.', 'sh-none'));
+        side.insertBefore(box, side.firstChild);
+    }
     /* The left side: groups of {title, add, items: [{name, kind, open, on}]}, the points under the open place. */
     function drawSide(groups) {
         var top = side.scrollTop;
@@ -90,11 +176,15 @@
                 var b = p.open ? button('', 'ss-item', p.open) : el('div', null, 'ss-item');
                 if (p.kind) { b.classList.add('kl-' + p.kind); b.appendChild(icon(p.kind)); }
                 b.appendChild(el('span', p.name)); b.title = p.name;
+                if (p.count !== undefined) b.appendChild(el('span', String(p.count), 'ss-count'));
+                if (p.away) b.classList.add('is-away');
                 if (p.on) b.setAttribute('aria-current', 'true');
                 box.appendChild(b);
             });
+            if (g.note) box.appendChild(el('p', g.note, 'ss-note'));
             side.appendChild(box);
         });
+        whoCard();
         side.scrollTop = top;
     }
     function sideBrain() {
@@ -102,9 +192,11 @@
         var g = null;
         try { g = frame.contentWindow.cortexGalaxy; } catch (e) { /* not loaded yet */ }
         if (!g) { drawSide([]); return; }
-        drawSide([{ title: 'Brain', items: [{ name: 'Ganze Galaxie', on: !level, open: function () { g.fit(); } }] },
+        var p = person(), own = p && p.entries;
+        drawSide([{ title: 'Brain', note: p && !own ? 'Womit eine Person arbeitet, wird noch nicht erfasst. Sie sehen alles.' : '',
+                    items: [{ name: 'Ganze Galaxie', on: !level, open: function () { g.fit(); } }] },
                   { title: 'Typen', items: g.systems.filter(function (s) { return s.label; }).map(function (s) {
-                      return { name: s.label, on: level === s.label, open: function () { g.open(s.label); } };
+                      return { name: s.label, on: level === s.label, count: own ? (own[s.label] || []).length : undefined, away: !!own && !own[s.label], open: function () { g.open(s.label); } };
                   }) }]);
     }
     function sideBuilder() {
@@ -135,6 +227,8 @@
             var g = frame.contentWindow.cortexGalaxy;
             g.onLevel = function (label) { level = label; setTimeout(sideBrain, 0); };   // after the galaxy has its new types
             g.setMap(stage.classList.contains('is-link'));
+            var p = person();
+            if (data || !byUser) g.setPerson(p && p.entries ? p.entries : null);
         } catch (e) { /* not loaded yet */ }
     }
     function openBrain() {
@@ -459,7 +553,7 @@
     }
     function partNode(p, i) {
         var n = p.open ? button('', '', p.open) : el('div');
-        n.className = 'kl-part kl-' + p.kind + ' kl-is-' + p.state + (p.joined ? '' : ' kl-apart');
+        n.className = 'kl-part kl-' + p.kind + ' kl-is-' + p.state + (p.joined ? '' : ' kl-apart') + (p.away ? ' kl-away' : '');
         n.style.setProperty('--i', i);
         n.title = p.name + ' · ' + p.sub;
         var tile = el('span', null, 'kl-tile'); tile.appendChild(icon(p.kind)); n.appendChild(tile);
@@ -479,11 +573,21 @@
         var sides = why ? { 'in': [], out: [] } : parts();
         var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('class', 'kl-edges'); svg.setAttribute('aria-hidden', 'true');
         map.appendChild(svg);
-        [['in', 'Input', 'geht ins Brain'], ['out', 'Output', 'kommt aus dem Brain']].forEach(function (w, side) {
+        // For one person: what they use comes first, with how much; the rest stays, faint and without a line.
+        var p1 = person();
+        if (p1 && p1.modules) ['in', 'out'].forEach(function (way) {
+            sides[way].forEach(function (p) {
+                var use = p1.modules[p.name];
+                if (use) p.sub = use; else { p.sub = 'nicht genutzt'; p.joined = false; p.away = true; }
+            });
+            sides[way].sort(function (a, b) { return (a.away ? 1 : 0) - (b.away ? 1 : 0); });
+        });
+        if (p1 && !p1.modules && !why) map.appendChild(el('p', 'Welche Module eine Person nutzt, wird noch nicht erfasst. Sie sehen alle.', 'kl-note'));
+        [['in', 'Input', p1 ? 'von ' + p1.name : 'geht ins Brain'], ['out', 'Output', p1 ? 'für ' + p1.name : 'kommt aus dem Brain']].forEach(function (w, side) {
             var col = el('section', null, 'kl-col kl-col-' + w[0]), h = el('h2', w[1]); h.appendChild(el('span', w[2])); col.appendChild(h);
             var list = el('div', null, 'kl-list'); col.appendChild(list);
             sides[w[0]].forEach(function (p, i) { var n = partNode(p, i); n.klPart = p; list.appendChild(n); });
-            if (!why) {
+            if (!why && !p1) {                                                  // modules are added for all, in «Schema»
                 var add = button('', 'kl-add', function () { addPart(w[0]); });
                 add.appendChild(icon('plus')); add.appendChild(el('span', w[1] + ' hinzufügen')); add.style.setProperty('--i', sides[w[0]].length);
                 col.appendChild(add);
@@ -494,7 +598,7 @@
         });
         var core = button('', 'kl-core', function () { if (brainSrc) go('#brain'); });
         core.setAttribute('aria-label', 'Brain öffnen'); core.title = 'Brain öffnen'; core.disabled = !brainSrc;
-        core.appendChild(el('span', 'Brain')); map.appendChild(core);
+        core.appendChild(el('span', p1 ? p1.name : 'Brain')); map.appendChild(core);
         var legend = el('div', null, 'kl-legend');
         [['frontend', 'Frontend'], ['backend', 'Backend'], ['seal', 'signiert']].forEach(function (l) {
             var i = el('span', null, 'kl-' + l[0]); i.appendChild(icon(l[0])); i.appendChild(document.createTextNode(l[1])); legend.appendChild(i);
@@ -502,7 +606,7 @@
         var tools = el('div', null, 'kl-tools'), again = button('', 'kl-again', function () { again.classList.add('is-busy'); refresh(); });
         again.title = 'Neu laden'; again.setAttribute('aria-label', 'Neu laden'); again.appendChild(icon('again'));
         drawSide([['in', 'Input'], ['out', 'Output']].map(function (w) {
-            return { title: w[1], add: why ? null : function () { addPart(w[0]); }, items: sides[w[0]] };
+            return { title: w[1], add: why || p1 ? null : function () { addPart(w[0]); }, items: sides[w[0]] };
         }));
         tools.appendChild(legend); tools.appendChild(status(why)); tools.appendChild(again);
         map.appendChild(tools);

@@ -3,7 +3,7 @@
 .chat-body .chat { --shell-side: 17.5rem; --shell-top: 56px; grid-template: var(--shell-top) minmax(0, 1fr) / var(--shell-side) minmax(0, 1fr);
                    position: relative; overflow: clip; }
 .chat-side[hidden] { display: none; }
-@media (max-width: 720px) { .chat-body .chat { --shell-side: 0px; grid-template-columns: minmax(0, 1fr); } .shell-top .chat-brand { width: auto; } .shell-top .shell-me-name { display: none; } }
+@media (max-width: 720px) { .chat-body .chat { --shell-side: 0px; grid-template-columns: minmax(0, 1fr); } .shell-top .chat-brand { width: auto; } .shell-left { display: none; } .sh-find { width: 26vw; } }
 .shell-nav { display: flex; flex-direction: column; gap: 1px; border-top: 1px solid var(--k-gray-200, #e2e8f0);
              padding-top: .5rem; }
 .shell-nav-item { display: flex; gap: .55rem; align-items: center; width: 100%; padding: .45rem .6rem; border: 0;
@@ -34,11 +34,42 @@
 .shell-places button:hover { color: #16233b; }
 .shell-places button[aria-current="true"] { color: #2859cd; }
 .shell-places button[aria-current="true"]::after { content: ""; position: absolute; left: 14px; right: 14px; bottom: -1px; height: 2px; border-radius: 2px; background: #2859cd; }
-.shell-top .shell-me { margin-inline-start: auto; padding: 0 18px; border: 0; gap: 10px; color: #283647; }
-.shell-top .shell-me-name { flex: none; max-width: 12rem; }
-.shell-top .shell-avatar { width: 30px; height: 30px; border-radius: 50%; background: #2859cd; font-size: .78rem; }
-.shell-side, .shell-chats { background: #fff; border: 0; border-inline-end: 1px solid #e3e8f2; }
-.shell-side { position: relative; z-index: 3; gap: 22px; padding: 20px 12px; overflow-y: auto; }
+.shell-left { position: relative; z-index: 3; display: flex; flex-direction: column; min-height: 0; min-width: 0; background: #fff; border-inline-end: 1px solid #e3e8f2; }
+.shell-left .shell-me { flex: none; padding: 12px 14px 12px 20px; border-top: 1px solid #e3e8f2; gap: 10px; color: #283647; }
+.shell-left .shell-avatar { width: 32px; height: 32px; background: #2859cd; font-size: .8rem; }
+.shell-side, .shell-chats { flex: 1; background: none; border: 0; }
+/* The search for a person, in the middle of the bar. */
+.sh-find { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(340px, 32vw); }
+.sh-find[hidden], .sh-level[hidden], .sh-find ul[hidden] { display: none; }
+.sh-find > svg { position: absolute; left: 12px; top: 10px; width: 16px; height: 16px; fill: none; stroke: #7a869b; stroke-width: 2; stroke-linecap: round; pointer-events: none; }
+.sh-find input { width: 100%; height: 36px; box-sizing: border-box; padding: 0 12px 0 36px; border: 1px solid #dde4f0; border-radius: 10px; background: #f7f9fd; color: #16233b;
+                 font: inherit; font-size: .87rem; outline: 0; }
+.sh-find input::placeholder { color: #64718a; }
+.sh-find input:focus { border-color: #2859cd; background: #fff; box-shadow: 0 0 0 3px rgba(40, 89, 205, .12); }
+.sh-find ul { position: absolute; top: 42px; left: 0; right: 0; margin: 0; padding: 6px; list-style: none; border: 1px solid #dde4f0; border-radius: 14px; background: #fff;
+              box-shadow: 0 18px 40px rgba(28, 55, 123, .16); }
+.sh-find li { padding: 7px 8px; border-radius: 9px; cursor: pointer; }
+.sh-find li[aria-selected="true"], .sh-find li[role="option"]:hover { background: #eaf0ff; }
+.sh-none, .sh-find li.sh-none { color: #64718a; font-size: .84rem; cursor: default; }
+.sh-person { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.sh-initials { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 50%; background: #dfe8fd; color: #2859cd; font-size: .76rem; font-weight: 650; }
+.sh-person-text { min-width: 0; text-align: start; }
+.sh-person-text > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sh-person-text strong { font-size: .88rem; font-weight: 620; color: #16233b; }
+.sh-person-text span { font-size: .77rem; color: #64718a; }
+.sh-who { flex: none; width: 100%; margin: 0; padding: 10px; border: 1px solid #d5e0f8; border-radius: 12px; background: #f4f7fe; font: inherit; cursor: pointer; }
+.sh-who:hover { background: #eaf0ff; }
+.sh-who .sh-initials { background: #2859cd; color: #fff; }
+/* «Schema» or «Benutzer», at the right of the bar. */
+.sh-level { display: flex; align-self: center; gap: 2px; margin-inline: auto 18px; padding: 3px; border-radius: 11px; background: #edf1f9; }
+.sh-level button { height: 30px; padding: 0 14px; border: 0; border-radius: 8px; background: none; color: #56637a; font: inherit; font-size: .84rem; font-weight: 550; cursor: pointer; }
+.sh-level button[aria-pressed="true"] { background: #fff; color: #2859cd; box-shadow: 0 1px 3px rgba(28, 55, 123, .18); }
+.sh-who:focus-visible, .sh-level button:focus-visible { outline: 3px solid rgba(40, 89, 205, .24); outline-offset: 1px; }
+.ss-count { margin-inline-start: auto; color: #64718a; font-size: .78rem; font-variant-numeric: tabular-nums; }
+.ss-item.is-away { opacity: .5; }
+.ss-note { margin: 4px 10px 0; color: #64718a; font-size: .77rem; line-height: 1.45; }
+.kl-part.kl-away { opacity: .5; }
+.shell-side { gap: 22px; padding: 20px 12px; overflow-y: auto; }
 .ss-head { display: flex; align-items: center; min-height: 28px; padding: 0 4px 2px 10px; }
 .ss-head h2 { flex: 1; margin: 0; font-size: .78rem; font-weight: 600; color: #7a869b; }
 .ss-add { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 8px; background: none; color: #56637a; cursor: pointer; }

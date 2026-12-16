@@ -31,12 +31,14 @@ def _top_bar(html):
     return html[html.index('<header class="shell-top"'):html.index("</header>")]
 
 
-def test_the_bar_at_the_top_has_the_logo_two_places_and_the_profile():
+def test_the_bar_at_the_top_and_the_profile_at_the_bottom_left():
     html = _chat_page(True)
     bar = _top_bar(html)
     assert re.findall(r'data-shell-go="(\w+)"', bar) == ["link", "brain"]
-    assert bar.index("chat-brand") < bar.index("shell-places") < bar.index("shell-me")
+    assert bar.index("chat-brand") < bar.index("shell-places") < bar.index("data-shell-find") < bar.index("data-shell-levels")
     assert 'data-brain-src="/ontology"' in html
+    left = html[html.index('class="shell-left"'):html.index("data-chat-main>")]
+    assert left.index("data-shell-side") < left.index("data-shell-chats") < left.index("shell-me")
     assert html.count("data-shell-side") == 1                    # the points under the place, filled by shell.js
 
 
