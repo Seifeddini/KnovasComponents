@@ -316,7 +316,7 @@ class TestScripts:
     def test_chat_sets_html_only_through_the_markdown_renderer(self):
         chat = (SRC / "web_interface" / "static" / "js" / "chat.js").read_text(encoding="utf-8")
         lines = [ln for ln in chat.splitlines() if "innerHTML" in ln]
-        assert len(lines) == 1 and "KnovasMarkdown.render" in lines[0]
+        assert lines and all("KnovasMarkdown.render" in ln for ln in lines)
 
 
 # ── artifacts and thread status (Siran, 12 Dec 2026) ───────────────────────────
@@ -411,3 +411,57 @@ class TestMarkdown:
         assert "<ol><li>eins</li><li>zwei</li></ol>" in out and "md-task" in out
         assert "<pre><code data-lang=\"py\">**kein fett**</code></pre>" in out
         assert "<blockquote>Zitat</blockquote>" in out and "<hr>" in out
+
+
+class TestSentQuestionStaysVisible:
+    """16 Dec 2026 (Siran: "the question I post still disappears after posting before I get an answer"). The agents
+    service delivers a message as a ``user_message`` step without raising ``steps`` (only model steps count), so the
+    thread view drops it from ``messages`` while the transcript the screen holds does not show it yet."""
+
+    def _call(self, fn, *args):
+        import json
+        import shutil
+        import subprocess
+
+        node = shutil.which("node")
+        if node is None:
+            pytest.skip("node is not installed")
+        js = SRC / "web_interface" / "static" / "js" / "chat_echo.js"
+        call = ",".join(json.dumps(a) for a in args)
+        script = (f"global.window={{}};require({json.dumps(str(js))});"
+                  f"process.stdout.write(JSON.stringify(window.KnovasChatEcho.{fn}({call})));")
+        return json.loads(subprocess.run([node, "-e", script], capture_output=True, text=True, check=True).stdout)
+
+    def test_a_message_that_left_the_queue_reloads_the_transcript(self):
+        assert self._call("queueLeft", ["m1"], [{"id": "m1"}]) is False
+        assert self._call("queueLeft", ["m1"], []) is True
+        assert self._call("queueLeft", ["m1", "m2"], [{"id": "m2"}, {"id": "m3"}]) is True
+        assert self._call("queueLeft", [], [{"id": "m3"}]) is False
+
+    def test_queued_message_keeps_the_echo_but_is_drawn_by_the_queue(self):
+        thread = {"kind": "orch", "messages": [{"id": "m1", "text": "Wie gross ist Arvenhof?"}]}
+        assert self._call("echoState", "Wie gross ist Arvenhof?", [], thread) == "queued"
+
+    def test_delivered_but_not_yet_in_the_transcript_shows_the_echo(self):
+        # the bug: the queue no longer has it and the screen's transcript does not yet
+        thread = {"kind": "orch", "goal": "Hallo", "messages": []}
+        steps = [{"kind": "model_turn", "text": "Hallo zurueck"}]
+        assert self._call("echoState", "Wie gross ist Arvenhof?", steps, thread) == "show"
+
+    def test_echo_ends_once_the_transcript_or_the_goal_shows_it(self):
+        steps = [{"kind": "user_message", "from": "person", "text": "Vorspann\n\nWie gross ist Arvenhof?"}]
+        assert self._call("echoState", "Wie gross ist Arvenhof?", steps, {"kind": "orch", "messages": []}) == "done"
+        thread = {"kind": "orch", "goal": "Wie gross ist Arvenhof?", "messages": []}
+        assert self._call("echoState", "Wie gross ist Arvenhof?", [], thread) == "done"
+
+    def test_the_chats_first_question_is_its_goal(self):
+        assert self._call("personGoal", {"kind": "orch", "goal": "Erste Frage"}) == "Erste Frage"
+        assert self._call("personGoal", {"kind": "chat", "goal": "Erste Frage"}) == "Erste Frage"
+        assert self._call("personGoal", {"kind": "task", "goal": "Ziel"}) is None
+        assert self._call("personGoal", {"kind": "orch", "goal": "Uebergabe", "handed_from": "x"}) is None
+        assert self._call("personGoal", {"kind": "orch", "goal": "Kind", "started_by": "x"}) is None
+        assert self._call("personGoal", {"kind": "orch", "goal": ""}) is None
+
+    def test_page_loads_the_helper_before_the_chat(self):
+        html = (SRC / "web_interface" / "templates" / "chat.html").read_text(encoding="utf-8")
+        assert html.index("filename='js/chat_echo.js'") < html.index("filename='js/chat.js'")

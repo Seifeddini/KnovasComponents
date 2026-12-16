@@ -36,6 +36,10 @@
 .shell-places button[aria-current="true"]::after { content: ""; position: absolute; left: 14px; right: 14px; bottom: -1px; height: 2px; border-radius: 2px; background: #2859cd; }
 .shell-left { position: relative; z-index: 3; display: flex; flex-direction: column; min-height: 0; min-width: 0; background: #fff; border-inline-end: 1px solid #e3e8f2; }
 .shell-left .shell-me { flex: none; padding: 12px 14px 12px 20px; border-top: 1px solid #e3e8f2; gap: 10px; color: #283647; }
+.shell-left .shell-me { flex-wrap: wrap; }
+.shell-me-links { order: 3; flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 4px 12px; padding-left: 42px; font-size: .8rem; }
+.shell-me-links a { color: #56637a; text-decoration: none; }
+.shell-me-links a:hover { color: #2859cd; text-decoration: underline; }
 .shell-left .shell-avatar { width: 32px; height: 32px; background: #2859cd; font-size: .8rem; }
 .shell-side, .shell-chats { flex: 1; background: none; border: 0; }
 /* The search for a person, in the middle of the bar. */

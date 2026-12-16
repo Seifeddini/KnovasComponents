@@ -455,10 +455,14 @@ _OFF = ('0', 'false', 'no', 'off')
 #: «Brain», embedded, so it has to answer as a page of its own (BB-01).
 SINGLE_SHELL_KEEP = ('/chat', '/login', '/logout', '/account/', '/static/', '/favicon')
 
+#: Pages the shell opens as they are: the star view, and where AI models, a person's AI access and the agents get
+#: their API keys («KI-Modelle», «Meine KI-Zugänge», the agents' page). The shell's profile links the last three.
+SINGLE_SHELL_PAGES = ('/ontology', '/ki-modelle', '/ki-zugaenge', '/admin/agents')
+
 
 def single_shell_keeps(path: str) -> bool:
     """Whether a page navigation to ``path`` stays where it is while the single shell is on."""
-    return path == '/ontology' or path.startswith(SINGLE_SHELL_KEEP) or '/api/' in path or path.startswith('/api')
+    return path in SINGLE_SHELL_PAGES or path.startswith(SINGLE_SHELL_KEEP) or '/api/' in path or path.startswith('/api')
 
 
 def single_shell_enabled(environ) -> bool:

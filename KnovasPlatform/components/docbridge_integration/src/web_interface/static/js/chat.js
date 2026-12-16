@@ -459,7 +459,11 @@
             mine.kind = t.kind; mine.project = t.project; mine.thread = t;
             if (first) drawSide();
             drawHead(t); drawPanel(t); syncModel(t);
-            if (t.steps !== mine.steps) { mine.steps = t.steps; loadTranscript(); } else drawPending(t);
+            // A delivered message is a step that does not raise ``steps``: a message gone from the queue reads the
+            // transcript again too, or it vanishes until the answer comes (Siran, 16 Dec 2026).
+            var left = window.KnovasChatEcho.queueLeft(mine.queued, t.messages);
+            mine.queued = (t.messages || []).map(function (m) { return m.id; });
+            if (t.steps !== mine.steps || left) { mine.steps = t.steps; loadTranscript(); } else drawPending(t);
             drawCard(t);
         }).then(scheduleOpen, scheduleOpen);
     }
@@ -500,15 +504,27 @@
         return li;
     }
     function toBottom(force) { if (force) stick = true; scroller.scrollTop = stick ? scroller.scrollHeight : lastTop; }
-    // What the person sent stays visible until the transcript shows it (Siran, 13 Dec 2026: the question vanished
-    // while the chat was thinking: taken from the queue, not yet written as a step).
+    // What the person sent stays visible until the transcript shows it (Siran, 13 and 16 Dec 2026: the question
+    // vanished while the chat was thinking: taken from the queue, not yet on the screen's transcript). chat_echo.js.
     var echo = {};
+    function drawEcho(t) {
+        Array.prototype.forEach.call(log.querySelectorAll('.chat-echo'), function (n) { n.remove(); });
+        var mine = cur, sent = mine && mine.id && echo[mine.id];
+        if (!sent) return;
+        var state = window.KnovasChatEcho.echoState(sent, mine.lastSteps, t || mine.thread);
+        if (state === 'done') { delete echo[mine.id]; return; }
+        if (state === 'show') { var li = bubble('person', sent); li.classList.add('chat-echo'); log.appendChild(li); }
+    }
     function loadTranscript() {
-        var mine = cur;
+        var mine = cur, n = mine.reads = (mine.reads || 0) + 1;
         call('GET', tUrl(mine.id, '/transcript')).then(function (r) {
-            if (cur !== mine || r.status !== 200) return;
+            if (cur !== mine || n !== mine.reads || r.status !== 200) return;      // an older read answering late
+            mine.lastSteps = r.data.steps || [];
             log.textContent = '';
             if (mine.thread && mine.thread.goal && mine.kind === 'task') log.appendChild(bubble('person', mine.thread.goal, 'Ziel'));
+            // a chat's first question is the goal it was started with, never a step of its own
+            var first = window.KnovasChatEcho.personGoal(mine.thread);
+            if (first) log.appendChild(bubble('person', first));
             // Tool use between two texts folds into one quiet line: «liest im Brain · 12 Abfragen (2 ohne Ergebnis)».
             var fold = null;
             function tools(n, bad) {
@@ -537,12 +553,6 @@
                         ': ohne Ergebnis', 'chat-tool chat-tool-error'));
                 }
             });
-            var sent = echo[mine.id];
-            if (sent) {
-                var seen = (r.data.steps || []).some(function (s) { return s.kind === 'user_message' && String(s.text || '').indexOf(sent) >= 0; }) ||
-                           ((mine.thread && mine.thread.messages) || []).some(function (m) { return String(m.text || '').indexOf(sent) >= 0; });
-                if (seen) delete echo[mine.id]; else log.appendChild(bubble('person', sent));
-            }
             // A thread's answer (its result) closes its view, with the documents it names.
             var res = mine.kind === 'task' && mine.thread && mine.thread.result;
             if (res && res.text) {
@@ -571,6 +581,7 @@
     }
     function drawPending(t) {
         Array.prototype.forEach.call(log.querySelectorAll('.chat-pending'), function (n) { n.remove(); });
+        drawEcho(t);
         if (!t) return;
         (t.messages || []).forEach(function (m) {
             var li = bubble('person', m.text, m.status === 'discarded' ? 'nicht mehr gelesen' : null);
