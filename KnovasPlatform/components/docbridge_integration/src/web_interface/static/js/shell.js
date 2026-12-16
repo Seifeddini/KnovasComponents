@@ -193,6 +193,10 @@
         if (byUser ? !data : !t || view.hidden === false) return;
         var box = button('', 'sh-who', function () { findQ.focus(); }); box.title = byUser ? 'Benutzer wechseln' : 'Schema suchen';
         box.appendChild(!byUser ? findLine(t.name, 'Schema-Vorlage', 'template') : p ? personLine(p) : el('span', 'Benutzer sind gerade nicht lesbar.', 'sh-none'));
+        if (byUser && p && t) {                                       // the person works in the same template
+            var used = el('span', null, 'sh-uses'); used.appendChild(icon('template')); used.appendChild(el('span', 'Schema: ' + t.name));
+            box.appendChild(used);
+        }
         side.insertBefore(box, side.firstChild);
     }
     /* The left side: groups of {title, add, items: [{name, kind, open, on}]}, the points under the open place. */

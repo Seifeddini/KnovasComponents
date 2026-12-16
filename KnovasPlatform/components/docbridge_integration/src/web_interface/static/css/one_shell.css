@@ -63,6 +63,9 @@
 .sh-person-text strong { font-size: .88rem; font-weight: 620; color: #16233b; }
 .sh-person-text span { font-size: .77rem; color: #64718a; }
 .sh-who { flex: none; width: 100%; margin: 0; padding: 10px; border: 1px solid #d5e0f8; border-radius: 12px; background: #f4f7fe; font: inherit; cursor: pointer; }
+.sh-uses { display: flex; align-items: center; gap: 7px; margin-top: 9px; padding-top: 9px; border-top: 1px solid #dde6f8; color: #2859cd; font-size: .79rem; font-weight: 550; text-align: start; }
+.sh-uses svg { flex: none; width: 15px; height: 15px; }
+.sh-uses span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sh-who:hover { background: #eaf0ff; }
 .sh-who .sh-initials { background: #2859cd; color: #fff; }
 /* «Schema» or «Benutzer», at the right of the bar. */
