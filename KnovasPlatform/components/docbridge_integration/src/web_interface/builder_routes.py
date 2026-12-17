@@ -2374,6 +2374,26 @@ def create_builder_blueprint(
             out["errors"]["components"] = "Die Komponenten konnten nicht gelesen werden."
         return current_app.response_class(_json.dumps(out, default=str), mimetype="application/json")
 
+    @bp.route("/api/link-map")
+    def link_map():
+        """The «Link» page's sites as the Brain describes them (Siran, 17 Dec 2026): each site's Knovas Link, the
+        components behind it and their data flows (builder/link_map.py). Read-only; the live state stays in
+        /api/overview. ``brain: false`` when no Brain is configured, an ``error`` line when it did not answer."""
+        import json as _json
+
+        from builder.link_map import LinkMapUnavailable, read_link_map
+
+        client = access_backend().client if access_backend is not None else None
+        if client is None:
+            out: dict = {"brain": False, "sites": []}
+        else:
+            try:
+                out = {"brain": True, **read_link_map(client)}
+            except LinkMapUnavailable as exc:
+                logger.warning("link map: Brain not readable (%s)", exc)
+                out = {"brain": True, "sites": [], "error": "Der Aufbau der Standorte konnte nicht aus dem Brain gelesen werden."}
+        return current_app.response_class(_json.dumps(out), mimetype="application/json")
+
     # -- «Verbindung anmelden» (local, 12 Dec 2026): what is registered, and what the Brain knows but nobody registered.
     #    A Brain System that sends data in is offered for adoption with a suggested kind; the rest is named with where
     #    it is managed instead. Reading only: registering goes through the existing enrol and site endpoints.

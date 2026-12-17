@@ -18,6 +18,7 @@
     var main = $('[data-chat-main]'), view = $('[data-shell-view="builder"]'), body = $('[data-bb-body]');
     var overlay = $('[data-shell-search]'), stage = $('[data-shell-view="brain"]');
     var map = $('[data-kl-map]'), galaxy = $('[data-kl-galaxy]'), brainSrc = stage.getAttribute('data-brain-src');   // null: Cortex is off
+    var LINK_MAP_API = '/builder/api/link-map', linkMap = null;   // the sites as the Brain describes them (17 Dec)
     var SIGNED_API = '/builder/api/signed-components', signed = null, signedOff = 'Signierte Komponenten sind auf dieser Plattform ausgeschaltet.';   // null: switched off
     var data = null, loading = null, modelsList = null, step = 'zugriff', openGroup = null, folded = {};
     var side = $('[data-shell-side]'), level = '';                  // level: the type open in the star view
@@ -449,7 +450,7 @@
         if (data) return Promise.resolve(data);
         if (loading) return loading;
         body.textContent = ''; body.appendChild(el('p', 'Wird aus dem Brain gelesen …', 'bb-muted'));
-        loading = Promise.all([get(root.getAttribute('data-overview-api')), get(root.getAttribute('data-models-api')), get(SIGNED_API)])
+        loading = Promise.all([get(root.getAttribute('data-overview-api')), get(root.getAttribute('data-models-api')), get(SIGNED_API), get(LINK_MAP_API)])
             .then(function (r) {
                 loading = null;
                 if (r[0].status !== 200) {
@@ -458,6 +459,7 @@
                 } else data = r[0].data;
                 modelsList = r[1].status === 200 ? (r[1].data.models || []) : null;
                 signed = r[2].status === 200 ? r[2].data.components : null;
+                linkMap = r[3].status === 200 ? r[3].data : null;
                 return data;
             });
         return loading;
@@ -610,13 +612,73 @@
         if (m.planned) k.content.appendChild(el('p', 'Geplant: Dieses Modul gibt es auf der Plattform noch nicht.', 'bb-muted'));
         k.bar.appendChild(button('Schliessen', 'bb-btn', closeCard));
     }
+    /* -- The sites as the Brain describes them (Siran, 17 Dec 2026): a site's Knovas Link is the one input; the
+       components behind it are inside its card, not inputs of their own. The registry only adds the live state. --- */
+    var FLOW_STATE = { live: 'aktiv', planned: 'geplant', retired: 'stillgelegt', unknown: 'Status offen' };
+    // The registry's row for a part of this site: its Link by the site's name, a component by its kind behind that Link.
+    function siteRow(site, kind) {
+        var all = data.components || [], named = function (c) { return c.site === site.site || String(c.name).indexOf(site.site) >= 0; };
+        var link = all.filter(function (c) { return c.kind === 'knovas_link' && named(c); })[0] || null;
+        if (kind === 'knovas_link') return link;
+        return all.filter(function (c) { return c.kind === kind && (link && c.parent_id ? c.parent_id === link.id : named(c)); })[0] || null;
+    }
+    function behindWhat(b) {
+        var live = b.reads.filter(function (f) { return f.status === 'live'; });
+        if (live.length) return 'liest ' + live.map(function (f) { return f.peer; }).join(', ');
+        return b.reads.length ? 'liest noch nichts (geplant: ' + b.reads.map(function (f) { return f.peer; }).join(', ') + ')' : 'liest noch keine Quelle';
+    }
+    function sitePart(site) {
+        var row = siteRow(site, 'knovas_link');
+        return { name: 'Knovas Link · ' + site.site, kind: 'backend', state: row ? STATE[row.state] || 'off' : 'wait', joined: true,
+                 sub: site.behind.length ? 'dahinter: ' + site.behind.map(function (b) { return KIND_NAME[b.kind] || b.name; }).join(', ')
+                                         : 'einzige Verbindung des Standorts nach aussen',
+                 open: function () { siteCard(site); } };
+    }
+    function flowLines(ul, flows, lead) {
+        flows.forEach(function (f) {
+            var li = el('li'); li.appendChild(dot(f.status === 'live' ? 'ok' : f.status === 'planned' ? 'warn' : 'off'));
+            li.appendChild(el('span', lead + f.peer + ' · ' + (FLOW_STATE[f.status] || f.status) + (f.notes ? ' · ' + f.notes : '')));
+            li.title = f.name; ul.appendChild(li);
+        });
+    }
+    function siteCard(site) {
+        var k = card('Knovas Link · ' + site.site), row = siteRow(site, 'knovas_link');
+        k.content.appendChild(el('p', 'Standort ' + (site.name || site.site) + '. Knovas Link ist die einzige Verbindung des Standorts '
+            + 'zu Knovas; die Komponenten dahinter sprechen nur mit Link.'));
+        if (row) k.content.appendChild(el('p', 'Zustand: ' + row.state_label, 'bb-muted'));
+        site.behind.forEach(function (b) {
+            var r = siteRow(site, b.kind);
+            k.content.appendChild(el('h3', (KIND_NAME[b.kind] || b.name) + (r ? ' · ' + r.state_label : ''), 'bb-found-title'));
+            var ul = el('ul', null, 'bb-list');
+            flowLines(ul, b.reads, 'liest ');
+            flowLines(ul, b.to_link, 'an ');
+            if (!b.reads.length && !b.to_link.length) ul.appendChild(el('li', 'Keine Datenflüsse im Brain.'));
+            k.content.appendChild(ul);
+        });
+        if (site.sends.length) {
+            k.content.appendChild(el('h3', 'Link sendet', 'bb-found-title'));
+            var out = el('ul', null, 'bb-list'); flowLines(out, site.sends, 'an '); k.content.appendChild(out);
+        }
+        k.content.appendChild(el('p', 'Gelesen aus dem Brain. Neues am Aufbau zuerst dort eintragen.', 'bb-muted'));
+        k.bar.appendChild(button('Schliessen', 'bb-btn', closeCard));
+    }
+    function inBrain(c) {                                                // the registry row is drawn inside a site's card
+        return ((linkMap && linkMap.sites) || []).some(function (site) {
+            return (c.kind === 'knovas_link' && siteRow(site, 'knovas_link') === c) ||
+                   site.behind.some(function (b) { return b.kind === c.kind && siteRow(site, b.kind) === c; });
+        });
+    }
     // One entry per card: {name, sub, kind: frontend|backend, state: ok|warn|bad|off|live|wait, sealed, joined, open}
     function parts() {
         var comps = data.components || [], sources = data.sources || [], into = [], out = [], used = {};
         OWN.forEach(function (m) { if (!m.brain || brainSrc) (m.way === 'in' ? into : out).push(ownPart(m)); });
+        ((linkMap && linkMap.sites) || []).forEach(function (site) { into.push(sitePart(site)); });
         comps.forEach(function (c) {
+            if (inBrain(c)) { sources.forEach(function (s) { if (s.component === c.id) used[s.key] = true; }); return; }
             sources.forEach(function (s) { if (s.component === c.id) used[s.key] = true; });
-            into.push({ name: c.kind === 'knovas_link' ? 'Knovas Link' + (c.site ? ' · ' + c.site : '') : compName(c), sub: compWhat(c, sources),
+            // Registered, but not described in the Brain yet: shown on its own, and the card says so.
+            into.push({ name: c.kind === 'knovas_link' ? 'Knovas Link' + (c.site ? ' · ' + c.site : '') : compName(c),
+                        sub: linkMap && linkMap.brain ? compWhat(c, sources) + ' · noch nicht im Brain' : compWhat(c, sources),
                         kind: 'backend', state: STATE[c.state] || 'off', joined: true, open: function () { partCard(c, sources); } });
         });
         sources.forEach(function (s) { if (!used[s.key]) into.push({ name: s.name || s.key, sub: s.kind + ' · noch nicht verbunden', kind: 'backend', state: 'wait', joined: false }); });
