@@ -137,6 +137,23 @@ network is closed (`builder/sites.py`).
   GI-CONN-02 holds on that path too; the Alloy model of every path into the Brain is
   `lifecycles/brain_write_paths.als` (KnowledgeBase, SS-1189). Its card: [L3-knovas-connector](../../docs/components/L3-knovas-connector.md).
 
+## The «Link» page draws the sites from the Brain (17 Dec 2026)
+
+The single shell's «Link» map no longer draws every registered component as an input of its own. A site is drawn as
+**one** input, its Knovas Link, and the components behind it (sync component, Jira connector, any later reader) are
+listed inside that card with what they read and whether each hop is live or planned. The structure comes from the
+tenant's Brain (`GET /builder/api/link-map`, `builder/link_map.py`), the live state («online», «offline») still from
+the Platform's registry:
+
+- a site is the `Environment` a `Service` that `executes` the Component `MOD-KNOVAS-LINK` is `deployed_in`;
+- a component behind the Link is a `Service` with a `DataFlow` from it to the Link Service;
+- what it reads are the `DataFlow`s into it from a `System`; their `status` fact says live or planned.
+
+A component that is registered but not described in the Brain still appears as its own input, marked «noch nicht im
+Brain». Siran's rule: a new part of the architecture (a new Link link, a new component or source) is written into the
+Brain first; the page follows. Knovas GmbH's own site knovas-hq is described by the KnowledgeBase self-map round 4
+(`docs/epics/SS-1381/selfmap/round4-link-knovas-hq.json`, SS-1672).
+
 ## Where to read next
 
 - The contract between Link, the components and Knovas: [connector-protocol-v1.md](connector-protocol-v1.md) and
