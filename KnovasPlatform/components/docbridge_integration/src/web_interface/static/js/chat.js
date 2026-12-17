@@ -32,6 +32,16 @@
     var STATES = { queued: 'startet …', running: 'denkt …', waiting: '', done: 'fertig',
                    failed: 'abgebrochen', stopped: 'angehalten' };
     var ENDED = { done: 1, failed: 1, stopped: 1 };
+    // What a queued thread waits for, and why it ended after waiting (agents ``waiting_for`` / ``end_reason``, KB #678).
+    // A chat used to show «startet …» with no end while the Brain failed one read (17 Dec 2026).
+    var WAITS = { brain_unavailable: 'das Brain antwortet gerade nicht', brain_busy: 'das Brain ist ausgelastet',
+                  broker_unavailable: 'der Zugang zum Brain antwortet nicht',
+                  tools_unavailable: 'die Werkzeuge antworten nicht' };
+    function waitingText(t) {
+        var why = t && t.waiting_for && WAITS[t.waiting_for];
+        return why ? 'wartet, ' + why + ' …' : null;
+    }
+    function reasonText(code) { return code ? (WAITS[code] ? WAITS[code] : code) : ''; }
 
     var MAIN_NAME = 'Knovas-Chat';
     var projects = [], threads = [], listTag = null, models = [];
@@ -261,8 +271,8 @@
         if (q && !ENDED[t.state]) return (q.kind === 'message' ? 'Wartet auf Ihre Nachricht' : 'Wartet auf Ihre Antwort') +
             (q.question ? ': ' + String(q.question).slice(0, 140) : '');
         if (t.state === 'running') return 'arbeitet …';
-        if (t.state === 'queued') return 'startet …';
-        if (t.state === 'failed') return 'abgebrochen' + (t.end_reason ? ' (' + t.end_reason + ')' : '');
+        if (t.state === 'queued') return waitingText(t) || 'startet …';
+        if (t.state === 'failed') return 'abgebrochen' + (t.end_reason ? ' (' + reasonText(t.end_reason) + ')' : '');
         if (t.state === 'done') return t.verdict === 'rejected' ? 'fertig, vom Chat abgelehnt' : 'fertig';
         return STATES[t.state] || t.state;
     }
@@ -469,7 +479,8 @@
     }
     function drawHead(t) {
         $('[data-chat-title]').textContent = t.kind === 'orch' ? projectName(t.project) : title(t);
-        $('[data-chat-state]').textContent = (STATES[t.state] || '') + (t.end_reason ? ' · ' + t.end_reason : '');
+        $('[data-chat-state]').textContent = (t.state === 'queued' && waitingText(t)) ||
+            ((STATES[t.state] || '') + (t.end_reason ? ' · ' + reasonText(t.end_reason) : ''));
         var running = t.state === 'running' || t.state === 'queued';
         show($('[data-chat-stop]'), running);
         show($('[data-chat-send]'), true);
@@ -589,7 +600,8 @@
             log.appendChild(li);
         });
         if (t.state === 'running' || t.state === 'queued') {
-            log.appendChild(el('li', t.state === 'running' ? 'denkt …' : 'startet …', 'chat-pending chat-typing'));
+            log.appendChild(el('li', t.state === 'running' ? 'denkt …' : (waitingText(t) || 'startet …'),
+                               'chat-pending chat-typing'));
             toBottom();
         }
     }
