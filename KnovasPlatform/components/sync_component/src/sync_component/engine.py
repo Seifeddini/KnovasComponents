@@ -40,6 +40,12 @@ SYNC_FILE = "sync-state.json"
 #: What the plan on disk would sync when it is applied without errors: its commit and its package.
 PENDING_FILE = "sync-pending.json"
 COMMIT = re.compile(r"^[0-9a-f]{40}([0-9a-f]{24})?$")
+#: SYNC_PACKAGE_FROM_BRAIN (SS-1717, DEC-0111): the package brain-runner's ``package pull`` assembled from the Brain,
+#: in a folder of its own beside the plan, so no file of an earlier workspace package is ever read with it.
+BRAIN_PACKAGE_DIR = "brain-package"
+#: What the last successful pull said: {hash, files, mappings [{id, source, path}], manifest}.
+PULLED_FILE = "package-pulled.json"
+_HASH = re.compile(r"^[0-9a-f]{64}$")
 
 
 def package_hash(files: Mapping[str, str]) -> str:
@@ -131,11 +137,48 @@ def _safe_path(root: Path, rel: str) -> Path:
 
 class RunnerEngine:
     def __init__(self, folder: Path, env: Mapping[str, str], *, run: Optional[Callable[..., Any]] = None,
-                 keep_stream: bool = False):
+                 keep_stream: bool = False, package_from_brain: bool = False):
         self.folder = Path(folder)
         self.env = dict(env)
         self._run = run or subprocess.run
         self.keep_stream = keep_stream
+        #: The package comes from the Brain (``pull_package``), not from Link's ``/package`` (a Builder workspace).
+        self.package_from_brain = package_from_brain
+
+    def config_path(self, root: Path) -> Path:
+        """The manifest the runner reads: the pulled package's, or the workspace package's beside the plan."""
+        if self.package_from_brain:
+            return root / BRAIN_PACKAGE_DIR / PACKAGE_FILE
+        return root / PACKAGE_FILE
+
+    def pull_package(self, root: Path) -> dict:
+        """brain-runner's ``package pull`` into the source's package folder, through the same relay as a plan (the
+        engine's env: BRAIN_API_URL, BRAIN_LOCAL_TOKEN). Returns what it printed; raises ``package.pull_failed`` when
+        it failed or printed something else, and then nothing is planned: never a partial or an older package."""
+        out_dir = root / BRAIN_PACKAGE_DIR
+        out_dir.mkdir(parents=True, exist_ok=True)
+        done = self._cli("package", "pull", "--out", str(out_dir), "--json")
+        try:
+            out = json.loads((done.stdout or "").strip().splitlines()[-1]) if done.returncode == 0 else None
+        except (ValueError, IndexError):
+            out = None
+        mappings = out.get("mappings") if isinstance(out, dict) else None
+        if (not isinstance(out, dict) or not _HASH.match(str(out.get("hash") or "")) or not isinstance(mappings, list)
+                or not all(isinstance(m, dict) and isinstance(m.get("id"), str) for m in mappings)
+                or not (out_dir / str(out.get("manifest") or PACKAGE_FILE)).is_file()):
+            (root / PULLED_FILE).unlink(missing_ok=True)
+            raise EngineError("package.pull_failed")
+        _write_json(root / PULLED_FILE, out)
+        return out
+
+    @staticmethod
+    def pulled(root: Path) -> Optional[dict]:
+        """What the last successful pull of this source said, or None."""
+        try:
+            out = json.loads((root / PULLED_FILE).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        return out if isinstance(out, dict) else None
 
     def source_root(self, workspace: str, key: str) -> Path:
         if not (_SAFE.match(str(workspace)) and _SAFE.match(str(key))):
@@ -163,7 +206,7 @@ class RunnerEngine:
         plan, state = root / "plan.json", root / "state.json"
         plan.unlink(missing_ok=True)
         (root / PENDING_FILE).unlink(missing_ok=True)
-        args = ["plan", "--config", str(root / PACKAGE_FILE), "--out", str(plan), "--state", str(state)]
+        args = ["plan", "--config", str(self.config_path(root)), "--out", str(plan), "--state", str(state)]
         for m in mappings:
             args += ["--mapping", m]
         args += list(getattr(reading, "args", None) or [])
@@ -296,7 +339,7 @@ class RunnerEngine:
     def affected(self, root: Path, since: str, repository: str, ref: str, env: Optional[Mapping[str, str]] = None):
         """brain-runner's ``affected`` over GitHub's API (0.3.2): ``{head, mappings}`` (mappings None: every one), or a
         code when it cannot say (then the caller plans every mapping)."""
-        done = self._cli("affected", "--config", str(root / PACKAGE_FILE), "--since", since, "--source", "github",
+        done = self._cli("affected", "--config", str(self.config_path(root)), "--since", since, "--source", "github",
                          "--repo", repository, "--ref", ref or "HEAD", "--json", env=env)
         try:
             out = json.loads((done.stdout or "").strip().splitlines()[-1]) if done.returncode == 0 else None

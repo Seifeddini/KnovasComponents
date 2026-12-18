@@ -79,6 +79,7 @@ network is closed (`builder/sites.py`).
 | Source switch «Agenten dürfen Originale abrufen» | Link passes `fetch` jobs for that source; otherwise `refused fetch_disabled` | off |
 | Source switch «Änderungen dürfen zurückgeschrieben werden» (`access: read_write`) | Link passes `write` jobs; otherwise `refused write_disabled`. Offered for GitHub only, and only when the component declares `write:github` | off |
 | `SYNC_LINK_URL` | the sync component runs in link mode (the install package sets it) | unset: direct mode |
+| `SYNC_PACKAGE_FROM_BRAIN` (sync component, in `knovas-sources.env`) | the sync component takes its configuration package from the Brain (`brain-runner package pull` through Link's relay) instead of Link's `/package`; a failed pull fails the run with `package.pull_failed` (DEC-0111, SS-1717) | off: the package from the Platform |
 | A component's schedule «Bei neuen Commits» | it asks each GitHub source for its head every `poll_seconds` and plans only the mappings new commits concern (KG-2) | manual |
 | Source switch «Automatisch anwenden, wenn nichts zur Freigabe ansteht» (whoever manages sites) | the component applies a scheduled plan of that source right after it is made, only when nothing in it needs a person; a guard hold, drift or retire entry still waits | off |
 | `BUILDER_PROTOCOL_V2` | the Builder decides on the connectors' protocol 2 declarations: writing back and the staging per source where a connector declared actions and passed the conformance checks, change sets in «Freigaben», and a source of a kind the Builder has no form for, with the generic settings form, where a connector declared that kind and passed the read checks | off |
@@ -153,6 +154,16 @@ A component that is registered but not described in the Brain still appears as i
 Brain». Siran's rule: a new part of the architecture (a new Link link, a new component or source) is written into the
 Brain first; the page follows. Knovas GmbH's own site knovas-hq is described by the KnowledgeBase self-map round 4
 (`docs/epics/SS-1381/selfmap/round4-link-knovas-hq.json`, SS-1672).
+
+## Mappings from the Brain (DEC-0111, 18 Dec 2026)
+
+A company's mappings live in its Brain as `ConfigurationFile` nodes (manifest, mappings, parts), not in a Builder
+workspace; the generic mapping templates ship with the components. A site switches its sync component over with
+`SYNC_PACKAGE_FROM_BRAIN=true` in `knovas-sources.env` and `docker compose up -d sync-component`. Each dry run then pulls
+the package once through Link's relay (`brain-runner package pull`), plans only the mappings whose source is the
+source's key and uses the pull's hash as the package hash, so «bei neuen Commits» and «Automatisch anwenden» work as
+before. A failed pull fails the run (`package.pull_failed`) and never plans with an older package. Write jobs still
+compile against Link's package. Details: [the sync component's README](../components/sync_component/README.md).
 
 ## Where to read next
 
