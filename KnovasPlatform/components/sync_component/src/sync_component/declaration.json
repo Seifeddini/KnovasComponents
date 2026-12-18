@@ -27,7 +27,7 @@
       "preview_equals_receipt",
       "review_outcome"
     ],
-    "report_sha256": "954102206a3c5031fbdd88dd9db319fa32e8400c3f3670ce603f51102a25ef80",
+    "report_sha256": "7fd56824a3bc8b1652a9123c5855d74e365c7d833ab2f2d0be1c0ef9eebe1240",
     "suite": "2.0.0"
   },
   "connector": {

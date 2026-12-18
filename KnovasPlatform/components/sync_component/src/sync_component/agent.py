@@ -102,9 +102,14 @@ class Agent:
 
     # -------------------------------------------------------- one source
 
-    def _sources(self) -> list[dict]:
-        """The sources this component serves with their mappings and package, from the Platform on every run."""
+    def _sources(self, *, pull: bool = False) -> list[dict]:
+        """The sources this component serves with their mappings and package, from the Platform on every run. With
+        the package from the Brain (SYNC_PACKAGE_FROM_BRAIN, DEC-0111) the sources still come from Link's
+        configuration, the mappings and files from ``package pull``: one pull per source and dry run (``pull``); an
+        apply runs the plan on disk and takes the mappings of the pull that plan ran."""
         config = self.client.config()
+        if self.engine.package_from_brain:
+            return [self._brain_source(s, pull) for s in config.get("sources") or []]
         package = {w["workspace"]: w for w in self.client.package().get("workspaces") or []}
         out = []
         for s in config.get("sources") or []:
@@ -112,6 +117,22 @@ class Agent:
                         if m.get("workspace") == s.get("workspace") and m.get("source") == s.get("key") and m.get("id")]
             if mappings and s.get("workspace") in package:
                 out.append({**s, "mapping_ids": mappings, "files": package[s["workspace"]].get("files") or {}})
+        return out
+
+    def _brain_source(self, source: Mapping[str, Any], pull: bool) -> dict:
+        """One source with the mappings the Brain's package holds for its key (``source`` of each mapping), the
+        package's hash as its ``package``; ``pull_error`` when the pull failed (the dry run then fails, nothing runs)."""
+        out = {**source, "mapping_ids": [], "files": None, "package_from": "brain"}
+        try:
+            root = self.engine.source_root(source["workspace"], source["key"])
+            pulled = self.engine.pull_package(root) if pull else self.engine.pulled(root)
+        except EngineError as exc:
+            return {**out, "pull_error": str(exc)}
+        if pulled is None:
+            return out
+        out["mapping_ids"] = [str(m["id"]) for m in pulled.get("mappings") or []
+                              if isinstance(m, dict) and m.get("id") and m.get("source") == source.get("key")]
+        out["package"] = str(pulled.get("hash") or "")
         return out
 
     def _readable(self, source: Mapping[str, Any]) -> bool:
@@ -127,14 +148,19 @@ class Agent:
         fetcher = self.fetchers.get(source.get("kind"))
         if fetcher is None:
             return Result(status="failed", errors=1, codes=["source.kind_unknown"])
+        if source.get("pull_error"):
+            return Result(status="failed", errors=1, codes=[str(source["pull_error"])])
+        if source.get("package_from") == "brain" and not source.get("mapping_ids"):
+            return Result(codes=["package.no_mapping_for_source"])
         try:
             root = self.engine.source_root(source["workspace"], source["key"])
-            self.engine.write_package(root, source["files"])
+            if source.get("package_from") != "brain":
+                self.engine.write_package(root, source["files"])
             reading = fetcher(source.get("settings") or {}, self._credential(source), root)
         except (FetchError, EngineError) as exc:
             return Result(status="failed", errors=1, codes=[str(exc)])
         mappings, commit, codes = list(source["mapping_ids"]), None, []
-        package = package_hash(source["files"])
+        package = source["package"] if source.get("package_from") == "brain" else package_hash(source["files"])
         state = self.engine.sync_state(root)
         if poll and state.get("synced_commit") and state.get("package") == package and source.get("kind") == "github":
             settings = source.get("settings") or {}
@@ -206,7 +232,7 @@ class Agent:
         started = self.now()
         total = Result()
         try:
-            sources = self._sources()
+            sources = self._sources(pull=kind == "dry_run")
         except Refused as exc:
             total = Result(status="failed", errors=1, codes=[f"config.{exc.code}"])
             sources = []
@@ -326,7 +352,8 @@ class Agent:
         for s in config.get("sources") or []:
             key = (s.get("workspace"), s.get("key"))
             head_of = self.heads.get(str(s.get("kind")))
-            if head_of is None or key not in mapped or not self._readable(s):
+            # With the package from the Brain, Link's configuration names no mappings: the plan's pull finds them.
+            if head_of is None or (key not in mapped and not self.engine.package_from_brain) or not self._readable(s):
                 continue
             try:
                 root = self.engine.source_root(*key)

@@ -312,6 +312,21 @@ contract:
         ref: KnovasPlatform/components/docbridge_integration/tests/test_github_jobs.py
         checks:
         - test_it_registers_and_beats_as_version_0_2_0
+    - id: L3-SYNC-COMPONENT/cli.sync_component.__main__/P-5
+      statement: With SYNC_PACKAGE_FROM_BRAIN on (DEC-0111) a dry run takes the package from the Brain - one brain-runner
+        package pull through Link's relay into its own folder brain-package, the source's mappings those whose source
+        is the source's key, the pull's hash as the package - and never reads Link's package or a workspace file left
+        from before; a pull that fails or answers something unusable fails the run with package.pull_failed and plans
+        nothing, with no fallback to an older package. Off, nothing changes.
+      risk_class: critical
+      evidence:
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_sync_component_brain_package.py
+        checks:
+        - TestTheSwitch
+        - TestFromTheBrain
+        - TestAFailedPull
+        - TestOnNewCommits
     limits:
     - id: L3-SYNC-COMPONENT/cli.sync_component.__main__/L-1
       statement: A heartbeat every SYNC_INTERVAL_SECONDS (30 by default); a failed beat or poll is retried, with backoff
@@ -762,7 +777,7 @@ uses:
   - EXT-GITHUB-API/head-and-compare/P-1
   method: the REST API with the source's own credential (BRAIN_GITHUB_API, default api.github.com)
 hides:
-- The per-source working folder (package, plan, state, acknowledged stream, sync state) under SYNC_DATA_DIR.
+- The per-source working folder (package, or the Brain's pulled package in brain-package, plan, state, acknowledged stream, sync state) under SYNC_DATA_DIR.
 - The number of job worker threads (4).
 - How a GitHub source's ref and file path are read from its settings.
 decisions:

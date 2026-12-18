@@ -225,6 +225,19 @@ Was bleibt, wie es ist:
 **Zurück:** die zwei Zeilen entfernen und `docker compose up -d`; die Komponente meldet sich ohne die Anmeldung von
 Protokoll 2, und der Builder bietet dafür nichts mehr an.
 
+### 6.3 Die Zuordnungen aus dem Brain lesen (DEC-0111)
+
+Die Zuordnungen einer Firma liegen in ihrem Brain, nicht in einem Arbeitsbereich des Builders. Damit die
+Sync-Komponente sie dort holt, in `knovas-sources.env` die Zeile
+
+```
+SYNC_PACKAGE_FROM_BRAIN=true
+```
+
+eintragen und `docker compose up -d sync-component`. Jeder Probelauf holt das Paket dann einmal über Knovas Link aus dem
+Brain. Scheitert das, scheitert der Lauf mit `package.pull_failed` und plant nichts; ein älteres Paket wird nie
+verwendet. Zurück: die Zeile löschen und wieder `docker compose up -d sync-component`.
+
 ## Wenn etwas rot ist
 
 | Meldung | Was tun |
