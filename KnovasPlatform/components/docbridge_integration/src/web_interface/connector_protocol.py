@@ -21,13 +21,14 @@ from typing import Any, Callable, Optional
 from flask import Blueprint, jsonify, request
 
 from builder import protocol
+from web_interface import signed_routes
 
 logger = logging.getLogger(__name__)
 
 #: The endpoint names the identity gate lets through without a session (each checks its own credential).
 ENDPOINTS = ("connector_protocol.enrol", "connector_protocol.heartbeat", "connector_protocol.config", "connector_protocol.package",
              "connector_protocol.runs", "connector_protocol.command_done", "connector_protocol.events",
-             "connector_protocol.checks")
+             "connector_protocol.checks") + signed_routes.ENDPOINTS
 MAX_BODY = 256 * 1024
 
 
@@ -38,7 +39,9 @@ def create_connector_protocol_blueprint(*, store_factory: Callable[[], Any], sec
                                         brain_url: Optional[Callable[[], Optional[str]]] = None,
                                         brain_ca: Optional[Callable[[], Optional[str]]] = None,
                                         issue_certificates: bool = True,
-                                        client_ca: Optional[Callable[[], Optional[str]]] = None) -> Blueprint:
+                                        client_ca: Optional[Callable[[], Optional[str]]] = None,
+                                        signed_store: Optional[Callable[[], Any]] = None,
+                                        may_manage: Optional[Callable[[str], bool]] = None) -> Blueprint:
     """``secrets()`` is the settings registry's store of the components' token hashes (sealed);
     ``signer(csr, name)`` has the Brain sign a component's certificate for this Platform's tenant.
     ``require_client_certificate``: refuse a call without the certificate fingerprint the TLS terminator sets
@@ -47,7 +50,9 @@ def create_connector_protocol_blueprint(*, store_factory: Callable[[], Any], sec
     its TLS certificate is checked against, so that nobody has to copy it to the company by hand.
     ``issue_certificates``: False where the Brain does not sign at enrolment; see builder.protocol.enrol.
     ``client_ca()``: Knovas's client CA (PEM, public), which the enrolment answer names beside the Platform's tenant, so
-    that Knovas Link installs only a certificate of that CA for that tenant (S-4 M2)."""
+    that Knovas Link installs only a certificate of that CA for that tenant (S-4 M2).
+    ``signed_store()``, ``may_manage(user_id)``: the signed components (BB-01, builder.signed); without the store their
+    routes do not exist."""
     bp = Blueprint("connector_protocol", __name__, url_prefix="/api/connectors/v1")
 
     def _now() -> dt.datetime:
@@ -162,4 +167,7 @@ def create_connector_protocol_blueprint(*, store_factory: Callable[[], Any], sec
             return _error(exc)
         return jsonify({"stored": n}), 201
 
+    if signed_store is not None:
+        signed_routes.add_component_routes(bp, store=signed_store, tenant=tenant_provider,
+                                           may_manage=may_manage or (lambda _user_id: False))
     return bp

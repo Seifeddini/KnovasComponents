@@ -64,7 +64,7 @@ _ROUTE_TEMPLATES = (
     '/secured/access_groups', '/secured/access_groups/{id}',
     '/secured/document_access', '/secured/document_readable', '/secured/documents', '/secured/rbac/posture',
     '/secured/folder_rules', '/secured/folder_rules/{id}', '/secured/document/{id}/text',
-    '/secured/graph', '/secured/graph/node-types', '/secured/graph/node-types/{id}',
+    '/secured/graph', '/secured/graph/map', '/secured/graph/node-types', '/secured/graph/node-types/{id}',
     '/secured/graph/node-types/{id}/schema', '/secured/graph/node-types/{id}/schema/{id}',
     '/secured/graph/nodes', '/secured/graph/nodes/{id}', '/secured/graph/nodes/{id}/neighbors',
     '/secured/graph/nodes/{id}/facts', '/secured/graph/nodes/{id}/knowledge', '/secured/graph/nodes/{id}/filters',
@@ -3157,6 +3157,18 @@ class KnovasAPIClient:
     def graph_export(self) -> Dict[str, Any]:
         """GET /secured/graph - vollstaendiger Topologie-Export."""
         return self._graph_request('GET', '') or {}
+
+    def graph_map(self, counts: bool = False) -> Optional[Dict[str, Any]]:
+        """GET /secured/graph/map - the Brain's map from the ontology (DEC-0096 amendment 1).
+
+        The summary view: types (id, name, parent) and relation definitions (name, from_types, to_types), with
+        ``counts`` the nodes and edges one may see. It reads no node and no edge, so it answers at any size; the
+        counts are cached by the Core. None where the map is not switched on for the tenant (404).
+        """
+        params: Dict[str, Any] = {'format': 'objects'}
+        if counts:
+            params['counts'] = '1'
+        return self._graph_request('GET', '/map', params=params)
 
     def graph_node_types(self) -> List[Dict[str, Any]]:
         """GET /secured/graph/node-types - Typ-Vokabular."""

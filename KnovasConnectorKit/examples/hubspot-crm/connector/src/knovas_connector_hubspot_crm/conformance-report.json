@@ -1,0 +1,22 @@
+{
+  "connector": {
+    "name": "hubspot-crm",
+    "package_sha256": "7421e873ae64500900b2f04d4f953c267d9946f5167d68b460059d9eddf0912c",
+    "version": "0.1.0"
+  },
+  "failed": {},
+  "not_applicable": [
+    "preview_equals_receipt",
+    "exactly_once",
+    "permit_refusals",
+    "review_outcome"
+  ],
+  "passed": [
+    "replay_changes_nothing",
+    "deletion_guard",
+    "no_credential_leaves_site"
+  ],
+  "report_sha256": "59bb5ab99569eab611d7f1487e808ba463b027aea3858908b60b99756e2796be",
+  "source_kind": "hubspot_crm",
+  "suite": "2.0.0"
+}

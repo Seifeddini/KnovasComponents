@@ -465,3 +465,14 @@ class TestSentQuestionStaysVisible:
     def test_page_loads_the_helper_before_the_chat(self):
         html = (SRC / "web_interface" / "templates" / "chat.html").read_text(encoding="utf-8")
         assert html.index("filename='js/chat_echo.js'") < html.index("filename='js/chat.js'")
+
+
+class TestWaitingIsShown:
+    """17 Dec 2026: a chat sat on «startet …» while the Brain failed one read and the agents loop retried it. The
+    agents service now says what a queued thread waits for (``waiting_for``) and ends it with that code (KB #678)."""
+
+    def test_every_wait_code_of_the_agents_service_has_words(self):
+        js = (SRC / "web_interface" / "static" / "js" / "chat.js").read_text(encoding="utf-8")
+        for code in ("brain_unavailable", "brain_busy", "broker_unavailable", "tools_unavailable"):
+            assert code + ":" in js
+        assert js.count("waitingText(t) || 'startet …'") == 2 and "t.waiting_for" in js

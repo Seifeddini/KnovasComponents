@@ -451,6 +451,21 @@ _ON = ('1', 'true', 'yes', 'on')
 _OFF = ('0', 'false', 'no', 'off')
 
 
+#: What the single shell does not send to /chat. «/ontology» is the star view of the Brain: the shell shows it under
+#: «Brain», embedded, so it has to answer as a page of its own (BB-01).
+SINGLE_SHELL_KEEP = ('/chat', '/login', '/logout', '/account/', '/static/', '/favicon')
+
+#: Pages the shell opens as they are: the star view, and where AI models, a person's AI access and the agents get
+#: their API keys («KI-Modelle», «Meine KI-Zugänge», the agents' page). Nothing in the shell links the last three
+#: (Siran, 18 Dec 2026: nobody needs them in the menu); they open by address and lead only back to the chat.
+SINGLE_SHELL_PAGES = ('/ontology', '/ki-modelle', '/ki-zugaenge', '/admin/agents')
+
+
+def single_shell_keeps(path: str) -> bool:
+    """Whether a page navigation to ``path`` stays where it is while the single shell is on."""
+    return path in SINGLE_SHELL_PAGES or path.startswith(SINGLE_SHELL_KEEP) or '/api/' in path or path.startswith('/api')
+
+
 def single_shell_enabled(environ) -> bool:
     """The single shell (only the chat) is on unless PLATFORM_SINGLE_SHELL says off, and only where the chat is on."""
     if str(environ.get('PLATFORM_SINGLE_SHELL', '')).strip().lower() in _OFF:
@@ -1503,6 +1518,8 @@ def create_app(config_path: Optional[str] = None):
             'custom_views_nav': _custom_views_nav(),
             'pages_nav': _custom_views_nav() and _pages_on(),
             'builder_nav': _builder_nav(),
+            # The single shell is the Platform: a page it still opens (KI-Modelle, …) leads only back to the chat.
+            'single_shell': _single_shell,
             # «KI-Threads» (SS-1243): only while the pages are registered and somebody is signed in.
             'agents_view_nav': bool(app.extensions.get('agents_view')) and identity_gate is not None
             and identity_gate.current_user() is not None,
@@ -1558,19 +1575,18 @@ def create_app(config_path: Optional[str] = None):
 
     # The single shell is the standard view (Siran, 14 Dec 2026: "I want this to be the standard view"; first
     # local, 12 Dec 2026: "one clean dashboard manageable from the chat view"): every page a browser opens is the
-    # chat view, the old pages are not reachable. Only page navigations are sent there (GET asking for HTML); the
+    # chat view, the old pages are not reachable, except the star view the shell itself shows under «Brain». Only page navigations are sent there (GET asking for HTML); the
     # APIs, assets and the login stay as they are. It needs the chat itself (PLATFORM_CHAT_ENABLED and
     # AGENTS_VIEW_ENABLED): without it there is nothing to send a browser to, and the old pages stay.
     # PLATFORM_SINGLE_SHELL=false keeps the old pages (opt-out).
     _single_shell = single_shell_enabled(os.environ)
-    _shell_keep = ('/chat', '/login', '/logout', '/account/', '/static/', '/favicon')
 
     @app.before_request
     def single_shell():
         if not _single_shell or request.method != 'GET':
             return None
         path = request.path or '/'
-        if path.startswith(_shell_keep) or '/api/' in path or path.startswith('/api'):
+        if single_shell_keeps(path):
             return None
         if 'text/html' not in (request.headers.get('Accept') or ''):
             return None
@@ -1809,8 +1825,24 @@ def create_app(config_path: Optional[str] = None):
                 return None
             return text if 'BEGIN CERTIFICATE' in text else None
 
+        def _signed_store():
+            """The signed components of «Datenflüsse» (BB-01; BUILDER_SIGNED_COMPONENTS, off by default)."""
+            from builder.signed_store import SignedComponentStore
+
+            return SignedComponentStore(identity_gate.connection())
+
+        def _may_manage_components(user_id):
+            """Whether the owner of an MCP key may manage components now: a disabled, locked or demoted account's key
+            stops working with it."""
+            from builder import team as _team
+
+            user = identity_gate.users().get(user_id)
+            return (user is not None and user.is_active and not user.is_locked and not user.must_change_password
+                    and 'manage' in _team.permissions_of(user.roles))
+
         app.register_blueprint(create_builder_blueprint(
             identity_gate,
+            signed_store=_signed_store,
             page_context=lambda: {
                 'app_title': web_app_title,
                 'brand': web_brand,
@@ -1895,6 +1927,8 @@ def create_app(config_path: Optional[str] = None):
             brain_ca=_builder_brain_ca,
             issue_certificates=_builder_issue_certificates,
             client_ca=_builder_client_ca,
+            signed_store=_signed_store,
+            may_manage=_may_manage_components,
         ))
         identity_gate.allow_bearer_endpoints(_PROTOCOL_ENDPOINTS)
 

@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "knovas-connector-hubspot-crm"
+version = "0.1.0"
+description = "Knovas hubspot-crm connector (connector protocol 2.0, reading only), written by the connector kit's generator"
+requires-python = ">=3.11"
+dependencies = ["knovas-connector-kit==0.1.0"]
+
+[project.optional-dependencies]
+dev = ["pytest>=7.4,<9"]
+
+[project.scripts]
+knovas-connector-hubspot-crm = "knovas_connector_hubspot_crm.__main__:run"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["knovas_connector_hubspot_crm*"]
+
+[tool.setuptools.package-data]
+knovas_connector_hubspot_crm = ["connector.json", "conformance-report.json"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src", "tests"]
+testpaths = ["tests"]

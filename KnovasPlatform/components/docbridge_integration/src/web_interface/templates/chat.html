@@ -26,29 +26,56 @@
 <div class="chat" data-chat data-csrf="{{ csrf_token }}" data-admin="{{ 'true' if chat_is_admin else 'false' }}"
      data-api="{{ url_for('chat_threads') }}" data-threads-api="{{ url_for('ki_threads_list') }}"
      data-projects-api="{{ url_for('chat_projects') }}" data-models-api="{{ url_for('chat_models') }}" data-artifacts-api="{{ url_for('chat_artifacts') }}" data-overview-api="/builder/api/overview" data-search-api="/api/search"{% if has_inbox %} data-inbox-api="/chat/api/inbox"{% endif %}{% if chat_welcome %} data-chat-welcome="{{ chat_welcome }}"{% endif %}>
-    <aside class="chat-side" aria-label="Chats">
+    <header class="shell-top">
         <a class="chat-brand" href="/chat" aria-label="Knovas">
             <img src="{{ url_for('static', filename='img/knovas-logo.svg') }}" alt="Knovas" width="96" height="13">
         </a>
+        <nav class="shell-places" aria-label="Bereiche">
+            <button type="button" data-shell-go="link">Link</button>
+            {% if cortex_enabled %}<button type="button" data-shell-go="brain">Brain</button>{% endif %}
+            {% if builder_nav %}<button type="button" data-shell-go="builder">Builder</button>{% endif %}
+        </nav>
+        <div class="sh-find" data-shell-find hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+            <input type="text" role="combobox" aria-expanded="false" aria-controls="shell-find-list" aria-autocomplete="list" aria-label="Schema suchen"
+                   placeholder="Schema suchen" autocomplete="off" spellcheck="false" data-shell-find-q>
+            <ul id="shell-find-list" role="listbox" aria-label="Schemata" data-shell-find-list hidden></ul>
+        </div>
+        <div class="sh-level" role="group" aria-label="Ebene" data-shell-levels hidden>
+            <button type="button" data-shell-level="schema" aria-pressed="true">Schema</button>
+            <button type="button" data-shell-level="user" aria-pressed="false">Benutzer</button>
+        </div>
+    </header>
+
+    {# The points under the place that is open (shell.js fills it): the modules of «Link», the types of «Brain». #}
+    <div class="shell-left">
+    <aside class="chat-side shell-side" data-shell-side aria-label="Unterpunkte"></aside>
+
+    {# Beside the chat (and the inbox) the chats stand there instead. #}
+    <aside class="chat-side shell-chats" data-shell-chats aria-label="Chats">
         <button type="button" class="chat-new chat-main-item" data-chat-new><span aria-hidden="true">●</span> Chat</button>
         <p class="chat-side-error" role="alert" data-chat-side-error hidden></p>
         <nav class="chat-list" data-chat-projects aria-live="polite"></nav>
-        <nav class="shell-nav" aria-label="Bereiche">
+        <nav class="shell-nav" aria-label="Im Chat">
             {% if has_inbox %}<button type="button" class="shell-nav-item" data-shell-go="inbox"><span aria-hidden="true">✉</span> Posteingang <span class="shell-badge" data-inbox-count hidden></span></button>{% endif %}
             <button type="button" class="shell-nav-item" data-shell-go="search"><span aria-hidden="true">⌕</span> Suchen</button>
-            <button type="button" class="shell-nav-item" data-shell-go="builder"><span aria-hidden="true">◇</span> Brain Builder</button>
         </nav>
-        <div class="shell-me">
-            <span class="shell-avatar" aria-hidden="true">{{ (me_name or '?')[:1]|upper }}</span>
-            <span class="shell-me-name" dir="auto">{{ me_name }}</span>
-            <form method="post" action="{{ url_for('logout') }}" class="shell-logout">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                <button type="submit" title="Abmelden" aria-label="Abmelden">⏻</button>
-            </form>
-        </div>
     </aside>
+    <div class="shell-me">
+        <span class="shell-avatar" aria-hidden="true">{{ (me_name or '?')[:1]|upper }}</span>
+        <span class="shell-me-name" dir="auto">{{ me_name }}</span>
+        <form method="post" action="{{ url_for('logout') }}" class="shell-logout">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button type="submit" title="Abmelden" aria-label="Abmelden">⏻</button>
+        </form>
+    </div>
+    </div>
 
+    {# On «Link» and «Brain» the same chat stands over the stage: its input at the bottom, its answers in a pop-up at the side. #}
     <main class="chat-main" data-chat-main>
+        <div class="sc-head" data-stage-chat-head>
+            <button type="button" data-stage-chat-close title="Schliessen" aria-label="Schliessen"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+        </div>
         <header class="chat-head" data-chat-head hidden>
             <h1 dir="auto" data-chat-title></h1>
             <span class="chat-state" data-chat-state></span>
@@ -82,6 +109,7 @@
                 <textarea id="chat-text" rows="1" maxlength="8000" dir="auto" data-chat-text
                           placeholder="Nachricht an Knovas …"></textarea>
                 <div class="chat-composer-bar">
+                    <button type="button" class="sc-open" data-stage-chat-open>Antworten</button>
                     <select class="chat-pick" data-chat-model aria-label="Modell" hidden></select>
                     <select class="chat-pick" data-chat-effort aria-label="Denkstufe" hidden></select>
                     <span class="chat-hint" data-chat-hint></span>
@@ -92,11 +120,16 @@
         </div>
     </main>
 
-    <section class="shell-view" data-shell-view="builder" hidden aria-label="Brain Builder">
+    {# One stage for two places: «Brain» is the star view in full, «Link» the same galaxy small on a squared map. #}
+    <section class="shell-view shell-brain" data-shell-view="brain"{% if cortex_enabled %} data-brain-src="{{ url_for('ontology_page') }}"{% endif %} hidden aria-label="Brain">
+        <div class="kl-paper" aria-hidden="true"></div>
+        <div class="kl-galaxy" data-kl-galaxy></div>
+        <div class="kl-map" data-kl-map></div>
+    </section>
+    <section class="shell-view" data-shell-view="builder" hidden aria-label="Builder">
         <header class="bb-head">
-            <h1>Brain Builder</h1>
+            <h1>Builder</h1>
             <nav class="bb-tabs" role="tablist">
-                <button type="button" role="tab" data-bb-tab="fluesse">Datenflüsse</button>
                 <button type="button" role="tab" data-bb-tab="zugriff">Datenzugriff</button>
                 <button type="button" role="tab" data-bb-tab="personen">Personen und Agenten</button>
             </nav>

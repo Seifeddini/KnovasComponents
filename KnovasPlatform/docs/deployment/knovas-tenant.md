@@ -211,8 +211,8 @@ The image installs a pinned release; the Platform never imports or runs code fro
 **Set-up, once:**
 
 1. **The package in the image.**
-   - The Dockerfile installs brain-runner at `BRAIN_RUNNER_GIT_REF` (today `0.3.3`, commit `c618c7bed`, tag
-     `brain-runner-v0.3.3` on KnowledgeBase: fetch, plan and apply for the sync and the builder, Brain calls through
+   - The Dockerfile installs brain-runner at `BRAIN_RUNNER_GIT_REF` (today `0.3.7`, commit `de834a3ee`, tag
+     `brain-runner-v0.3.7` on KnowledgeBase: fetch, plan and apply for the sync and the builder, Brain calls through
      Link, write jobs, `affected` for «bei neuen Commits», and the `records` extractor for record streams). The tag is set by a person on that commit; until it
      exists the pin is the commit itself.
    - KnowledgeBase is private, so the build needs a read-only token: a fine-grained GitHub token for
@@ -228,7 +228,7 @@ The image installs a pinned release; the Platform never imports or runs code fro
    - `start.sh` also takes the token from `.env` (it runs compose with `--env-file knovas.env`, which skips `.env`)
      and says after the build whether brain-runner is installed. A layer built without the token is rebuilt once a
      token is given (build argument `KB_READ_TOKEN_GIVEN`; a secret alone does not change the layer cache).
-   - Check the build output for `brain-runner 0.3.3`. Without the token the image builds without brain-runner, and the
+   - Check the build output for `brain-runner 0.3.7`. Without the token the image builds without brain-runner, and the
      sync page and the builder's source test say the package is not installed.
 2. **Settings** (Einstellungen → Ansichten und Wissensbasis, or pinned by the environment):
 
@@ -410,8 +410,17 @@ they register the company's model endpoints with their effort levels and notes o
 chat they pick model and effort. Nobody else can; their caller token carries `adm: true` only for them.
 
 **The chat is the standard view** (Siran, 14 Dec 2026). With both switches on, every page a browser opens goes to
-`/chat`: the left side shows only the person's chats with their threads and artifacts, plus «Suchen» and «Brain
-Builder»; the old pages (Suche, KI-Threads, KI-Modelle, Builder, ...) are not reachable as pages, their APIs stay.
+`/chat`. The bar at the top shows the logo (it leads to the chat), two places, a search and the switch «Schema» /
+«Benutzer» (the whole, where the search finds and starts schemas, or the two places for one person, where it finds people; what a person uses is not counted yet, and the
+view says so). The left side lists what the open place holds (the modules, the types), with the profile at its foot and, at its head, the
+person and the schema in use (the overview's `schemas`; the server does not send them yet, then neither card nor search shows,
+and a new schema lives in the browser tab only). A schema with a `model` is a class, with the
+class that belongs to it (a therapist has clients): «Schema» shows both with the types of their fields, «Benutzer» one object
+with its children, each of which opens with its own values. The places: «Link» (a map: what
+feeds the Brain on the left, what reads from it on the right) and «Brain» (the star view of the Brain, `/ontology`,
+shown while `web.cortex_enabled` is on). Over both stands the chat's input at the bottom; its answers open in a pop-up
+at the side. The Builder's data access, people and agents have no entry there: `/chat#builder`. The person's chats with their threads and artifacts, plus «Suchen», stand in a column beside the
+chat; the other old pages (Suche, KI-Threads, KI-Modelle, Builder, ...) are not reachable as pages, their APIs stay.
 `PLATFORM_SINGLE_SHELL=false` in `knovas.env` keeps the old pages (opt-out). Without the chat switches nothing
 changes.
 
@@ -878,7 +887,7 @@ On the same machine as the Platform (CL-8). Generic reference: [../connect-a-sit
   step "Build and check the image" prints `brain-runner <version>`. **Stop if** it prints an older version: 0.3.1 has
   no `affected --source github`, so «bei neuen Commits» plans every mapping on each new commit; 0.1.1 (the pin before
   2026-11-07) can neither reach the Brain through Link (`BRAIN_LOCAL_TOKEN`) nor compile a write (`compile-write`).
-  Both Dockerfiles pin 0.3.3 (`BRAIN_RUNNER_GIT_REF=c618c7bed…`, and the build stops on another version); release from
+  Both Dockerfiles pin 0.3.7 (`BRAIN_RUNNER_GIT_REF=de834a3ee…`, and the build stops on another version); release from
   a checkout that has that pin (Brain v1 plan, step 8; the sync component's README, "Release coupling").
 
 ### 5.1 Create the site and download the package (browser)

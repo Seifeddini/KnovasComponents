@@ -13,7 +13,7 @@ import yaml
 
 CI = Path(__file__).resolve().parents[4] / ".github" / "workflows" / "ci.yml"
 SETUP_PYTHON_PIN = "actions/setup-python@7f4fc3e22c37d6ff65e88745f38bd3157c663f7c"
-DEFAULT_RUNNER_SHA = "c618c7bedab3b11c1936936d5eba5c6e03b16cb4"
+DEFAULT_RUNNER_SHA = "de834a3eed8734bc01dbb441df91d618e93ffd99"
 
 
 def _jobs():

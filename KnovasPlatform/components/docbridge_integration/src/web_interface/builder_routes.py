@@ -47,6 +47,7 @@ from builder.adapters import AdapterError
 from builder import access as access_rules
 from builder import sites as site_rules
 from builder.access_edits import draft_tree
+from web_interface import signed_routes
 
 logger = logging.getLogger(__name__)
 
@@ -70,6 +71,9 @@ ENDPOINT_PERMISSIONS = {
     "component_schedule": "manage", "component_settings": "manage", "component_run": "edit", "component_check": "edit",
     # Automatic apply of a source's clean plans (KG-2): whoever manages the tenant's sites and their schedules.
     "component_auto_apply": "manage",
+    # Signed components (BB-01): as enrolling one, and the person's own key for the MCP server.
+    "signed_list": "manage", "signed_new": "manage", "signed_renew": "manage", "signed_revoke": "manage",
+    "signed_delete": "manage", "signed_mcp_key": "manage", "signed_mcp_key_revoke": "manage",
     "component_pause": "publish", "component_resume": "publish", "component_plan": "review",
     "access_page": "edit", "access_preview": "edit", "access_apply": "edit", "access_rules_add": "edit",
     "access_rule_remove": "edit", "access_members": "manage", "access_explain": "manage", "access_posture": "manage",
@@ -229,6 +233,7 @@ def create_builder_blueprint(
     tenant_graph: Optional[Callable[[], tuple]] = None,
     tenant_client: Optional[Callable[[], Any]] = None,
     local_services: Optional[Callable[[], Mapping[str, Any]]] = None,
+    signed_store: Optional[Callable[[], Any]] = None,
 ):
     """Build the /builder blueprint.
 
@@ -257,6 +262,9 @@ def create_builder_blueprint(
     bundle to the views: the sync's source (brain_sync.SyncService.adopt), so
     the views read what was published. ``views_source`` returns the source the
     views read now: a configured one wins over the sync's, and the publish says so.
+
+    ``signed_store`` returns the signed components of «Datenflüsse» (BB-01,
+    ``builder.signed_store``); without it their routes do not exist.
 
     ``source_secrets`` returns the write-only store of the sources'
     credentials (``platform_settings.SourceSecrets`` for the Platform's
@@ -2366,6 +2374,26 @@ def create_builder_blueprint(
             out["errors"]["components"] = "Die Komponenten konnten nicht gelesen werden."
         return current_app.response_class(_json.dumps(out, default=str), mimetype="application/json")
 
+    @bp.route("/api/link-map")
+    def link_map():
+        """The «Link» page's sites as the Brain describes them (Siran, 17 Dec 2026): each site's Knovas Link, the
+        components behind it and their data flows (builder/link_map.py). Read-only; the live state stays in
+        /api/overview. ``brain: false`` when no Brain is configured, an ``error`` line when it did not answer."""
+        import json as _json
+
+        from builder.link_map import LinkMapUnavailable, read_link_map
+
+        client = access_backend().client if access_backend is not None else None
+        if client is None:
+            out: dict = {"brain": False, "sites": []}
+        else:
+            try:
+                out = {"brain": True, **read_link_map(client)}
+            except LinkMapUnavailable as exc:
+                logger.warning("link map: Brain not readable (%s)", exc)
+                out = {"brain": True, "sites": [], "error": "Der Aufbau der Standorte konnte nicht aus dem Brain gelesen werden."}
+        return current_app.response_class(_json.dumps(out), mimetype="application/json")
+
     # -- «Verbindung anmelden» (local, 12 Dec 2026): what is registered, and what the Brain knows but nobody registered.
     #    A Brain System that sends data in is offered for adoption with a suggested kind; the rest is named with where
     #    it is managed instead. Reading only: registering goes through the existing enrol and site endpoints.
@@ -3635,4 +3663,6 @@ def create_builder_blueprint(
             view = "beide"
         return _render("builder/styleguide.html", stage=None, stage_number=None, view=view)
 
+    if signed_store is not None:
+        signed_routes.add_builder_routes(bp, gate, store=signed_store, tenant=_platform_tenant)
     return bp
