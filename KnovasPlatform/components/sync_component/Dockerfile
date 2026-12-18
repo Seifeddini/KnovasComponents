@@ -44,8 +44,9 @@ RUN pip install --no-cache-dir -r requirements.txt
 # 0.3.2 or later: `affected --source github` for «bei neuen Commits» (KG-2); the build stops on any other version.
 # 0.3.3 adds the `records` extractor (J-3) and the runner's 429 handling (KG-2).
 # 0.3.5 (17 Dec 2026) adds the SS-1673 speed-ups: four writers, weekly last_seen, a spread provenance refresh.
-ARG BRAIN_RUNNER_VERSION=0.3.5
-ARG BRAIN_RUNNER_GIT_REF=65e69bf71b28db3e91988c9e37b84caf0d4ce680
+# 0.3.6 (18 Dec 2026, SS-1706) names the mappings an apply left undone (`retry`), so the others count as synced.
+ARG BRAIN_RUNNER_VERSION=0.3.6
+ARG BRAIN_RUNNER_GIT_REF=30f2bde3dafe6f044b935f114703a0ddd3548034
 RUN --mount=type=secret,id=kb_read_token,required=true \
     git config --global url."https://x-access-token:$(cat /run/secrets/kb_read_token)@github.com/".insteadOf "https://github.com/" \
     && pip install --no-cache-dir --no-deps \
