@@ -1,0 +1,10 @@
+# Only what the image needs: this package's requirements and source, and the connector kit. No tests, no recordings.
+*
+!KnovasConnectorKit/examples/hubspot-crm/connector/requirements.txt
+!KnovasConnectorKit/examples/hubspot-crm/connector/src
+!KnovasConnectorKit/pyproject.toml
+!KnovasConnectorKit/README.md
+!KnovasConnectorKit/src
+**/__pycache__
+**/*.pyc
+**/*.egg-info

@@ -1,0 +1,196 @@
+{
+  "base_url": "https://api.hubapi.com",
+  "exchanges": [
+    {
+      "body": {
+        "paging": {
+          "next": {
+            "after": "103",
+            "link": "https://api.hubapi.com/crm/v3/objects/companies?after=103"
+          }
+        },
+        "results": [
+          {
+            "archived": false,
+            "createdAt": "2026-03-02T08:00:00.000Z",
+            "id": "101",
+            "properties": {
+              "city": "Chur",
+              "country": "Switzerland",
+              "createdate": "2026-03-02T08:00:00.000Z",
+              "domain": "alpine-bakery.example",
+              "hs_lastmodifieddate": "2026-11-02T09:15:00.000Z",
+              "hs_object_id": "101",
+              "industry": "FOOD_PRODUCTION",
+              "name": "Example Alpine Bakery AG"
+            },
+            "updatedAt": "2026-11-02T09:15:00.000Z"
+          },
+          {
+            "archived": false,
+            "createdAt": "2026-03-03T08:00:00.000Z",
+            "id": "102",
+            "properties": {
+              "city": "Zug",
+              "country": "Switzerland",
+              "createdate": "2026-03-03T08:00:00.000Z",
+              "domain": "lake-logistics.example",
+              "hs_lastmodifieddate": "2026-11-20T14:40:12.000Z",
+              "hs_object_id": "102",
+              "industry": "LOGISTICS_AND_SUPPLY_CHAIN",
+              "name": "Sample Lake Logistics GmbH"
+            },
+            "updatedAt": "2026-11-20T14:40:12.000Z"
+          }
+        ]
+      },
+      "headers": {},
+      "method": "GET",
+      "path": "/crm/v3/objects/companies",
+      "query": {
+        "archived": "false",
+        "limit": "2",
+        "properties": "name,domain,industry,city,country"
+      },
+      "status": 200
+    },
+    {
+      "body": {
+        "results": [
+          {
+            "archived": false,
+            "createdAt": "2026-03-04T08:00:00.000Z",
+            "id": "103",
+            "properties": {
+              "city": null,
+              "country": "Switzerland",
+              "createdate": "2026-03-04T08:00:00.000Z",
+              "domain": "valley-clinic.example",
+              "hs_lastmodifieddate": "2026-12-01T07:05:00.000Z",
+              "hs_object_id": "103",
+              "industry": "HOSPITAL_HEALTH_CARE",
+              "name": "Demo Valley Clinic"
+            },
+            "updatedAt": "2026-12-01T07:05:00.000Z"
+          }
+        ]
+      },
+      "headers": {},
+      "method": "GET",
+      "path": "/crm/v3/objects/companies",
+      "query": {
+        "after": "103",
+        "archived": "false",
+        "limit": "2",
+        "properties": "name,domain,industry,city,country"
+      },
+      "status": 200
+    },
+    {
+      "body": {
+        "paging": {
+          "next": {
+            "after": "9003",
+            "link": "https://api.hubapi.com/crm/v3/objects/deals?after=9003"
+          }
+        },
+        "results": [
+          {
+            "archived": false,
+            "associations": {
+              "companies": {
+                "results": [
+                  {
+                    "id": "101",
+                    "type": "deal_to_company"
+                  }
+                ]
+              }
+            },
+            "createdAt": "2026-05-11T10:00:00.000Z",
+            "id": "9001",
+            "properties": {
+              "amount": "48000.50",
+              "closedate": "2027-01-31T00:00:00.000Z",
+              "dealname": "Bakery: yearly delivery contract",
+              "dealstage": "contractsent",
+              "hs_object_id": "9001",
+              "pipeline": "default"
+            },
+            "updatedAt": "2026-12-03T16:20:00.000Z"
+          },
+          {
+            "archived": false,
+            "associations": {
+              "companies": {
+                "results": [
+                  {
+                    "id": "102",
+                    "type": "deal_to_company"
+                  },
+                  {
+                    "id": "103",
+                    "type": "deal_to_company"
+                  }
+                ]
+              }
+            },
+            "createdAt": "2026-05-11T10:00:00.000Z",
+            "id": "9002",
+            "properties": {
+              "amount": "12000",
+              "closedate": null,
+              "dealname": "Logistics: warehouse pilot",
+              "dealstage": "appointmentscheduled",
+              "hs_object_id": "9002",
+              "pipeline": "default"
+            },
+            "updatedAt": "2026-12-05T11:00:00.000Z"
+          }
+        ]
+      },
+      "headers": {},
+      "method": "GET",
+      "path": "/crm/v3/objects/deals",
+      "query": {
+        "archived": "false",
+        "associations": "companies",
+        "limit": "2",
+        "properties": "dealname,amount,dealstage,pipeline,closedate"
+      },
+      "status": 200
+    },
+    {
+      "body": {
+        "results": [
+          {
+            "archived": false,
+            "createdAt": "2026-05-11T10:00:00.000Z",
+            "id": "9003",
+            "properties": {
+              "amount": null,
+              "closedate": "2026-12-10T00:00:00.000Z",
+              "dealname": "Clinic: first consultation",
+              "dealstage": "closedwon",
+              "hs_object_id": "9003",
+              "pipeline": "default"
+            },
+            "updatedAt": "2026-12-10T09:30:00.000Z"
+          }
+        ]
+      },
+      "headers": {},
+      "method": "GET",
+      "path": "/crm/v3/objects/deals",
+      "query": {
+        "after": "9003",
+        "archived": "false",
+        "associations": "companies",
+        "limit": "2",
+        "properties": "dealname,amount,dealstage,pipeline,closedate"
+      },
+      "status": 200
+    }
+  ],
+  "recording": 1
+}

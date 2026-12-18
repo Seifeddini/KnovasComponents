@@ -1,0 +1,44 @@
+# The hubspot-crm connector at a company's site, beside Knovas Link. Added to the Builder's install package, never instead
+# of it: copy this file next to the package's docker-compose.yml and name it in the site's .env:
+#
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.hubspot-crm.yml
+#   HUBSPOT_CRM_CONNECTOR_IMAGE=<registry>/hubspot-crm-connector
+#   HUBSPOT_CRM_CONNECTOR_DIGEST=sha256:<the image's digest>
+#
+# Put the credential into a file of its own beside it, knovas-hubspot-crm.env (chmod 600), which only this service reads:
+#
+#   SYNC_CREDENTIAL_HUBSPOT_CRM=<the credential>          (or one line per source: SYNC_CREDENTIAL_<SOURCE KEY>=...)
+#   SYNC_CREDENTIAL_HUBSPOT_CRM_HOST=api.hubapi.com
+#
+# A source's record stream for the Brain mapping:
+#   docker compose run --rm -T hubspot-crm-connector dump-stream --source <source key> --out - > <source key>.jsonl
+services:
+  knovas-link:
+    environment:
+      LINK_PROTOCOL_V2: "true"
+      LINK_COMPONENTS: hubspot-crm-connector   # with the site's other components, comma-separated
+  hubspot-crm-connector:
+    image: ${HUBSPOT_CRM_CONNECTOR_IMAGE:?in .env}@${HUBSPOT_CRM_CONNECTOR_DIGEST:?in .env}
+    restart: unless-stopped
+    env_file:
+      - knovas-hubspot-crm.env
+    environment:
+      SYNC_LINK_URL: http://knovas-link:8460
+      SYNC_NAME: hubspot-crm-connector
+    volumes:
+      - type: volume
+        source: link-tokens
+        target: /link
+        read_only: true
+        volume:
+          subpath: hubspot-crm-connector
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - knovas-site
+      - knovas-egress
+    depends_on:
+      - knovas-link
