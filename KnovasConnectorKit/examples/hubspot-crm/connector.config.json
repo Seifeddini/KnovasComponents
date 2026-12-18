@@ -1,0 +1,33 @@
+{
+  "name": "hubspot-crm",
+  "source_kind": "hubspot_crm",
+  "auth": {"kind": "bearer"},
+  "streams": [
+    {
+      "operation": "getCompaniesPage",
+      "name": "companies",
+      "record_kind": "company",
+      "primary_key": "id",
+      "cursor_field": "updatedAt",
+      "page_size": 2,
+      "query": {"properties": "name,domain,industry,city,country", "archived": "false"},
+      "fields": {"id": "id", "name": "properties.name", "domain": "properties.domain",
+                 "industry": "properties.industry", "city": "properties.city", "country": "properties.country",
+                 "created_at": "createdAt", "updated_at": "updatedAt"}
+    },
+    {
+      "operation": "getDealsPage",
+      "name": "deals",
+      "record_kind": "deal",
+      "primary_key": "id",
+      "cursor_field": "updatedAt",
+      "page_size": 2,
+      "query": {"properties": "dealname,amount,dealstage,pipeline,closedate", "associations": "companies",
+                "archived": "false"},
+      "fields": {"id": "id", "name": "properties.dealname", "amount": "properties.amount",
+                 "stage": "properties.dealstage", "pipeline": "properties.pipeline",
+                 "close_date": "properties.closedate", "created_at": "createdAt", "updated_at": "updatedAt"},
+      "links": [{"relation": "company", "path": "associations.companies.results[].id", "record_kind": "company"}]
+    }
+  ]
+}
