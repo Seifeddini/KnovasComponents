@@ -25,6 +25,19 @@
    the menu as its previous sibling), in a <nav> of its own: the first <nav> stays the menu. Titles are the
    person's text, escaped and isolated (dir="auto"), one line cut by shell.css. In a narrow window the list folds
    behind «Gespräche» (a checkbox and its label, shell.css; no script). #}
+{# The single shell (PLATFORM_SINGLE_SHELL) is the Platform: a page it still opens by address (KI-Modelle,
+   KI-Zugänge, Agenten) shows no menu of the old pages, only the way back to the chat (Siran, 18 Dec 2026). #}
+{% if single_shell is defined and single_shell %}
+<aside class="app-sidebar" data-area="shell">
+    <a class="app-brand" href="/chat" aria-label="{{ app_title }}">
+        <img src="{{ url_for('static', filename='img/knovas-logo.svg') }}"
+             alt="Knovas" width="120" height="16">
+    </a>
+    <nav class="app-nav" aria-label="Hauptnavigation">
+        <a href="/chat" class="app-nav-item app-nav-back"><span aria-hidden="true">←</span> Zurück zum Chat</a>
+    </nav>
+</aside>
+{% else %}
 {% set shell_area = nav_area if nav_area is defined else ('admin' if admin_tab is defined else 'work') %}
 <aside class="app-sidebar" data-area="{{ shell_area }}">
     <a class="app-brand" href="{{ url_for('index') }}" aria-label="{{ app_title }}">
@@ -131,3 +144,4 @@
         </a>
     </div>
 </aside>
+{% endif %}

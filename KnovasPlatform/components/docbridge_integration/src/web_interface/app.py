@@ -456,7 +456,8 @@ _OFF = ('0', 'false', 'no', 'off')
 SINGLE_SHELL_KEEP = ('/chat', '/login', '/logout', '/account/', '/static/', '/favicon')
 
 #: Pages the shell opens as they are: the star view, and where AI models, a person's AI access and the agents get
-#: their API keys («KI-Modelle», «Meine KI-Zugänge», the agents' page). The shell's profile links the last three.
+#: their API keys («KI-Modelle», «Meine KI-Zugänge», the agents' page). Nothing in the shell links the last three
+#: (Siran, 18 Dec 2026: nobody needs them in the menu); they open by address and lead only back to the chat.
 SINGLE_SHELL_PAGES = ('/ontology', '/ki-modelle', '/ki-zugaenge', '/admin/agents')
 
 
@@ -1517,6 +1518,8 @@ def create_app(config_path: Optional[str] = None):
             'custom_views_nav': _custom_views_nav(),
             'pages_nav': _custom_views_nav() and _pages_on(),
             'builder_nav': _builder_nav(),
+            # The single shell is the Platform: a page it still opens (KI-Modelle, …) leads only back to the chat.
+            'single_shell': _single_shell,
             # «KI-Threads» (SS-1243): only while the pages are registered and somebody is signed in.
             'agents_view_nav': bool(app.extensions.get('agents_view')) and identity_gate is not None
             and identity_gate.current_user() is not None,
