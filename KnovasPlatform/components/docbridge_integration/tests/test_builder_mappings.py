@@ -231,7 +231,7 @@ class TestTheRun:
                     return {"node_types": [{"name": "Mandate", "id": "t-m"}]}
                 if path.endswith("/schema"):
                     return {"attributes": [{"name": "key", "id": "a-key"}, {"name": "status", "id": "a-status"}]}
-                if path == "secured/graph/nodes":
+                if path.split("?")[0] == "secured/graph/nodes":     # 0.3.4+ asks include_retired=true
                     return {"nodes": [{"id": "n1", "node_type_id": "t-m", "name": "Alt"}]}
                 if path.endswith("/facts"):
                     return {"facts": [{"attribute_id": "a-key", "value": "Mandate/Alt/Brief.pdf", "valid_from": "2026-01-01"}]}
