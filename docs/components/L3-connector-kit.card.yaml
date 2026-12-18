@@ -41,6 +41,19 @@ responsible_for:
   statement: A fake source of records and an example connector over it, the reference of a conformant connector.
   code:
   - KnovasConnectorKit/src/knovas_connector_kit/example.py
+- id: L3-CONNECTOR-KIT/R-5
+  statement: A read-only connector over an HTTP/JSON API from a package's connector.json (SS-1714) - paging, the
+    record per item, its version, the state, tombstones and the generation after a complete listing, the credential
+    bound to one host, retries and code-only errors, the dump of a source's stream for a mapping run, recording and
+    replaying the API's answers for offline tests, and the site loop behind Knovas Link.
+  code:
+  - KnovasConnectorKit/src/knovas_connector_kit/rest
+  - KnovasConnectorKit/src/knovas_connector_kit/site.py
+- id: L3-CONNECTOR-KIT/R-6
+  statement: The generator that writes such a package from an OpenAPI 3 description and a short configuration,
+    naming every guess as a draft note (SS-1714).
+  code:
+  - KnovasConnectorKit/src/knovas_connector_kit/openapi
 not_responsible_for:
 - Reading or writing any real source; each connector package does (the GitHub connector in Phase C, Jira in Phase D).
 - Checking permits at a site; Knovas Link does it with its own code (A-5). The kit's gate is a reference for tests.
@@ -72,6 +85,19 @@ operations:
   name: python -m knovas_connector_kit.conformance MODULE:FACTORY - run the suite on a connector's harness
   entrance: cli
   ref: knovas_connector_kit.conformance
+- id: cli.knovas_connector_kit.openapi.__main__
+  name: python -m knovas_connector_kit.openapi --spec S --config C --out DIR - write a connector package from an
+    OpenAPI 3 description
+  entrance: cli
+  ref: knovas_connector_kit.openapi
+- id: call.knovas_connector_kit.rest.connector.RestRecordsConnector
+  name: RestRecordsConnector - a read-only connector over an HTTP/JSON API from its connector.json
+  entrance: call
+  ref: KnovasConnectorKit/src/knovas_connector_kit/rest/connector.py#RestRecordsConnector
+- id: call.knovas_connector_kit.rest.cli.main
+  name: main - a generated package's command line (serve, dump-stream, record, replay, check, declaration)
+  entrance: call
+  ref: KnovasConnectorKit/src/knovas_connector_kit/rest/cli.py#main
 contract:
   '*':
     always:
@@ -127,6 +153,52 @@ contract:
         - test_the_examples_permits_verify_and_bind_their_steps
         - test_an_untrusted_token_is_refused_and_never_raises
         - test_a_part_spelled_another_way_is_refused
+  call.knovas_connector_kit.rest.connector.RestRecordsConnector:
+    promises:
+    - id: L3-CONNECTOR-KIT/call.knovas_connector_kit.rest.connector.RestRecordsConnector/P-1
+      statement: read gives one record per item of every stream (external_id record_kind:key, the item's change field
+        or a hash of the record as its version), and tombstones, a generation and the state only after every stream
+        reached its last page; a listing cut by the page bound or a repeated cursor reports nothing gone. The same
+        answers give the same stream. It declares no action and passes the read properties of the suite.
+      risk_class: critical
+      evidence:
+      - kind: test
+        ref: KnovasConnectorKit/tests/test_rest.py
+        checks:
+        - test_a_complete_listing_gives_records_in_order_a_generation_and_the_state
+        - test_an_item_gone_since_the_state_is_a_tombstone_only_after_a_complete_listing
+        - test_a_cursor_the_api_gave_before_is_a_cut_listing_not_an_end
+        - test_the_replay_harness_passes_the_read_properties
+    always:
+    - id: L3-CONNECTOR-KIT/call.knovas_connector_kit.rest.connector.RestRecordsConnector/A-1
+      statement: The credential goes only to the host named beside it in the site's environment, only in one header,
+        never in a URL, a recording, a log line or an error; a base_url naming another host is refused before any
+        call, and a redirect is never followed.
+      risk_class: critical
+      evidence:
+      - kind: test
+        ref: KnovasConnectorKit/tests/test_rest.py
+        checks:
+        - test_the_credential_goes_only_to_its_host_and_only_in_a_header
+        - test_a_failure_that_quotes_the_credential_leaves_a_code_and_no_log_line_with_it
+        - test_a_recording_keeps_the_answers_and_never_a_request_header
+        - test_a_call_retries_429_and_5xx_and_fails_with_a_code_only
+  cli.knovas_connector_kit.openapi.__main__:
+    promises:
+    - id: L3-CONNECTOR-KIT/cli.knovas_connector_kit.openapi.__main__/P-1
+      statement: The same description and configuration give the same package; every guess (paging, fields, items,
+        authentication) is a draft note in connector.json and the README; a key in the URL, a write operation or a path
+        with parameters is refused. The HubSpot CRM example is exactly its output, and its offline tests pass.
+      risk_class: standard
+      evidence:
+      - kind: test
+        ref: KnovasConnectorKit/tests/test_openapi.py
+        checks:
+        - test_the_example_package_is_exactly_what_the_generator_writes
+        - test_the_example_packages_own_offline_tests_pass
+        - test_paging_is_guessed_from_the_query_parameters_and_said
+        - test_authentication_comes_from_the_security_scheme_and_never_from_the_url
+        - test_dump_stream_writes_what_the_mapping_runner_reads
   call.knovas_connector_kit.connector.Connector:
     promises:
     - id: L3-CONNECTOR-KIT/call.knovas_connector_kit.connector.Connector/P-1
