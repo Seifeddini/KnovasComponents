@@ -33,6 +33,7 @@
         <nav class="shell-places" aria-label="Bereiche">
             <button type="button" data-shell-go="link">Link</button>
             {% if cortex_enabled %}<button type="button" data-shell-go="brain">Brain</button>{% endif %}
+            {% if builder_nav %}<button type="button" data-shell-go="builder">Builder</button>{% endif %}
         </nav>
         <div class="sh-find" data-shell-find hidden>
             <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
@@ -63,12 +64,6 @@
     <div class="shell-me">
         <span class="shell-avatar" aria-hidden="true">{{ (me_name or '?')[:1]|upper }}</span>
         <span class="shell-me-name" dir="auto">{{ me_name }}</span>
-        {# Where AI models, AI access and agents get their API keys: pages of their own, kept by the single shell. #}
-        <nav class="shell-me-links" aria-label="KI und Agenten">
-            {% if chat_is_admin %}<a href="/ki-modelle" title="KI-Modelle: Modelle und ihre API-Schlüssel">KI-Modelle</a>
-            <a href="/admin/agents" title="Agenten anlegen und widerrufen">Agenten</a>{% endif %}
-            <a href="/ki-zugaenge" title="Meine KI-Zugänge: eigene Modelle mit API-Schlüssel">KI-Zugänge</a>
-        </nav>
         <form method="post" action="{{ url_for('logout') }}" class="shell-logout">
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <button type="submit" title="Abmelden" aria-label="Abmelden">⏻</button>
