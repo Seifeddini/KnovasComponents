@@ -104,6 +104,22 @@ class Result:
     errors: int = 0
     held: list[dict] = field(default_factory=list)
     codes: list[str] = field(default_factory=list)
+    # OW3 (SS-1709): after an apply, the mappings it left work undone for when every other mapping wrote all it asked
+    # (possibly none); None when the apply cannot be taken as synced for any mapping. Not sent to the Platform.
+    retry: Optional[list[str]] = None
+
+
+def retry_of(report: Any) -> Optional[list[str]]:
+    """brain-runner's apply report (0.3.6 or later: ``retry``, ``retry_all``) → the mappings to plan again, or None
+    when nothing can move on: no such fields (an older runner), work no one mapping holds (``retry_all``), or document
+    removes or evidence unlinks held for a person's approval."""
+    if not isinstance(report, dict) or not isinstance(report.get("retry"), list) or report.get("retry_all", True):
+        return None
+    docs = report.get("documents") if isinstance(report.get("documents"), dict) else {}
+    links = report.get("evidence") if isinstance(report.get("evidence"), dict) else {}
+    if docs.get("held") or links.get("held"):
+        return None
+    return sorted(str(m) for m in report["retry"])
 
 
 def _safe_path(root: Path, rel: str) -> Path:
@@ -212,6 +228,7 @@ class RunnerEngine:
         result = Result(added=totals["added"], changed=totals["modified"], retired=totals["retired"],
                         errors=int(report.get("errors") or 0))
         result.status = "failed" if done.returncode != 0 else ("held" if report.get("blocked") else "ok")
+        result.retry = retry_of(report) if done.returncode in (0, 1) else None    # 1: a write failed, report printed
         if done.returncode == 0 and not report.get("blocked"):
             plan.unlink(missing_ok=True)              # a plan is applied once: the next apply needs a new dry run
             if stream is not None:
@@ -247,12 +264,16 @@ class RunnerEngine:
         fields: dict = {"last_apply": {"at": now, "status": result.status, "added": result.added,
                                        "changed": result.changed, "retired": result.retired, "errors": result.errors,
                                        "auto": bool(auto)}}
-        if result.status == "ok" and result.errors == 0:
+        clean = result.status == "ok" and result.errors == 0
+        if clean or result.retry:
+            # OW3: work left undone only for some mappings moves the synced commit for all the others; those are
+            # kept in ``retry_mappings`` and the next plan of new commits plans them too (agent._dry_run)
             pending = self.pending(root)
             if isinstance(pending.get("commit"), str) and COMMIT.match(pending["commit"]):
                 fields.update(synced_commit=pending["commit"], synced_at=now)
             if pending:
                 fields["package"] = pending.get("package")
+            fields["retry_mappings"] = [] if clean else list(result.retry or [])
             (root / PENDING_FILE).unlink(missing_ok=True)
         self.update_sync_state(root, **fields)
 

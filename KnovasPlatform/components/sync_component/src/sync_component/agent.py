@@ -19,6 +19,7 @@ import datetime as dt
 import json
 import logging
 import time
+from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping, Optional
 
 from sync_component.client import PlatformClient, Refused
@@ -142,8 +143,9 @@ class Agent:
                                          str(settings.get("ref") or "HEAD"), getattr(reading, "env", None))
             if isinstance(found, dict):
                 commit = found["head"]
+                retry = set(state.get("retry_mappings") or [])      # left undone by the last apply (OW3)
                 if found["mappings"] is not None:
-                    mappings = [m for m in mappings if m in found["mappings"]]
+                    mappings = [m for m in mappings if m in found["mappings"] or m in retry]
                 if not mappings:
                     self.engine.update_sync_state(root, planned_commit=commit, planned_at=self.now().isoformat(),
                                                   held_back=[])
@@ -182,7 +184,14 @@ class Agent:
             root = self.engine.source_root(source["workspace"], source["key"])
         except EngineError as exc:
             return Result(status="failed", errors=1, codes=[str(exc)])
-        return self.engine.apply(root, approve_reason=reason)
+        return self._retry_from(root, self.engine.apply(root, approve_reason=reason))
+
+    def _retry_from(self, root: Path, result: Result) -> Result:
+        """OW3: when the apply left work undone for some mappings, the moment (on this agent's clock) from which the
+        poll counts RETRY_FAILED_SECONDS before it plans them again without a new commit."""
+        if result.retry:
+            self.engine.update_sync_state(root, retry_since=self.now().isoformat())
+        return result
 
     # -------------------------------------------------------- one run
 
@@ -280,7 +289,7 @@ class Agent:
             except EngineError as exc:
                 self._add(total, Result(status="failed", errors=1, codes=[str(exc)]))
                 continue
-            self._add(total, self.engine.apply(root, auto=True))
+            self._add(total, self._retry_from(root, self.engine.apply(root, auto=True)))
         self._report("apply", started, total, None)
         self.client.events([{"code": "auto_apply.applied", "counts": {
             "sources": len(sources), "added": total.added, "changed": total.changed, "retired": total.retired,
@@ -339,7 +348,9 @@ class Agent:
             state = self.engine.sync_state(root)
             commit = head.commit or state.get("head_commit")
             state = self.engine.update_sync_state(root, head_commit=commit, checked_at=now.isoformat())
-            if not commit or commit in (state.get("synced_commit"), state.get("planned_commit")):
+            if not commit:
+                continue
+            if commit in (state.get("synced_commit"), state.get("planned_commit")) and not _retry_due(state, now):
                 continue
             failed_at = _moment(state.get("failed_at"))
             if (state.get("failed_commit") == commit and failed_at is not None
@@ -436,6 +447,17 @@ class Agent:
                 time.sleep(min(interval, poll_seconds(self.schedule)))
             else:
                 time.sleep(interval)
+
+
+def _retry_due(state: Mapping[str, Any], now: dt.datetime) -> bool:
+    """OW3: mappings the last apply left undone wait for a plan even without a new commit: once, RETRY_FAILED_SECONDS
+    after the apply that synced the rest, and not again until another apply (a plan since then has its own result)."""
+    if not state.get("retry_mappings"):
+        return False
+    since, planned = _moment(state.get("retry_since")), _moment(state.get("planned_at"))
+    if since is None or (planned is not None and planned > since):
+        return False
+    return (now - since).total_seconds() >= RETRY_FAILED_SECONDS
 
 
 def _moment(value: Any) -> Optional[dt.datetime]:

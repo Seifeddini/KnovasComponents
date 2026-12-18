@@ -76,6 +76,10 @@ A new kind of source answers jobs with one function and one entry in `HANDLERS` 
   commit the plan read), the package it ran, the last check, the commit the last poll planned, why the last plan was
   not applied on its own, and what the last apply wrote (counts, `auto`). `sync-pending.json` holds what the plan on
   disk would sync.
+- **Work left undone for some mappings** (OW3, SS-1709; brain-runner 0.3.6 or later reports `retry`): when an apply
+  failed only some mappings' writes, the synced commit still moves on for the others and `retry_mappings` in the sync
+  state names the rest. The next plan of new commits plans them too; without a new commit the poll plans them once,
+  five minutes after that apply. An apply whose undone work no one mapping holds (`retry_all`) syncs nothing, as before.
 - **Automatic apply** (`auto_apply` on a source in the configuration; a person who manages the sites switches it in
   the Builder, off by default). A plan the schedule made (any scheduled mode) is applied right after its dry run is
   reported, as a second run (`kind: apply`, no command) with the event `auto_apply.applied`, only when its status is
