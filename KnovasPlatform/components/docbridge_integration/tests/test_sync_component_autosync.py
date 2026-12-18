@@ -50,6 +50,7 @@ class Runner:
         self.plan_extra: dict = {}
         self.blocked: list = []
         self.apply_errors = 0
+        self.apply_extra: dict = {}
 
     def __call__(self, argv, **kw):
         args = argv[3:]
@@ -70,7 +71,7 @@ class Runner:
             blocked = [] if "--approve-guard" in args else self.blocked
             return SimpleNamespace(returncode=1 if self.apply_errors else 0, stderr="", stdout=json.dumps(
                 {"writes": 3, "errors": self.apply_errors, "done": {"seiten.added": 2, "seiten.modified": 1},
-                 "blocked": blocked}))
+                 "blocked": blocked, **self.apply_extra}))
         raise AssertionError(args)
 
     def kinds(self) -> list[str]:
@@ -280,6 +281,83 @@ class TestDiffPolling:
         assert w.engine.pending(w.root)["commit"] == NEWER
         assert w.agent.run("apply").status == "ok"
         assert w.engine.sync_state(w.root)["synced_commit"] == NEWER
+
+
+# ------------------------------------------------------------------ work left undone for some mappings (OW3, SS-1709)
+
+PARTIAL = {"retry": ["personen"], "retry_all": False, "documents": {"held": 0}, "evidence": {"held": 0}}
+
+
+def _partly_applied(w):
+    """A new commit planned both mappings; the apply failed a write of ``personen`` only (brain-runner 0.3.6)."""
+    _synced(w)
+    w.runner.concerned = MAPPINGS
+    w.heads["commit"] = NEWER
+    _poll(w)
+    w.runner.apply_errors, w.runner.apply_extra = 1, dict(PARTIAL)
+    assert w.agent.run("apply").status == "failed"
+    w.runner.apply_errors, w.runner.apply_extra = 0, {"retry": [], "retry_all": False}
+
+
+class TestRetryByMapping:
+    def test_work_left_undone_for_one_mapping_moves_the_synced_commit_for_the_others(self, w):
+        _partly_applied(w)
+        state = w.engine.sync_state(w.root)
+        assert state["synced_commit"] == NEWER and state["retry_mappings"] == ["personen"]
+        assert state["last_apply"]["status"] == "failed" and state["last_apply"]["errors"] == 1
+
+    def test_the_next_new_commit_plans_the_retry_mapping_too(self, w):
+        _partly_applied(w)
+        w.runner.concerned = ["seiten"]
+        w.runner.plan_commit = NEWEST
+        w.heads["commit"] = NEWEST
+        _poll(w)
+        assert sorted(w.runner.planned()) == ["personen", "seiten"]
+
+    def test_without_a_new_commit_the_retry_mapping_is_planned_once_after_a_while(self, w):
+        _partly_applied(w)
+        w.runner.concerned = []
+        before = len(w.runner.calls)
+        _poll(w)
+        assert len(w.runner.calls) == before, "not at once: a passing failure gets a moment"
+        w.clock.tick(300)
+        _poll(w)
+        assert w.runner.planned() == ["personen"]
+        planned = len(w.runner.calls)
+        w.clock.tick(600)
+        _poll(w)
+        assert len(w.runner.calls) == planned, "planned once; the next apply decides what follows"
+
+    def test_a_clean_apply_clears_the_retry_mappings(self, w):
+        _partly_applied(w)
+        w.runner.concerned = ["seiten"]
+        w.runner.plan_commit = NEWEST
+        w.heads["commit"] = NEWEST
+        _poll(w)
+        assert w.agent.run("apply").status == "ok"
+        state = w.engine.sync_state(w.root)
+        assert state["synced_commit"] == NEWEST and state["retry_mappings"] == []
+
+    @pytest.mark.parametrize("extra", [
+        {},                                                                     # a runner before 0.3.6
+        {**PARTIAL, "retry_all": True},                                          # an error no mapping holds
+        {**PARTIAL, "documents": {"held": 1}},                                   # a person's approval waits
+        {**PARTIAL, "evidence": {"held": 2}},
+    ])
+    def test_work_no_one_mapping_holds_keeps_the_old_commit(self, w, extra):
+        _synced(w)
+        w.heads["commit"] = NEWER
+        _poll(w)
+        w.runner.apply_errors, w.runner.apply_extra = 1, extra
+        w.agent.run("apply")
+        state = w.engine.sync_state(w.root)
+        assert state["synced_commit"] == SYNCED and not state.get("retry_mappings")
+
+    def test_retry_of_reads_the_runner_report(self):
+        assert E.retry_of({"retry": ["b", "a"], "retry_all": False}) == ["a", "b"]
+        assert E.retry_of({"retry": [], "retry_all": False}) == []
+        assert E.retry_of({"retry": ["a"]}) is None                            # retry_all missing: not trusted
+        assert E.retry_of(None) is None and E.retry_of({"retry": "a", "retry_all": False}) is None
 
 
 # ------------------------------------------------------------------ automatic apply
