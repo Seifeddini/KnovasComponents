@@ -56,6 +56,7 @@ class FakeCore:
         self.fail: list[list] = []
         self.calls: list[tuple[str, str]] = []
         self.patch_supported = True
+        self.delete_link_limit: int | None = None        # the graph store: a node with more facts than this is not deleted
         self.identifiers: dict[str, list[dict]] = {}
         self.filters: dict[str, list[dict]] = {}
         self.write_rules: dict[str, list[str]] = {}
@@ -273,10 +274,28 @@ class FakeCore:
                                   "assignments": [{"pointer": p, "status": "active", "chunk_id": None, "section_id": None,
                                                    "rank": 0.0, "assignment_source": "manual", "source_filter_id": None}
                                                   for p in self.assignments.get(parts[-1], [])]})
+        if path.startswith("secured/graph/edges/") and method == "DELETE":
+            left = [e for e in self.edges if e["id"] != parts[-1]]
+            found, self.edges = len(left) != len(self.edges), left
+            return Response(200 if found else 404, {"status": "success"})
+        if path.startswith("secured/graph/facts/") and method == "DELETE":
+            for nid, rows in self.facts.items():
+                if any(f["id"] == parts[-1] for f in rows):
+                    self.facts[nid] = [f for f in rows if f["id"] != parts[-1]]
+                    return Response(200, {"status": "success"})
+            return Response(404, {"error_code": "not_found"})
+        if path.startswith("secured/graph/nodes/") and "/knowledge/" in path and method == "DELETE":
+            nid, pointer = parts[3], path.split("/knowledge/", 1)[1]
+            if pointer not in self.assignments.get(nid, []):
+                return Response(404, {"error_code": "not_found"})
+            self.assignments[nid].remove(pointer)
+            return Response(200, {"status": "success"})
         if path.startswith("secured/graph/nodes/") and method == "DELETE":
             nid = parts[-1]
             if nid not in self.nodes:
                 return Response(404, {"error_code": "not_found"})
+            if self.delete_link_limit is not None and len(self.facts.get(nid, [])) > self.delete_link_limit:
+                return Response(500, {"status": "error", "error_code": "INTERNAL_ERROR"})
             del self.nodes[nid]                                             # DETACH DELETE: everything on it goes
             self.facts.pop(nid, None)
             self.assignments.pop(nid, None)
@@ -1029,3 +1048,17 @@ def test_a_core_that_creates_no_node_with_groups_is_seen_before_any_delete(graph
     assert fake.nodes == nodes_before and not any(c[0] == "DELETE" for c in fake.calls)
     assert run(fake, "apply", "--plan", str(plan), "--resume", str(backup)) == 0
     assert not any(n["name"] == da.PROBE_NAME for n in fake.nodes.values())
+
+
+def test_a_node_that_holds_facts_loses_them_first_and_is_then_deleted(graph, tmp_path, capsys):
+    fake, plan, ids = graph
+    fake.delete_link_limit = 0                                       # as on the graph store: no fact may be left
+    before, edges_before, nodes_before = pictures(fake), len(fake.edges), len(fake.nodes)
+    backup = tmp_path / "backup"
+    assert run(fake, "apply", "--plan", str(plan), "--out", "result.json", "--backup-dir", str(backup)) == 0
+    out = capsys.readouterr().out
+    assert "PASS  re-created nodes: 8 of 8" in out and "FAIL" not in out
+    assert pictures(fake) == before and len(fake.edges) == edges_before and len(fake.nodes) == nodes_before
+    journal = [json.loads(line) for line in (backup / "journal.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert any(e["ev"] == "unlinked" for e in journal)
+    assert run(fake, "check", "--plan", str(plan)) == 0
