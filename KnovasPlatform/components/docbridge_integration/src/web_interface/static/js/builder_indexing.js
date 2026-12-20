@@ -544,6 +544,13 @@
         (state.checks || []).forEach(function (k) {
             var li = c.el('li'); li.appendChild(c.dot(k.ok ? 'ok' : 'bad'));
             li.appendChild(c.el('span', k.name, 'ix-grow')); li.appendChild(c.el('span', /^\d{4}-/.test(k.text) ? when(k.text) : k.text, 'bb-muted'));
+            if (k.name === 'Extraktor aktuell' && !k.ok) {
+                var held = (state.reasons || []).some(function (x) { return x.key === 'removals_held'; });
+                if (held) li.appendChild(c.el('span', ' · erst unter «Lauf» das Entfernen freigeben', 'bb-muted'));
+                else li.appendChild(c.button('Neu extrahieren', 'bb-link', function () {
+                    act(c, 'Neu extrahieren', ['Der Knovas Connector liest diese Dokumente mit dem aktuellen Extraktor neu.',
+                        'Er arbeitet sie nach und nach ab, neben den neuen Dokumenten.'], API + '/reextract'); }));
+            }
             ul.appendChild(li);
         });
         s.appendChild(ul);

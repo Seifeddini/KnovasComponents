@@ -242,7 +242,14 @@
             if (g.add) { var plus = button('', 'ss-add', g.add); plus.title = g.title + ' hinzufügen'; plus.setAttribute('aria-label', plus.title); plus.appendChild(icon('plus')); head.appendChild(plus); }
             box.appendChild(head);
             g.items.forEach(function (p) {
-                if (p.header) { box.appendChild(el('div', p.name, 'ss-site')); return; }
+                if (p.site) {                                                    // a site: its name, Link, what is behind Link
+                    box.appendChild(el('div', p.siteName, 'ss-site'));
+                    [p.link].concat(p.kids).forEach(function (q) { item(q); });
+                    return;
+                }
+                item(p);
+            });
+            function item(p) {
                 var b = p.open ? button('', 'ss-item', p.open) : el('div', null, 'ss-item');
                 if (p.child) b.classList.add('ss-child');
                 if (p.kind) { b.classList.add('kl-' + p.kind); b.appendChild(icon(p.kind)); }
@@ -251,7 +258,7 @@
                 if (p.away) b.classList.add('is-away');
                 if (p.on) b.setAttribute('aria-current', 'true');
                 box.appendChild(b);
-            });
+            }
             if (g.note) box.appendChild(el('p', g.note, 'ss-note'));
             side.appendChild(box);
         });
@@ -682,9 +689,9 @@
         // The Knovas Connector of this Platform (it reads the file shares); a click opens its windows (SS-1718).
         if (data.local && data.local.knovas_connector) into.push({ name: 'Knovas Connector', kind: 'backend', state: 'ok', joined: true,
             sub: 'Dateiablagen · Indexierung', open: function () { go('#builder/indexierung/lauf'); } });
-        // Each site as a small tree (Siran, 20 Dec 2026): the site, its Knovas Link (the one line to the Brain), the
-        // components behind Link under it. The Brain names the site and what is behind Link; the registry adds the live
-        // state and any component that runs behind this Link but is not described in the Brain yet.
+        // Each site as a small diagram (Siran, 20 Dec 2026): the components behind Knovas Link as nodes with an edge to
+        // Link, and Link's one edge to the Brain. The Brain names the site and what is behind Link; the registry adds
+        // the live state and any component that runs behind this Link but is not described in the Brain yet.
         var placed = {}, brainOn = linkMap && linkMap.brain;
         var regPart = function (c, child) {
             placed[c.id] = true;
@@ -697,25 +704,27 @@
         var regChildren = function (link) {
             return link ? comps.filter(function (c) { return c.parent_id === link.id && !placed[c.id]; }) : [];
         };
+        var siteGraph = function (name, sub, link, kids) {
+            return { site: true, name: 'Knovas Link · ' + name, siteName: name, sub: sub, link: link, kids: kids,
+                     kind: 'backend', state: link.state, joined: true, open: link.open };
+        };
         ((linkMap && linkMap.sites) || []).forEach(function (site) {
-            var row = siteRow(site, 'knovas_link');
-            into.push({ header: true, name: site.site, sub: 'Standort' + (site.name && site.name !== site.site ? ' · ' + site.name : '') });
+            var row = siteRow(site, 'knovas_link'), kids = [];
             if (row) placed[row.id] = true;
-            into.push(sitePart(site));
             site.behind.forEach(function (b) {
                 var r = siteRow(site, b.kind);
                 if (r) { placed[r.id] = true; sources.forEach(function (s) { if (s.component === r.id) used[s.key] = true; }); }
-                into.push({ name: KIND_NAME[b.kind] || b.name, child: true, kind: 'backend', joined: false,
+                kids.push({ name: KIND_NAME[b.kind] || b.name, child: true, kind: 'backend', joined: false,
                             state: r ? STATE[r.state] || 'off' : 'wait', sub: behindWhat(b) + (r ? '' : ' · nicht registriert'),
                             open: function () { if (r) go('#builder/indexierung/zustand/reg-' + r.id); else siteCard(site); } });
             });
-            regChildren(row).forEach(function (c) { into.push(regPart(c, true)); });
+            regChildren(row).forEach(function (c) { kids.push(regPart(c, true)); });
+            into.push(siteGraph(site.site, 'Standort' + (site.name && site.name !== site.site ? ' · ' + site.name : ''), sitePart(site), kids));
         });
-        // A Knovas Link the Brain does not describe yet: the same tree, from the registry alone.
+        // A Knovas Link the Brain does not describe yet: the same diagram, from the registry alone.
         comps.filter(function (c) { return c.kind === 'knovas_link' && !placed[c.id]; }).forEach(function (link) {
-            into.push({ header: true, name: link.site || 'Standort', sub: 'Standort' });
-            into.push(regPart(link, false));
-            regChildren(link).forEach(function (c) { into.push(regPart(c, true)); });
+            var lp = regPart(link, false);
+            into.push(siteGraph(link.site || 'Standort', 'Standort', lp, regChildren(link).map(function (c) { return regPart(c, true); })));
         });
         comps.forEach(function (c) { if (!placed[c.id]) into.push(regPart(c, false)); });
         // A source no component serves yet is not on the map: it does not run (only what really exists).
@@ -745,14 +754,47 @@
         k.content.appendChild(ul);
         k.bar.appendChild(button('Schliessen', 'bb-btn', closeCard));
     }
+    /* A site as a small graph (Siran, 20 Dec 2026): the components behind Knovas Link on the left, each with an edge to
+       Link on the right; Link is the one node with an edge on to the Brain (drawEdges starts it at .kl-gn-link). */
+    function siteNode(p, i) {
+        var box = el('div', null, 'kl-sitegraph kl-is-' + p.state + (p.away ? ' kl-away' : '')); box.style.setProperty('--i', i);
+        box.title = p.siteName + ' · ' + p.sub;
+        var head = el('div', null, 'kl-site'); head.appendChild(el('strong', p.siteName)); head.appendChild(el('span', p.sub));
+        box.appendChild(head);
+        var rows = Math.max(p.kids.length, 1), g = el('div', null, 'kl-sg'); g.style.height = (rows * 50 + 18) + 'px';
+        var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('class', 'kl-sg-edges'); svg.setAttribute('aria-hidden', 'true');
+        g.appendChild(svg);
+        var gnode = function (q, cls) {
+            var b = q.open ? button('', 'kl-gn ' + cls, q.open) : el('div', null, 'kl-gn ' + cls);
+            b.classList.add('kl-is-' + q.state); b.title = q.name + ' · ' + q.sub;
+            var dotEl = el('span', null, 'kl-gn-dot'); dotEl.appendChild(icon(q.kind)); b.appendChild(dotEl);
+            var t = el('span', null, 'kl-gn-text'); t.appendChild(el('strong', q.name)); t.appendChild(el('span', q.sub)); b.appendChild(t);
+            g.appendChild(b); return b;
+        };
+        var link = gnode(p.link, 'kl-gn-link'); link.style.top = (rows * 50 + 18) / 2 + 'px';
+        p.kids.forEach(function (k, j) { var n = gnode(k, 'kl-gn-kid'); n.style.top = (9 + 25 + j * 50) + 'px'; });
+        if (!p.kids.length) g.appendChild(el('span', 'Noch keine Komponente hinter Link.', 'kl-sg-none'));
+        box.appendChild(g);
+        // The edges once the nodes have their size: from each node's dot to Link's dot.
+        requestAnimationFrame(function () {
+            var gw = g.offsetWidth, gh = g.offsetHeight, ld = link.querySelector('.kl-gn-dot');
+            if (!gw) return;
+            svg.setAttribute('viewBox', '0 0 ' + gw + ' ' + gh);
+            var lx = link.offsetLeft + ld.offsetLeft, ly = link.offsetTop - link.offsetHeight / 2 + ld.offsetTop + ld.offsetHeight / 2;
+            Array.prototype.forEach.call(g.querySelectorAll('.kl-gn-kid'), function (n, j) {
+                var d = n.querySelector('.kl-gn-dot'), x = n.offsetLeft + d.offsetLeft + d.offsetWidth, y = n.offsetTop - n.offsetHeight / 2 + d.offsetTop + d.offsetHeight / 2;
+                var path = document.createElementNS('http://www.w3.org/2000/svg', 'path'), bend = (lx - x) / 2;
+                path.setAttribute('d', 'M' + x + ',' + y + ' C' + (x + bend) + ',' + y + ' ' + (lx - bend) + ',' + ly + ' ' + lx + ',' + ly);
+                path.setAttribute('class', 'kl-edge kl-backend kl-is-' + p.kids[j].state);
+                svg.appendChild(path);
+            });
+        });
+        return box;
+    }
     function partNode(p, i) {
-        if (p.header) {                                                     // a site: a heading over its Link, no card
-            var hd = el('div', null, 'kl-site'); hd.style.setProperty('--i', i);
-            hd.appendChild(el('strong', p.name)); hd.appendChild(el('span', p.sub)); return hd;
-        }
+        if (p.site) return siteNode(p, i);
         var n = p.open ? button('', '', p.open) : el('div');
-        n.className = 'kl-part kl-' + p.kind + ' kl-is-' + p.state + (p.joined || p.child ? '' : ' kl-apart') + (p.away ? ' kl-away' : '')
-            + (p.child ? ' kl-child' : '');
+        n.className = 'kl-part kl-' + p.kind + ' kl-is-' + p.state + (p.joined ? '' : ' kl-apart') + (p.away ? ' kl-away' : '');
         n.style.setProperty('--i', i);
         n.title = p.name + ' · ' + p.sub;
         var tile = el('span', null, 'kl-tile'); tile.appendChild(icon(p.kind)); n.appendChild(tile);
@@ -833,6 +875,10 @@
             var top = colm.offsetTop - colm.offsetHeight / 2 + list.offsetTop;                // the column is centred by a transform
             Array.prototype.forEach.call(nodes, function (n, i) {
                 var p = n.klPart, y = top + n.offsetTop - list.scrollTop + n.offsetHeight / 2;
+                if (p.site) {                                                   // a site's edge leaves from its Knovas Link
+                    var ld = n.querySelector('.kl-gn-link .kl-gn-dot');
+                    if (ld) { var nr = n.getBoundingClientRect(), lr = ld.getBoundingClientRect(); y = top + n.offsetTop - list.scrollTop + (lr.top + lr.height / 2 - nr.top); }
+                }
                 if (!p.joined || y < top || y > top + list.clientHeight) return;
                 var spread = nodes.length > 1 ? (i / (nodes.length - 1) - 0.5) * 1.5 : 0;       // where it meets the galaxy's rim
                 var left = way === 'in', rx = w / 2 + (left ? -1 : 1) * r * Math.cos(spread), ry = h / 2 + r * Math.sin(spread);

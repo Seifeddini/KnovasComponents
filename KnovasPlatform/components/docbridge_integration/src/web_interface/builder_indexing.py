@@ -393,6 +393,23 @@ def create_indexing_blueprint(gate, *, rc_client_factory: Optional[Callable[[], 
         last_status["stale"] = True
         return jsonify({"success": True, "text": f"{count} Dokumente freigegeben. Der nächste Durchgang entfernt sie."})
 
+    @bp.route("/reextract", methods=["POST"])
+    def reextract():
+        """Re-extract the documents an older extractor read (SS-1718): the Connector queues them, a few per cycle."""
+        rc = _rc()
+        if rc is None:
+            return _no_connector()
+        try:
+            answer = rc.requeue_reextract()
+        except (KnovasConnectorError, PermissionError) as exc:
+            return _refuse(f"Nicht vorgemerkt: {exc}", 502)
+        count = int((answer or {}).get("requeued") or 0)
+        audit.record(gate.connection(), action="ingestion.reextract_requeued", actor=gate.current_user(),
+                     target_type="knovas_connector", target_id="sync", detail={"requeued": count, "via": "builder"})
+        last_status["stale"] = True
+        return jsonify({"success": True, "text": f"{count} Dokumente zum Neu-Extrahieren vorgemerkt. Der Knovas Connector "
+                                                 "arbeitet sie in den nächsten Durchgängen ab."})
+
     @bp.route("/stop", methods=["POST"])
     def stop():
         rc = _rc()

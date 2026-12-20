@@ -78,6 +78,10 @@ class FakeConnector:
         self.calls.append("stop")
         return {}
 
+    def requeue_reextract(self):
+        self.calls.append("requeue_reextract")
+        return {"requeued": 7}
+
     def approve_removals(self, count):
         from knovas_connector_client import KnovasConnectorError
         held = (self.answer.get("removals_held") or {}).get("count")
@@ -318,3 +322,10 @@ def test_held_removals_are_approved_from_the_run(world):
     r = world.client.post("/builder/api/indexing/removals/approve", json={"count": 9308})
     assert r.status_code == 200, r.get_json()
     assert ("approve_removals", 9308) in world.rc.calls
+
+
+def test_outdated_documents_are_requeued_from_the_step(world):
+    _seed()
+    r = world.client.post("/builder/api/indexing/reextract", json={})
+    assert r.status_code == 200 and "7 Dokumente" in r.get_json()["text"]
+    assert "requeue_reextract" in world.rc.calls
