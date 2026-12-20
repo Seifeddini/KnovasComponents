@@ -698,7 +698,7 @@
             sources.forEach(function (s) { if (s.component === c.id) used[s.key] = true; });
             return { name: c.kind === 'knovas_link' ? 'Knovas Link' : compName(c), child: child,
                      sub: brainOn ? compWhat(c, sources) + ' · noch nicht im Brain' : compWhat(c, sources),
-                     kind: 'backend', state: STATE[c.state] || 'off', joined: !child,
+                     kind: 'backend', state: STATE[c.state] || 'off', joined: true,
                      open: function () { go('#builder/indexierung/zustand/reg-' + c.id); } };
         };
         var regChildren = function (link) {
@@ -714,17 +714,18 @@
             site.behind.forEach(function (b) {
                 var r = siteRow(site, b.kind);
                 if (r) { placed[r.id] = true; sources.forEach(function (s) { if (s.component === r.id) used[s.key] = true; }); }
-                kids.push({ name: KIND_NAME[b.kind] || b.name, child: true, kind: 'backend', joined: false,
+                kids.push({ name: KIND_NAME[b.kind] || b.name, child: true, kind: 'backend', joined: true,
                             state: r ? STATE[r.state] || 'off' : 'wait', sub: behindWhat(b) + (r ? '' : ' · nicht registriert'),
                             open: function () { if (r) go('#builder/indexierung/zustand/reg-' + r.id); else siteCard(site); } });
             });
             regChildren(row).forEach(function (c) { kids.push(regPart(c, true)); });
-            into.push(siteGraph(site.site, 'Standort' + (site.name && site.name !== site.site ? ' · ' + site.name : ''), sitePart(site), kids));
+            into.push(siteGraph(site.site, 'Standort ' + site.site, sitePart(site), kids));
         });
         // A Knovas Link the Brain does not describe yet: the same diagram, from the registry alone.
         comps.filter(function (c) { return c.kind === 'knovas_link' && !placed[c.id]; }).forEach(function (link) {
             var lp = regPart(link, false);
-            into.push(siteGraph(link.site || 'Standort', 'Standort', lp, regChildren(link).map(function (c) { return regPart(c, true); })));
+            into.push(siteGraph(link.site || 'Standort', 'Standort ' + (link.site || '') + ' · noch nicht im Brain', lp,
+                                regChildren(link).map(function (c) { return regPart(c, true); })));
         });
         comps.forEach(function (c) { if (!placed[c.id]) into.push(regPart(c, false)); });
         // A source no component serves yet is not on the map: it does not run (only what really exists).
@@ -754,45 +755,8 @@
         k.content.appendChild(ul);
         k.bar.appendChild(button('Schliessen', 'bb-btn', closeCard));
     }
-    /* A site as a small graph (Siran, 20 Dec 2026): the components behind Knovas Link on the left, each with an edge to
-       Link on the right; Link is the one node with an edge on to the Brain (drawEdges starts it at .kl-gn-link). */
-    function siteNode(p, i) {
-        var box = el('div', null, 'kl-sitegraph kl-is-' + p.state + (p.away ? ' kl-away' : '')); box.style.setProperty('--i', i);
-        box.title = p.siteName + ' · ' + p.sub;
-        var head = el('div', null, 'kl-site'); head.appendChild(el('strong', p.siteName)); head.appendChild(el('span', p.sub));
-        box.appendChild(head);
-        var rows = Math.max(p.kids.length, 1), g = el('div', null, 'kl-sg'); g.style.height = (rows * 50 + 18) + 'px';
-        var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('class', 'kl-sg-edges'); svg.setAttribute('aria-hidden', 'true');
-        g.appendChild(svg);
-        var gnode = function (q, cls) {
-            var b = q.open ? button('', 'kl-gn ' + cls, q.open) : el('div', null, 'kl-gn ' + cls);
-            b.classList.add('kl-is-' + q.state); b.title = q.name + ' · ' + q.sub;
-            var dotEl = el('span', null, 'kl-gn-dot'); dotEl.appendChild(icon(q.kind)); b.appendChild(dotEl);
-            var t = el('span', null, 'kl-gn-text'); t.appendChild(el('strong', q.name)); t.appendChild(el('span', q.sub)); b.appendChild(t);
-            g.appendChild(b); return b;
-        };
-        var link = gnode(p.link, 'kl-gn-link'); link.style.top = (rows * 50 + 18) / 2 + 'px';
-        p.kids.forEach(function (k, j) { var n = gnode(k, 'kl-gn-kid'); n.style.top = (9 + 25 + j * 50) + 'px'; });
-        if (!p.kids.length) g.appendChild(el('span', 'Noch keine Komponente hinter Link.', 'kl-sg-none'));
-        box.appendChild(g);
-        // The edges once the nodes have their size: from each node's dot to Link's dot.
-        requestAnimationFrame(function () {
-            var gw = g.offsetWidth, gh = g.offsetHeight, ld = link.querySelector('.kl-gn-dot');
-            if (!gw) return;
-            svg.setAttribute('viewBox', '0 0 ' + gw + ' ' + gh);
-            var lx = link.offsetLeft + ld.offsetLeft, ly = link.offsetTop - link.offsetHeight / 2 + ld.offsetTop + ld.offsetHeight / 2;
-            Array.prototype.forEach.call(g.querySelectorAll('.kl-gn-kid'), function (n, j) {
-                var d = n.querySelector('.kl-gn-dot'), x = n.offsetLeft + d.offsetLeft + d.offsetWidth, y = n.offsetTop - n.offsetHeight / 2 + d.offsetTop + d.offsetHeight / 2;
-                var path = document.createElementNS('http://www.w3.org/2000/svg', 'path'), bend = (lx - x) / 2;
-                path.setAttribute('d', 'M' + x + ',' + y + ' C' + (x + bend) + ',' + y + ' ' + (lx - bend) + ',' + ly + ' ' + lx + ',' + ly);
-                path.setAttribute('class', 'kl-edge kl-backend kl-is-' + p.kids[j].state);
-                svg.appendChild(path);
-            });
-        });
-        return box;
-    }
     function partNode(p, i) {
-        if (p.site) return siteNode(p, i);
+        if (p.site) p = { name: 'Knovas Link', sub: p.sub, kind: p.kind, state: p.state, joined: true, open: p.open, away: p.away };
         var n = p.open ? button('', '', p.open) : el('div');
         n.className = 'kl-part kl-' + p.kind + ' kl-is-' + p.state + (p.joined ? '' : ' kl-apart') + (p.away ? ' kl-away' : '');
         n.style.setProperty('--i', i);
@@ -805,7 +769,6 @@
     }
     function drawLink() {
         if (!onMap()) return;
-        var tops = Array.prototype.map.call(map.querySelectorAll('.kl-list'), function (l) { return l.scrollTop; });
         // The parts fly in once per visit, not each time new traffic redraws them.
         if (entering) { entering = false; map.classList.add('is-entering'); setTimeout(function () { map.classList.remove('is-entering'); }, 2500); }
         map.textContent = '';
@@ -813,8 +776,10 @@
         if (why) { map.appendChild(el('p', why, 'kl-note bb-error')); }
         var sides = why ? { 'in': [], out: [] } : parts(), has = schemaModules();
         if (has) ['in', 'out'].forEach(function (way) { sides[way] = sides[way].filter(function (p) { return has.indexOf(p.name) >= 0; }); });
+        // Everything on the map lives in one world that is moved and zoomed as a whole, with the galaxy behind it.
+        var world = el('div', null, 'kl-world'); map.appendChild(world);
         var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('class', 'kl-edges'); svg.setAttribute('aria-hidden', 'true');
-        map.appendChild(svg);
+        world.appendChild(svg);
         // For one person: what they use comes first, with how much; the rest stays, faint and without a line.
         var p1 = person();
         if (p1 && p1.modules) ['in', 'out'].forEach(function (way) {
@@ -834,13 +799,17 @@
                 add.appendChild(icon('plus')); add.appendChild(el('span', w[1] + ' hinzufügen')); add.style.setProperty('--i', sides[w[0]].length);
                 col.appendChild(add);
             }
-            map.appendChild(col);
-            list.scrollTop = tops[side] || 0;
-            list.addEventListener('scroll', drawEdges, { passive: true });
+            world.appendChild(col);
+        });
+        // The components behind each site's Knovas Link: cards of their own, left of their Link (placed by layBehind).
+        var behind = el('div', null, 'kl-behind'); world.appendChild(behind);
+        sides['in'].forEach(function (p) {
+            if (!p.site) return;
+            p.kids.forEach(function (k) { var n = partNode(k, 0); n.klPart = k; n.klSite = p; behind.appendChild(n); });
         });
         var core = button('', 'kl-core', function () { if (brainSrc) go('#brain'); });
         core.setAttribute('aria-label', 'Brain öffnen'); core.title = 'Brain öffnen'; core.disabled = !brainSrc;
-        core.appendChild(el('span', p1 ? p1.name : 'Brain')); map.appendChild(core);
+        core.appendChild(el('span', p1 ? p1.name : 'Brain')); world.appendChild(core);
         var legend = el('div', null, 'kl-legend');
         [['frontend', 'Frontend'], ['backend', 'Backend'], ['seal', 'signiert']].forEach(function (l) {
             var i = el('span', null, 'kl-' + l[0]); i.appendChild(icon(l[0])); i.appendChild(document.createTextNode(l[1])); legend.appendChild(i);
@@ -852,16 +821,96 @@
         }));
         tools.appendChild(legend); tools.appendChild(status(why)); tools.appendChild(again);
         map.appendChild(tools);
+        var zoom = el('div', null, 'kl-zoom');
+        [['+', 'Näher', function () { zoomAt(1.25); }], ['−', 'Weiter weg', function () { zoomAt(0.8); }],
+         ['⤢', 'Alles zeigen', function () { fitView(); }]].forEach(function (z) {
+            var b = button(z[0], 'kl-zoom-btn', z[2]); b.title = z[1]; b.setAttribute('aria-label', z[1]); zoom.appendChild(b);
+        });
+        map.appendChild(zoom);
         layMap();
+        if (!view.set) fitView();
+    }
+    /* Moving and zooming the map (Siran, 20 Dec 2026: «a map we can move through and zoom in or out»). The world and
+       the galaxy share one transform about the same origin, so the lines keep meeting the galaxy. */
+    var view = { x: 0, y: 0, z: 1, set: false }, moving = 0, coreX = 0;
+    function applyView() {
+        stage.style.setProperty('--kl-px', view.x + 'px'); stage.style.setProperty('--kl-py', view.y + 'px');
+        stage.style.setProperty('--kl-z', view.z.toFixed(4));
+        stage.classList.add('kl-moving'); clearTimeout(moving);
+        moving = setTimeout(function () { stage.classList.remove('kl-moving'); }, 250);
+    }
+    function origin() { return [map.clientWidth * 0.5, map.clientHeight * 0.46]; }
+    function zoomAt(f, qx, qy) {
+        var o = origin(), z = Math.max(0.3, Math.min(2.5, view.z * f));
+        qx = qx === undefined ? map.clientWidth / 2 : qx; qy = qy === undefined ? map.clientHeight / 2 : qy;
+        var px = o[0] + (qx - o[0] - view.x) / view.z, py = o[1] + (qy - o[1] - view.y) / view.z;   // the world point under q
+        view.x = qx - o[0] - z * (px - o[0]); view.y = qy - o[1] - z * (py - o[1]); view.z = z; view.set = true;
+        applyView();
+    }
+    function fitView() {
+        var w = map.clientWidth, h = map.clientHeight, world = map.querySelector('.kl-world');
+        if (!w || !h || !world) return;
+        var x0 = w, x1 = 0, y0 = h, y1 = 0;
+        Array.prototype.forEach.call(world.querySelectorAll('.kl-col, .kl-behind > *, .kl-core'), function (n) {
+            var r = { l: n.offsetLeft, t: n.offsetTop, w: n.offsetWidth, h: n.offsetHeight };
+            if (n.classList.contains('kl-col')) r.t -= r.h / 2;                  // centred by a transform
+            if (n.classList.contains('kl-core')) { r.l -= r.w / 2; r.t -= r.h / 2; }
+            x0 = Math.min(x0, r.l); x1 = Math.max(x1, r.l + r.w); y0 = Math.min(y0, r.t); y1 = Math.max(y1, r.t + r.h);
+        });
+        var o = origin(), z = Math.max(0.6, Math.min(1, (w - 40) / (x1 - x0), (h - 120) / (y1 - y0)));
+        var cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+        view.z = z; view.x = w / 2 - o[0] - z * (cx - o[0]); view.y = h / 2 + 20 - o[1] - z * (cy - o[1]); view.set = true;
+        applyView();
+    }
+    map.addEventListener('wheel', function (ev) {
+        if (!onMap()) return;
+        ev.preventDefault();
+        var r = map.getBoundingClientRect();
+        zoomAt(Math.exp(-ev.deltaY * 0.0015), ev.clientX - r.left, ev.clientY - r.top);
+    }, { passive: false });
+    map.addEventListener('pointerdown', function (ev) {
+        if (!onMap() || ev.button !== 0 || ev.target.closest('button, a, input, .kl-tools, .kl-zoom')) return;
+        ev.preventDefault();
+        var sx = ev.clientX, sy = ev.clientY, bx = view.x, by = view.y;
+        map.setPointerCapture(ev.pointerId); map.classList.add('is-dragging');
+        var move = function (e) { view.x = bx + e.clientX - sx; view.y = by + e.clientY - sy; view.set = true; applyView(); };
+        var up = function () { map.removeEventListener('pointermove', move); map.removeEventListener('pointerup', up);
+                               map.removeEventListener('pointercancel', up); map.classList.remove('is-dragging'); };
+        map.addEventListener('pointermove', move); map.addEventListener('pointerup', up); map.addEventListener('pointercancel', up);
+    });
+    // The cards behind a Link: in a column left of the input column, centred on their Link's height.
+    function layBehind() {
+        var colm = map.querySelector('.kl-col-in'), behind = map.querySelector('.kl-behind');
+        if (!colm || !behind) return;
+        var list = colm.querySelector('.kl-list'), top = colm.offsetTop - colm.offsetHeight / 2 + list.offsetTop;
+        var x = colm.offsetLeft - colm.offsetWidth - 90, groups = new Map();
+        Array.prototype.forEach.call(behind.children, function (n) { var g = groups.get(n.klSite) || []; g.push(n); groups.set(n.klSite, g); });
+        Array.prototype.forEach.call(list.children, function (n) {
+            var g = groups.get(n.klPart);
+            if (!g) return;
+            var ly = top + n.offsetTop + n.offsetHeight / 2, total = g.reduce(function (s, k) { return s + k.offsetHeight + 12; }, -12), y = ly - total / 2;
+            g.forEach(function (k) { k.style.left = x + 'px'; k.style.top = y + 'px'; k.klLink = n; y += k.offsetHeight + 12; });
+        });
     }
     // The galaxy's size and place (the frame itself keeps its full size) and the lines to it.
     function layMap() {
         var w = map.clientWidth, h = map.clientHeight;
         if (!w || !h) return;
-        var col = Math.max(150, Math.min(250, w * 0.22)), across = Math.max(130, Math.min(440, h * 0.54, w - 2 * col - 190));
+        // The map is laid out at its own size (cards readable at 100 %), not squeezed into the window; one moves and
+        // zooms to see the rest. Left to right: what is behind a Link, the inputs, the Brain, the outputs.
+        var col = 250, gap = 90, reach = 130, across = Math.max(260, Math.min(440, h * 0.54));
+        var hasBehind = !!map.querySelector('.kl-behind > *');
+        var inLeft = 34 + (hasBehind ? col + gap : 0), cx = inLeft + col + reach + across / 2, outLeft = cx + across / 2 + reach;
         stage.style.setProperty('--kl-col', col + 'px');
         stage.style.setProperty('--kl-core', across + 'px');
+        stage.style.setProperty('--kl-gx', (cx - w / 2) + 'px');                 // the galaxy follows the Brain's place
         stage.style.setProperty('--kl-scale', (across / (0.8 * Math.min(w, h))).toFixed(4));   // the galaxy is 0.8 of the short side
+        var ci = map.querySelector('.kl-col-in'), co = map.querySelector('.kl-col-out'), core = map.querySelector('.kl-core');
+        if (ci) ci.style.left = inLeft + 'px';
+        if (co) { co.style.left = outLeft + 'px'; co.style.right = 'auto'; }
+        if (core) core.style.left = cx + 'px';
+        coreX = cx;
+        layBehind();
         drawEdges();
     }
     function drawEdges() {
@@ -874,14 +923,10 @@
             var colm = map.querySelector('.kl-col-' + way), list = colm.querySelector('.kl-list'), nodes = list.children;
             var top = colm.offsetTop - colm.offsetHeight / 2 + list.offsetTop;                // the column is centred by a transform
             Array.prototype.forEach.call(nodes, function (n, i) {
-                var p = n.klPart, y = top + n.offsetTop - list.scrollTop + n.offsetHeight / 2;
-                if (p.site) {                                                   // a site's edge leaves from its Knovas Link
-                    var ld = n.querySelector('.kl-gn-link .kl-gn-dot');
-                    if (ld) { var nr = n.getBoundingClientRect(), lr = ld.getBoundingClientRect(); y = top + n.offsetTop - list.scrollTop + (lr.top + lr.height / 2 - nr.top); }
-                }
-                if (!p.joined || y < top || y > top + list.clientHeight) return;
+                var p = n.klPart, y = top + n.offsetTop + n.offsetHeight / 2;
+                if (!p.joined) return;
                 var spread = nodes.length > 1 ? (i / (nodes.length - 1) - 0.5) * 1.5 : 0;       // where it meets the galaxy's rim
-                var left = way === 'in', rx = w / 2 + (left ? -1 : 1) * r * Math.cos(spread), ry = h / 2 + r * Math.sin(spread);
+                var left = way === 'in', rx = coreX + (left ? -1 : 1) * r * Math.cos(spread), ry = h / 2 + r * Math.sin(spread);
                 var cx = left ? colm.offsetLeft + colm.offsetWidth : colm.offsetLeft, bend = Math.abs(rx - cx) / 2;
                 var a = left ? [cx, y] : [rx, ry], b = left ? [rx, ry] : [cx, y];
                 var path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
@@ -889,6 +934,29 @@
                 path.setAttribute('class', 'kl-edge kl-' + p.kind + ' kl-is-' + p.state);
                 svg.appendChild(path);
             });
+        });
+        // Each component behind a Link: an edge to its Link, and the site drawn as a frame around them.
+        var frames = new Map();
+        Array.prototype.forEach.call(map.querySelectorAll('.kl-behind > .kl-part'), function (k) {
+            var link = k.klLink; if (!link) return;
+            var colm = link.closest('.kl-col'), list = colm.querySelector('.kl-list'), top = colm.offsetTop - colm.offsetHeight / 2 + list.offsetTop;
+            var a = [k.offsetLeft + k.offsetWidth, k.offsetTop + k.offsetHeight / 2], b = [colm.offsetLeft, top + link.offsetTop + link.offsetHeight / 2];
+            var bend = (b[0] - a[0]) / 2, path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+            path.setAttribute('d', 'M' + a[0] + ',' + a[1] + ' C' + (a[0] + bend) + ',' + a[1] + ' ' + (b[0] - bend) + ',' + b[1] + ' ' + b[0] + ',' + b[1]);
+            path.setAttribute('class', 'kl-edge kl-backend kl-is-' + k.klPart.state);
+            svg.appendChild(path);
+            var f = frames.get(link) || { x0: colm.offsetLeft + colm.offsetWidth, y0: b[1] - link.offsetHeight / 2, x1: 0, y1: b[1] + link.offsetHeight / 2, site: k.klSite };
+            f.x0 = Math.min(f.x0, k.offsetLeft); f.y0 = Math.min(f.y0, k.offsetTop); f.y1 = Math.max(f.y1, k.offsetTop + k.offsetHeight);
+            f.x1 = colm.offsetLeft + colm.offsetWidth; frames.set(link, f);
+        });
+        frames.forEach(function (f) {
+            var r = document.createElementNS('http://www.w3.org/2000/svg', 'rect'), pad = 14;
+            r.setAttribute('x', f.x0 - pad); r.setAttribute('y', f.y0 - pad - 18); r.setAttribute('width', f.x1 - f.x0 + 2 * pad);
+            r.setAttribute('height', f.y1 - f.y0 + 2 * pad + 18); r.setAttribute('rx', 18); r.setAttribute('class', 'kl-site-frame');
+            svg.insertBefore(r, svg.firstChild);
+            var t = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+            t.setAttribute('x', f.x0 - pad + 14); t.setAttribute('y', f.y0 - pad + 2); t.setAttribute('class', 'kl-site-name');
+            t.textContent = f.site.sub; svg.appendChild(t);
         });
     }
     if (window.ResizeObserver) new ResizeObserver(layMap).observe(stage); else window.addEventListener('resize', layMap);

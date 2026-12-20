@@ -637,31 +637,23 @@ button.kl-part:hover { transform: translateY(-2px); box-shadow: 0 12px 26px rgba
                font-size: .84rem; cursor: pointer; color: var(--k-gray-700, #334155); }
 .ix-who-chip[aria-current="true"] { border-color: var(--k-navy, #0a1628); color: var(--k-navy, #0a1628); font-weight: 600; }
 .ix-who-map { margin-left: auto; font-size: .84rem; }
-/* Link: a site as a small graph, the components behind Knovas Link with their edges to it (20 Dec 2026). */
-.kl-sitegraph { flex: none; box-sizing: border-box; width: 100%; padding: 8px 10px 6px; border: 1px dashed rgba(40, 89, 205, .35);
-                border-radius: 16px; background: rgba(255, 255, 255, .7); }
-.kl-site { display: flex; align-items: baseline; gap: 8px; font-size: .74rem; color: var(--k-gray-600, #475569); }
-.kl-site strong { font-size: .82rem; color: var(--k-navy, #0a1628); }
-.kl-sg { position: relative; }
-.kl-sg-edges { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-.kl-gn { position: absolute; display: flex; align-items: center; gap: 6px; padding: 0; border: 0; background: none; font: inherit;
-         text-align: left; transform: translateY(-50%); color: #16233b; }
-button.kl-gn { cursor: pointer; }
-.kl-gn-kid { left: 0; width: 54%; flex-direction: row-reverse; text-align: right; }
-.kl-gn-link { right: 0; flex-direction: column; gap: 3px; text-align: center; width: 76px; }
-.kl-gn-dot { display: grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: 50%; color: #fff;
-             background: var(--kl-back, #2859cd); box-shadow: 0 0 0 4px rgba(40, 89, 205, .14); }
-.kl-gn-link .kl-gn-dot { width: 38px; height: 38px; }
-.kl-gn-dot .kl-icon { width: 16px; height: 16px; }
-.kl-gn.kl-is-wait .kl-gn-dot, .kl-gn.kl-is-off .kl-gn-dot { background: #94a3b8; box-shadow: 0 0 0 4px rgba(148, 163, 184, .18); }
-.kl-gn.kl-is-warn .kl-gn-dot { box-shadow: 0 0 0 4px rgba(180, 83, 9, .35); }
-.kl-gn.kl-is-bad .kl-gn-dot { box-shadow: 0 0 0 4px rgba(185, 28, 28, .4); }
-.kl-gn-text { min-width: 0; }
-.kl-gn-text strong { display: block; font-size: .78rem; font-weight: 620; line-height: 1.2; }
-.kl-gn-text span { display: block; font-size: .68rem; color: #64748b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.kl-gn-link .kl-gn-text span { display: none; }
-button.kl-gn:hover .kl-gn-dot { transform: scale(1.08); }
-.kl-sg-none { position: absolute; left: 0; top: 50%; transform: translateY(-50%); font-size: .72rem; color: #64748b; max-width: 55%; }
+/* Link: a map one moves and zooms (20 Dec 2026). The world and the galaxy share one transform about one origin. */
+.kl-world { position: absolute; inset: 0; transform-origin: 50% 46%;
+            transform: translate(var(--kl-px, 0px), var(--kl-py, 0px)) scale(var(--kl-z, 1)); transition: transform 320ms var(--kl-ease); }
+.is-link .kl-galaxy { transform: translate(var(--kl-px, 0px), var(--kl-py, 0px)) scale(var(--kl-z, 1)) translate(var(--kl-gx, 0px), 4%) scale(var(--kl-scale, .5)); }
+.kl-moving .kl-world, .kl-moving .kl-galaxy { transition: none; }
+.is-link .kl-map { cursor: grab; touch-action: none; user-select: none; }
+.kl-map.is-dragging { cursor: grabbing; }
+.kl-world .kl-edges { overflow: visible; }
+.kl-world .kl-col { max-height: none; }
+.kl-world .kl-list { overflow: visible; }
+.kl-behind > .kl-part { position: absolute; width: var(--kl-col, 230px); }
+.kl-site-frame { fill: rgba(255, 255, 255, .55); stroke: rgba(40, 89, 205, .35); stroke-width: 1.2; stroke-dasharray: 5 5; }
+.kl-site-name { font-size: 12px; font-weight: 650; fill: #16233b; }
+.kl-zoom { position: absolute; right: 34px; bottom: 96px; display: flex; flex-direction: column; gap: 6px; }
+.kl-zoom-btn { width: 34px; height: 34px; border: 1px solid rgba(40, 89, 205, .2); border-radius: 10px; background: #fff; color: #16233b;
+               font: inherit; font-size: 1.05rem; cursor: pointer; box-shadow: 0 4px 12px rgba(28, 55, 123, .1); }
+.kl-zoom-btn:hover { background: #f4f7fd; }
 .ss-site { margin: 8px 10px 2px; font-size: .72rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em;
            color: var(--k-gray-500, #64748b); }
 .ss-item.ss-child { padding-left: 30px; }
