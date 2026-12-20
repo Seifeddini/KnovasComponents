@@ -10,9 +10,11 @@ draws it from there instead of drawing every registered component as an input of
 - what a component **reads** are the DataFlows that ``flows_to`` it from something that is no Service;
 - what the Link **sends on** are the DataFlows that ``flows_from`` it.
 
-Reads, as the principal the client signs for: the Component by its key (``graph_nodes``), its neighbours, two hops
-around each Link Service and each component behind it (``graph_neighbors`` with edges), and the facts of every
-DataFlow found (``graph_facts_batch``, ``status`` and ``notes``). About ``3 + 2 × components`` requests.
+Reads, as the principal the client signs for, a fixed number of requests whatever the Brain's size: the node types,
+the nodes of the types a flow joins (``graph_nodes`` per type), the modules by their keys, the edges of the four
+relations (``graph_edges`` with ``type``) and the facts of every DataFlow found (``graph_facts_batch``, ``status`` and
+``notes``). No walk: ``graph_neighbors`` around the Link module took 20 s on the team Brain (20 Dec 2026), because the
+module has every code-map node as a neighbour.
 """
 
 from __future__ import annotations
@@ -50,28 +52,30 @@ def _type_ids(client: Any) -> Dict[str, str]:
     return out
 
 
+#: The types whose nodes a flow may join, and the relations the map follows.
+NODE_TYPES = ("Service", "DataFlow", "Environment", "System", "DataSet")
+RELATIONS = ("executes", "deployed_in", "flows_from", "flows_to")
+
+
 class _Hood:
-    """The nodes and edges around a node, as ``graph_neighbors`` gives them; edges as (a, b, relation), ids lowered."""
+    """The nodes and edges the map needs; edges as (a, b, relation) both ways round, ids lowered."""
 
     def __init__(self) -> None:
         self.nodes: Dict[str, Dict[str, str]] = {}
         self.edges: Set[Tuple[str, str, str]] = set()
 
-    def add(self, client: Any, node_id: str, depth: int, types: Dict[str, str]) -> None:
-        answer = client.graph_neighbors(node_id, depth=depth, include_edges=True) or {}
-        names = {v.lower(): k for k, v in types.items() if v}
-        for row in answer.get("neighbors") or []:
-            nid = _id(row).lower()
-            if nid:
-                self.nodes[nid] = {"id": _id(row), "name": str(row.get("name") or ""),
-                                   "type": names.get(str(row.get("node_type_id") or "").lower(), "")}
-        for e in answer.get("edges") or []:
-            if not isinstance(e, dict):
-                continue
-            a, b, rel = e.get("node_lo"), e.get("node_hi"), e.get("relation")
-            if isinstance(a, str) and isinstance(b, str) and isinstance(rel, str):
-                self.edges.add((a.lower(), b.lower(), rel))
-                self.edges.add((b.lower(), a.lower(), rel))
+    def node(self, row: Any, typ: str) -> None:
+        nid = _id(row).lower()
+        if nid:
+            self.nodes[nid] = {"id": _id(row), "name": str(row.get("name") or ""), "type": typ}
+
+    def edge(self, e: Any, relation: str) -> None:
+        if not isinstance(e, dict) or (e.get("relation") or relation) != relation:
+            return
+        a, b = e.get("node_lo") or e.get("from_node_id"), e.get("node_hi") or e.get("to_node_id")
+        if isinstance(a, str) and isinstance(b, str):
+            self.edges.add((a.lower(), b.lower(), relation))
+            self.edges.add((b.lower(), a.lower(), relation))
 
     def linked(self, nid: str, relation: str, typ: Optional[str] = None) -> List[str]:
         """The ids joined to ``nid`` over ``relation`` (either way round), of ``typ`` when given."""
@@ -132,27 +136,30 @@ def _read(client: Any) -> Dict[str, Any]:
     types = _type_ids(client)
     if not types.get("Component") or not types.get("Service"):
         return {"sites": []}
-    module = next((n for n in client.graph_nodes(node_type_id=types["Component"], q=LINK_MODULE) or []
-                   if isinstance(n, dict) and _key(str(n.get("name") or "")) == LINK_MODULE), None)
+    hood = _Hood()
+    for key in KIND_OF_MODULE:   # the modules by their keys: a few rows each, never the whole code map
+        for n in client.graph_nodes(node_type_id=types["Component"], q=key) or []:
+            if isinstance(n, dict) and _key(str(n.get("name") or "")) == key:
+                hood.node(n, "Component")
+    module = next((nid for nid, n in hood.nodes.items() if _key(n["name"]) == LINK_MODULE), None)
     if module is None:
         return {"sites": []}
-    around = _Hood()
-    around.add(client, _id(module), 1, types)
-    hood = _Hood()
-    links = around.linked(_id(module), "executes", "Service")
-    for lid in links:
-        hood.nodes[lid] = around.nodes[lid]
-        hood.add(client, around.nodes[lid]["id"], 2, types)
+    for typ in NODE_TYPES:
+        if types.get(typ):
+            for n in client.graph_nodes(node_type_id=types[typ]) or []:
+                hood.node(n, typ)
+    for rel in RELATIONS:
+        for e in client.graph_edges(relation=rel) or []:
+            hood.edge(e, rel)
+    links = hood.linked(module, "executes", "Service")
     behind: Dict[str, List[str]] = {}
     for lid in links:
         for flow in hood.linked(lid, "flows_to", "DataFlow"):
             for src in hood.linked(flow, "flows_from", "Service"):
                 if src != lid and src not in behind.get(lid, []):
                     behind.setdefault(lid, []).append(src)
-    for comps in behind.values():
-        for cid in comps:
-            hood.add(client, hood.nodes[cid]["id"], 2, types)
-    flow_ids = sorted({b for a, b, r in hood.edges if r in ("flows_from", "flows_to")
+    near = set(links) | {c for comps in behind.values() for c in comps}
+    flow_ids = sorted({b for a, b, r in hood.edges if r in ("flows_from", "flows_to") and a in near
                        and hood.nodes.get(b, {}).get("type") == "DataFlow"})
     facts = _facts(client, [hood.nodes[f]["id"] for f in flow_ids], types.get("DataFlow", ""))
 

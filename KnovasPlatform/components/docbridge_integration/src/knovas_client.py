@@ -3253,9 +3253,15 @@ class KnovasAPIClient:
             payload = None
         return response.status_code, payload
 
-    def graph_edges(self) -> List[Dict[str, Any]]:
-        """GET /secured/graph/edges - typisierte Relationen."""
-        return _graph_payload_list(self._graph_request('GET', '/edges'), 'edges')
+    def graph_edges(self, node_id: Optional[str] = None, relation: Optional[str] = None) -> List[Dict[str, Any]]:
+        """GET /secured/graph/edges - typisierte Relationen; ``node_id`` and ``relation`` (sent as ``type``) narrow
+        the list on the server, which answers them with one query (no walk)."""
+        params: Dict[str, Any] = {}
+        if node_id:
+            params['node_id'] = node_id
+        if relation:
+            params['type'] = relation
+        return _graph_payload_list(self._graph_request('GET', '/edges', params=params or None), 'edges')
 
     def graph_neighbors(self, node_id: str, depth: int = 1,
                         include_edges: bool = False) -> Dict[str, Any]:

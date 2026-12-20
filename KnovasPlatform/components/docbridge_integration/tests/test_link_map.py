@@ -75,6 +75,13 @@ class FakeGraph:
                  if a in hops and b in hops]
         return {"neighbors": rows, "edges": edges if include_edges else []}
 
+    def graph_edges(self, node_id=None, relation=None):
+        self.calls.append(("edges", relation))
+        if self.fail == "neighbors":
+            raise ConnectionError("down")
+        return [{"node_lo": min(a, b), "node_hi": max(a, b), "relation": r} for a, b, r in self.edges
+                if (relation is None or r == relation) and (node_id is None or node_id in (a, b))]
+
     def graph_schema(self, type_id):
         return [{"id": "a-status", "name": "status"}, {"id": "a-notes", "name": "notes"}]
 
@@ -176,3 +183,10 @@ class TestTheRoute:
         assert "error" in json.loads(c.get("/builder/api/link-map").get_data(as_text=True))
         down.fail = None
         assert "error" not in json.loads(c.get("/builder/api/link-map").get_data(as_text=True))
+
+
+def test_the_map_never_walks_and_asks_a_fixed_number_of_times():
+    graph = FakeGraph()
+    read_link_map(graph)
+    assert not [c for c in graph.calls if c[0] == "neighbors"]
+    assert len(graph.calls) <= 4 + 5 + 4

@@ -846,23 +846,23 @@
         });
         map.appendChild(zoom);
         layMap();
-        if (!view.set) fitView();
+        if (!cam.set) fitView();
     }
     /* Moving and zooming the map (Siran, 20 Dec 2026: «a map we can move through and zoom in or out»). The world and
        the galaxy share one transform about the same origin, so the lines keep meeting the galaxy. */
-    var view = { x: 0, y: 0, z: 1, set: false }, moving = 0, coreX = 0;
+    var cam = { x: 0, y: 0, z: 1, set: false }, moving = 0, coreX = 0;
     function applyView() {
-        stage.style.setProperty('--kl-px', view.x + 'px'); stage.style.setProperty('--kl-py', view.y + 'px');
-        stage.style.setProperty('--kl-z', view.z.toFixed(4));
+        stage.style.setProperty('--kl-px', cam.x + 'px'); stage.style.setProperty('--kl-py', cam.y + 'px');
+        stage.style.setProperty('--kl-z', cam.z.toFixed(4));
         stage.classList.add('kl-moving'); clearTimeout(moving);
         moving = setTimeout(function () { stage.classList.remove('kl-moving'); }, 250);
     }
     function origin() { return [map.clientWidth * 0.5, map.clientHeight * 0.46]; }
     function zoomAt(f, qx, qy) {
-        var o = origin(), z = Math.max(0.3, Math.min(2.5, view.z * f));
+        var o = origin(), z = Math.max(0.3, Math.min(2.5, cam.z * f));
         qx = qx === undefined ? map.clientWidth / 2 : qx; qy = qy === undefined ? map.clientHeight / 2 : qy;
-        var px = o[0] + (qx - o[0] - view.x) / view.z, py = o[1] + (qy - o[1] - view.y) / view.z;   // the world point under q
-        view.x = qx - o[0] - z * (px - o[0]); view.y = qy - o[1] - z * (py - o[1]); view.z = z; view.set = true;
+        var px = o[0] + (qx - o[0] - cam.x) / cam.z, py = o[1] + (qy - o[1] - cam.y) / cam.z;   // the world point under q
+        cam.x = qx - o[0] - z * (px - o[0]); cam.y = qy - o[1] - z * (py - o[1]); cam.z = z; cam.set = true;
         applyView();
     }
     function fitView() {
@@ -877,7 +877,7 @@
         });
         var o = origin(), z = Math.max(0.6, Math.min(1, (w - 40) / (x1 - x0), (h - 120) / (y1 - y0)));
         var cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
-        view.z = z; view.x = w / 2 - o[0] - z * (cx - o[0]); view.y = h / 2 + 20 - o[1] - z * (cy - o[1]); view.set = true;
+        cam.z = z; cam.x = w / 2 - o[0] - z * (cx - o[0]); cam.y = h / 2 + 20 - o[1] - z * (cy - o[1]); cam.set = true;
         applyView();
     }
     map.addEventListener('wheel', function (ev) {
@@ -889,9 +889,9 @@
     map.addEventListener('pointerdown', function (ev) {
         if (!onMap() || ev.button !== 0 || ev.target.closest('button, a, input, .kl-tools, .kl-zoom')) return;
         ev.preventDefault();
-        var sx = ev.clientX, sy = ev.clientY, bx = view.x, by = view.y;
+        var sx = ev.clientX, sy = ev.clientY, bx = cam.x, by = cam.y;
         map.setPointerCapture(ev.pointerId); map.classList.add('is-dragging');
-        var move = function (e) { view.x = bx + e.clientX - sx; view.y = by + e.clientY - sy; view.set = true; applyView(); };
+        var move = function (e) { cam.x = bx + e.clientX - sx; cam.y = by + e.clientY - sy; cam.set = true; applyView(); };
         var up = function () { map.removeEventListener('pointermove', move); map.removeEventListener('pointerup', up);
                                map.removeEventListener('pointercancel', up); map.classList.remove('is-dragging'); };
         map.addEventListener('pointermove', move); map.addEventListener('pointerup', up); map.addEventListener('pointercancel', up);
