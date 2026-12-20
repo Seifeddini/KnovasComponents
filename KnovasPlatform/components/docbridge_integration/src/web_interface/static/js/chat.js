@@ -755,7 +755,7 @@
         var res = shown && shown.state === 'done' ? shown.result : null;
         if (res && res.text && (!today || today === shown)) {
             var body = el('div', null, 'td-brief-text' + (today ? '' : ' is-old'));
-            mdInto(body, String(res.text).replace(/^\s*#{1,3}\s*Morgenbrief[^\n]*\n+/, ''));
+            mdInto(body, String(res.text).replace(/^\s*(?:#{1,6}\s*)?(?:\*\*|__)?\s*Morgenbrief\b[^\n]*(?:\n+|$)/, ''));   // its own title line: the card says it
             sec.appendChild(body);
             var src = sourcesOf(res);
             if (src) sec.appendChild(src);
