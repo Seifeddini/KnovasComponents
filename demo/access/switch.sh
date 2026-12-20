@@ -12,18 +12,22 @@
 # Needs: kubectl with the contexts below, python3, a KnowledgeBase checkout (KB), the run folders (broker keys).
 set -euo pipefail
 
-KB="${KB:-/mnt/e/Knovas/KnowledgeBase}"                     # a checkout with scripts/ops/rbac_switch.py
+KB="${KB:-/mnt/d/Knovas/kb-release}"                        # a clean master checkout with scripts/ops/rbac_switch.py (as on 14 Dec)
 AKS="${AKS:-knovas-prod-aks}"                                # internal-api (admin routes, manage_agents.py)
 CS="${CS:-knovas-cloudscale-prod}"                           # secure-api (document CLI)
 NS="${NS:-knovas-prod}"
 API="${API:-https://api.knovas.ch}"                          # as on the 12 Dec page, step 16.3
 export KUBECONFIG="${KUBECONFIG:-$HOME/.kube/config:$HOME/.kube/knovas-cloudscale-prod-public.yaml}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
+RESULTS="${RESULTS:-$HERE/run}"                              # <tenant>.result.json of demo_access.py apply
+# as the 14 Dec runs: the Python 3.12 venv and the weekend environment, when they are there
+[ -f "$HOME/.venv-brain/bin/activate" ] && . "$HOME/.venv-brain/bin/activate"
+[ -f "$HOME/.knovas-weekend.env" ] && . "$HOME/.knovas-weekend.env"
 
 declare -A TENANT=( [quarzfels]=817f2330-3d31-4b56-b363-cc308521bae0 [arvenhof]=b320a353-6b7a-4dab-810e-75f1463a1eeb )
 declare -A SERIAL=( [quarzfels]=0x71F87C1D327EA5134D23052DA4BE3A2A4EE1DA3D [arvenhof]=0x79A5395D2EB1D5A73E9C813E11F82220E729B125 )
-declare -A BROKER=( [quarzfels]="${QUARZFELS_BROKER_DIR:-/mnt/d/Knovas/kc-demo-run/secrets/broker}"
-                    [arvenhof]="${ARVENHOF_BROKER_DIR:-/mnt/d/Knovas/kc-treuhand-run/secrets/broker}" )
+declare -A BROKER=( [quarzfels]="${QUARZFELS_BROKER_DIR:-/mnt/d/Knovas/kc-demo-run/broker}"
+                    [arvenhof]="${ARVENHOF_BROKER_DIR:-/mnt/d/Knovas/kc-treuhand-run/broker}" )
 
 say() { printf '\n== %s\n' "$*"; }
 die() { printf 'STOP: %s\n' "$*" >&2; exit 1; }
@@ -34,7 +38,7 @@ import sys
 from services.db_services import PostgreSQLService
 for row in PostgreSQLService().execute_query(
         "SELECT id, rbac_enforcement, agent_rights FROM clients WHERE id = ANY(%s::uuid[])", (sys.argv[1:],)) or []:
-    print(*row)
+    print(*(row.values() if isinstance(row, dict) else row))
 PY
 }
 agents_cli() { kubectl --context "$AKS" -n "$NS" exec deploy/internal-api -- python3 CLI/manage_agents.py "$@"; }
@@ -52,7 +56,7 @@ status() {
 preflight() {
   local n="$1" t="${TENANT[$1]}"
   [ -f "$KB/scripts/ops/rbac_switch.py" ] || die "no KnowledgeBase checkout at $KB (set KB=...)"
-  [ -f "$HERE/$n.result.json" ] || die "$HERE/$n.result.json is missing: run demo_access.py apply --plan $n.yaml first"
+  [ -f "$RESULTS/$n.result.json" ] || die "$RESULTS/$n.result.json is missing: run demo_access.py apply --plan $n.yaml first"
   [ -f "${BROKER[$n]}/broker_ed25519.pub" ] && [ -f "${BROKER[$n]}/broker_ed25519.kid" ] \
     || die "the Platform's public broker key is not in ${BROKER[$n]} (set ${n^^}_BROKER_DIR=...)"
   kubectl --context "$CS" -n "$NS" exec deploy/secure-api -c secure-api -- printenv PRINCIPAL_DELEGATION_HOLDERS 2>/dev/null \
@@ -66,7 +70,7 @@ register_agents() {  # the plan's agents with their group ids, from the result f
     # shellcheck disable=SC2086
     agents_cli "$verb" --tenant "$t" --agent "$id" --role "$role" $groups
     echo "agent $id: $verb done"
-  done < <(python3 - "$HERE/$n.result.json" <<'PY'
+  done < <(python3 - "$RESULTS/$n.result.json" <<'PY'
 import json, sys
 for a in json.load(open(sys.argv[1], encoding="utf-8")).get("agents") or []:
     ids = [g for g in a.get("group_ids") or [] if g]
