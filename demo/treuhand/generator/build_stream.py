@@ -236,7 +236,8 @@ def build(today: dt.date):
                                   "schritt": stp, "zieltermin": d(ziel),
                                   "unterlagen_angefordert_am": d(angefordert),
                                   "unterlagen_eingegangen_am": None if stp == "Unterlagen angefordert" else
-                                  d(angefordert + dt.timedelta(days=R.randint(5, 30))),
+                                  d(min(angefordert + dt.timedelta(days=R.randint(5, 30)),
+                                        today - dt.timedelta(days=2))),      # never received in the future
                                   "stunden_bisher": f"{std:.1f}"},
                   [("auftrag_von", mk), ("verantwortlich", f"MA-{sb if sb != 'DW' else sb}")])
             orders.append((ok, m, art, stp))
