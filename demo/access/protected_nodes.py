@@ -115,6 +115,7 @@ def main(argv: list[str] | None = None, core: da.Core | None = None) -> int:
         core = core or da.connect(args, plan["tenant"])
         groups = da.Groups.read(core)
         da.check_tenant(plan, groups)
+        core.graph_caller = [groups.admin["id"]]         # else the nodes it creates are hidden from it at once
         brain = Brain(core)
         failed = made = 0
         own: dict[tuple[str, str], str] = {}

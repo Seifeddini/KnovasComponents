@@ -111,11 +111,15 @@ class Core:
         self.base, self.s = base_url.rstrip("/"), session
         self.rate, self.max_attempts, self.sleep = max(0.1, rate), max(1, max_attempts), sleep
         self.requests_made = self.retries = 0
+        self.graph_caller: list[str] = []                # group ids named as the caller's on graph routes (query string)
 
     def call(self, method: str, path: str, params: dict | None = None, body: dict | None = None,
              ok: tuple[int, ...] = (200,), units: int = 1, attempts: int | None = None) -> tuple[int, Any]:
         """(status, json) once the status is in `ok`; CoreError otherwise. A retryable answer is sent again."""
         url = f"{self.base}/{path.lstrip('/')}"
+        if self.graph_caller and path.lstrip("/").startswith("secured/graph/"):
+            # the graph hides an object with groups from a caller that names none, also while the posture is disabled
+            params = {**(params or {}), "access_groups": ",".join(self.graph_caller)}
         limit = attempts or self.max_attempts
         status, data, code = 599, None, None
         for attempt in range(limit):
