@@ -10,7 +10,7 @@ the person's own rights (GI-GRAPH-11), and an ontology change succeeds only if t
 The rules follow ``brain_runner.direct_write`` (DEC-0094):
 
 * **Plan first, read only.** Every node is found by its type and ``key`` fact before anything is written. Refused as
-  a whole, nothing written: a node a mapping holds (``source_owned``), Process/ProcessStep/ProcessInstance (only E3's
+  a whole, nothing written: a node a mapping holds (``source_owned``; only as a link's far end it may be one), Process/ProcessStep/ProcessInstance (only E3's
   process door writes them: ``use_process_door``), a bookkeeping fact (``bookkeeping``), a node the set names but the
   Brain does not have or has twice (``node_missing``, ``node_ambiguous``), a type the ontology lacks
   (``type_missing``).
@@ -132,6 +132,7 @@ class _Node:
     record: Dict[str, Any] = field(default_factory=lambda: {"v": 1, "f": {}, "e": {}})
     record_fact_id: Optional[str] = None
     touched: bool = False
+    held: bool = False                   # a mapping holds it: only a link's far end
 
 
 class ApprovedWrites:
@@ -216,8 +217,11 @@ class ApprovedWrites:
 
     # -- planning (reads only) --------------------------------------------------------------------------------------
 
-    def _node(self, ref: Ref, at: int, *, must_exist: bool = True, glossary: bool = False) -> _Node:
+    def _node(self, ref: Ref, at: int, *, must_exist: bool = True, glossary: bool = False,
+              link_end: bool = False) -> _Node:
         if ref in self._nodes:
+            if self._nodes[ref].held and not link_end:
+                raise Refused("source_owned", at)
             return self._nodes[ref]
         type_name, key = ref
         if type_name in PROCESS_TYPES:
@@ -230,7 +234,10 @@ class ApprovedWrites:
         else:
             node = _Node(ref, id=nid)
             node.facts = self._open_facts(nid, type_name)
-            if not glossary and any(str(r.get("value") or "").strip() for r in node.facts.get("mapping", [])):
+            # A link's far end may be a node a mapping holds: the edge is marked on its start node only, which the
+            # set must own (20 Dec 2026: a new Role held_by a seed Person). Its facts and fields stay refused.
+            node.held = not glossary and any(str(r.get("value") or "").strip() for r in node.facts.get("mapping", []))
+            if node.held and not link_end:
                 raise Refused("source_owned", at)        # a mapping holds it: change it in its source
             raw = (node.facts.get(BN_FACT) or [{}])[-1]
             node.record = _parse_record(raw.get("value"))
@@ -282,7 +289,7 @@ class ApprovedWrites:
                 if tt not in self._type_ids() and not self._new_types.get(tt):
                     raise Refused("type_missing", at)
                 if (tt, target) not in self._nodes or not self._nodes[(tt, target)].created:
-                    self._node((tt, target), at)
+                    self._node((tt, target), at, link_end=True)
                 c["_target_type"] = tt
             c["_type"] = t
 
