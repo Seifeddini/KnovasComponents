@@ -30,6 +30,7 @@ import json
 import logging
 import os
 import threading
+import time
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -49,6 +50,8 @@ LEADER_LOCK = "knovas.agents.morning_brief.job"
 INTERVAL_SECONDS = 60.0
 MAX_GOAL = 4000                     # the Agents service's limit for a goal
 MAX_ITEM = 300                      # and for one checklist item
+START_ATTEMPTS = 3                  # a start refused with 403 is asked again, this often in all
+START_PAUSE_SECONDS = 2.0
 MAX_STEPS = 20                      # and for the checklist
 DEFAULT_ZONE = "Europe/Zurich"
 DAYS = {"Mo": 0, "Di": 1, "Mi": 2, "Do": 3, "Fr": 4, "Sa": 5, "So": 6}
@@ -206,14 +209,18 @@ def brief_of_day(agents: AgentsClient, token: str, project: str, day: date) -> O
         raise LookupError(f"threads unreadable ({status})")
     wanted = title_for(day)
     for t in payload.get("threads") or []:
-        if isinstance(t, dict) and str(t.get("title") or "").startswith(wanted) and t.get("id"):
+        if not isinstance(t, dict) or not t.get("id"):
+            continue
+        # The list carries the title only once the service has cut it; the goal's first line is there at once.
+        if str(t.get("title") or "").startswith(wanted) or str(t.get("goal") or "").lstrip().startswith(wanted):
             return str(t["id"])
     return None
 
 
 def start_for(user: Any, *, day: date, api_client: Any, agents: AgentsClient, tokens: Any, directory: Any,
               starts: Any, grant: Callable[[Any, str, str], Any], create_project: Callable[..., Dict[str, str]],
-              again: bool = False, definition: Optional[Definition] = None) -> Dict[str, Any]:
+              again: bool = False, definition: Optional[Definition] = None,
+              pause: Callable[[float], None] = time.sleep) -> Dict[str, Any]:
     """Start ``user``'s brief of ``day``: ``{"outcome", "thread"?}``. Everything read from the Brain is read as
     ``user``. ``again`` starts a second brief although one exists (the «neu schreiben» of the screen)."""
     with api_client.asserting_for(user):
@@ -243,8 +250,13 @@ def start_for(user: Any, *, day: date, api_client: Any, agents: AgentsClient, to
     body = {"project": project, "kind": "task", "checklist": list(definition.steps)[:20],
             "goal": goal_text(definition, person_name=str(getattr(user, "display_name", "") or ""),
                               person_key=person, day=day)}
-    status, payload, _ = agents.call("POST", "/threads", token=tokens.caller(subject=str(user.id), person=person),
-                                     body=body, template="/threads")
+    for attempt in range(START_ATTEMPTS):
+        status, payload, _ = agents.call("POST", "/threads", token=tokens.caller(subject=str(user.id), person=person),
+                                         body=body, template="/threads")
+        # A project written a moment ago may not be readable by the service yet: it then answers 403.
+        if status != 403 or attempt == START_ATTEMPTS - 1:
+            break
+        pause(START_PAUSE_SECONDS)
     thread_id = (payload or {}).get("id") if isinstance(payload, dict) else None
     if status != 201 or not isinstance(thread_id, str):
         logger.warning("Morning brief: start refused (%s)", status)

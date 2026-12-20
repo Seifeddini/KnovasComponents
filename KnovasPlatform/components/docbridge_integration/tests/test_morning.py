@@ -99,12 +99,15 @@ class Brain:
 
 class Agents:
     def __init__(self, threads=(), post=(201, {"id": "thread-1"}), get=200):
-        self.threads, self.post, self.get, self.calls = list(threads), post, get, []
+        self.threads, self.post, self.get, self.calls, self.refuse_first = list(threads), post, get, [], 0
 
     def call(self, method, path, *, token, body=None, params=None, etag=None, template=""):
         self.calls.append((method, path, body, params))
         if method == "GET":
             return self.get, {"threads": self.threads}, None
+        if self.refuse_first:
+            self.refuse_first -= 1
+            return 403, {"reason": "not_your_project"}, None
         return self.post[0], self.post[1], None
 
     @property
@@ -119,7 +122,7 @@ def start(brain, agents, *, user=ANNA, day=MONDAY, again=False, starts=None, gra
                              starts=starts if starts is not None else FakeStarts(),
                              grant=lambda u, person, thread: (grants if grants is not None else []).append(
                                  (str(u.id), person, thread)),
-                             create_project=create_project, again=again)
+                             create_project=create_project, again=again, pause=lambda seconds: None)
 
 
 # ── the schedule the Brain holds ─────────────────────────────────────────────
@@ -202,6 +205,18 @@ class TestStart:
         assert start(brain, agents) == {"outcome": "exists", "thread": "t-today"}
         assert agents.posted == []
         assert start(brain, agents, again=True)["outcome"] == "started" and len(agents.posted) == 1
+
+    def test_a_brief_whose_title_is_not_cut_yet_is_found_by_its_goal(self):     # 20 Dec 2026: a second brief was written
+        brain = Brain(projects=[("PROJ-mb", "PERS-anna", "active", "Morgenbrief")])
+        agents = Agents(threads=[{"id": "t-today", "title": None, "goal": "Morgenbrief 21.12.2026\n\nPerson: …"}])
+        assert start(brain, agents) == {"outcome": "exists", "thread": "t-today"} and agents.posted == []
+
+    def test_a_project_the_service_cannot_read_yet_is_asked_again(self):         # 20 Dec 2026: 403 right after writing it
+        agents = Agents()
+        agents.refuse_first = 2
+        assert start(Brain(), agents)["outcome"] == "started" and len(agents.posted) == 3
+        agents.refuse_first = 3
+        assert start(Brain(), agents, again=True)["outcome"] == "refused"
 
     def test_no_person_and_no_process_start_nothing(self):
         stranger = SimpleNamespace(id="acc-9", email="fremd@firma.ch", is_active=True)
