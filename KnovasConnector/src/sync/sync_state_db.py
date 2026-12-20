@@ -140,15 +140,27 @@ def normalize_json_documents(data: dict[str, Any]) -> dict[str, dict[str, Any]]:
     return documents if isinstance(documents, dict) else {}
 
 
+#: Seconds a read-only reader waits for a lock before it gives up (the Platform waits 20 s for a whole answer).
+READ_ONLY_TIMEOUT = 2.0
+
+
 class SyncStateDatabase:
-    def __init__(self, db_path: Path, *, json_path: Optional[Path] = None):
+    def __init__(self, db_path: Path, *, json_path: Optional[Path] = None, read_only: bool = False):
         self._db_path = db_path
+        # A reader for /sync/status and /sync/document (SS-1718): it never creates, migrates or writes, and waits at
+        # most READ_ONLY_TIMEOUT for a lock, so a status answer never queues behind a cycle's write.
+        self._read_only = read_only
         self._json_path = json_path or (
             db_path.with_suffix(".json") if db_path.suffix.lower() == ".db" else None
         )
         self._conn: Optional[sqlite3.Connection] = None
 
     def _connect(self) -> sqlite3.Connection:
+        if self._conn is None and self._read_only:
+            if not self._db_path.exists():
+                raise sqlite3.OperationalError("no sync state yet")
+            self._conn = sqlite3.connect(f"file:{self._db_path}?mode=ro", uri=True, timeout=READ_ONLY_TIMEOUT)
+            return self._conn
         if self._conn is None:
             self._db_path.parent.mkdir(parents=True, exist_ok=True)
             self._conn = sqlite3.connect(str(self._db_path), timeout=30.0)

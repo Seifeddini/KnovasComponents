@@ -92,10 +92,10 @@ def status_from_fingerprint(
 class SyncStateStore:
     """Tracks upload state per document path using mtime + size as content fingerprint."""
 
-    def __init__(self, path: Optional[str] = None):
+    def __init__(self, path: Optional[str] = None, *, read_only: bool = False):
         json_path = Path(path or get_config().rc_sync_state_path)
         self._json_path = json_path
-        self._db = SyncStateDatabase(json_state_path_to_db(json_path), json_path=json_path)
+        self._db = SyncStateDatabase(json_state_path_to_db(json_path), json_path=json_path, read_only=read_only)
         self._fingerprints: Optional[dict[str, tuple[str, int]]] = None
 
     def load_fingerprints(self) -> dict[str, tuple[str, int]]:

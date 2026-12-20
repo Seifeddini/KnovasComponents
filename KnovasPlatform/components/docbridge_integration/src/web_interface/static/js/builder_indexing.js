@@ -459,6 +459,16 @@
         top.appendChild(acts);
         s.appendChild(top);
         if (run.last_error) s.appendChild(c.el('p', 'Letzter Fehler: ' + run.last_error, 'bb-error'));
+        (state.reasons || []).forEach(function (x) {
+            if (x.key !== 'removals_held') return;
+            var w = c.el('div', null, 'bb-acts');
+            w.appendChild(c.el('span', num(x.count) + ' Dokumente fehlen in den Ordnern und warten aufs Entfernen aus Knovas. ', 'bb-muted'));
+            w.appendChild(c.button('Entfernen freigeben', 'bb-btn bb-btn-danger', function () {
+                act(c, num(x.count) + ' Dokumente entfernen',
+                    ['Der Knovas Connector findet sie in den Ordnern nicht mehr.', 'Der nächste Durchgang entfernt sie aus Knovas.',
+                     'Ändert sich die Zahl vorher, wird erneut gefragt.'], API + '/removals/approve', { count: x.count }); }));
+            s.appendChild(w);
+        });
         if (run.total) {
             var bar = c.el('div', null, 'ix-bar'), fill = c.el('span'); fill.style.width = Math.round(run.done / run.total * 100) + '%';
             bar.appendChild(fill); s.appendChild(bar);

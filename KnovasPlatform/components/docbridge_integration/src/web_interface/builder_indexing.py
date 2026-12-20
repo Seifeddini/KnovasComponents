@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from datetime import datetime, timezone
 from typing import Any, Callable, Mapping, Optional
 
@@ -88,6 +89,15 @@ def presets_view() -> dict:
     }
 
 
+#: The connector limits a person's requests (10 at once, one more every 5 s; GI-RC-02). A few saves in a row spend that,
+#: and the next read is a 429: not «antwortet nicht» (20 Dec 2026).
+BUSY = "Der Knovas Connector bremst gerade Anfragen (viele in kurzer Zeit). In ein paar Sekunden «Neu lesen»."
+#: How long a status answer is reused for the reads of the step, so a click does not spend the connector's budget.
+STATUS_REUSE_SECONDS = 10.0
+#: How old a reused answer may be when the connector says 429.
+STATUS_STALE_SECONDS = 120.0
+
+
 def summarize(status: Optional[Mapping[str, Any]], profile: Optional[IngestionProfile], *,
               connector: bool, error: Optional[str], pushed: bool) -> dict:
     """The connector's status in the words of the tabs: run, coverage, reasons, throughput, verdict, checks."""
@@ -95,6 +105,10 @@ def summarize(status: Optional[Mapping[str, Any]], profile: Optional[IngestionPr
     if not connector:
         out["verdict"] = {"level": "bad", "text": "An dieser Plattform ist kein Knovas Connector angeschlossen."}
         out["checks"] = []
+        return out
+    if status is None and error == BUSY:
+        out["verdict"] = {"level": "warn", "text": BUSY}
+        out["checks"] = [{"name": "Erreichbar", "ok": True, "text": "bremst gerade Anfragen"}]
         return out
     if status is None:
         out["verdict"] = {"level": "bad", "text": "Der Knovas Connector antwortet nicht."}
@@ -140,7 +154,7 @@ def summarize(status: Optional[Mapping[str, Any]], profile: Optional[IngestionPr
     if int(held.get("count") or 0) and not held.get("approved"):
         reasons.append({"key": "removals_held", "label": "Entfernen wartet auf Freigabe",
                         "count": int(held.get("count") or 0),
-                        "action": "Unter Admin › Ingestion freigeben."})
+                        "action": "Unter «Lauf» freigeben."})
     out["reasons"] = reasons
     out["reasons_reported"] = "not_indexed" in status
     out["throughput"] = tp or None
@@ -235,6 +249,26 @@ def create_indexing_blueprint(gate, *, rc_client_factory: Optional[Callable[[], 
     def _rc():
         return rc_client_factory() if rc_client_factory is not None else None
 
+    last_status: dict = {"at": 0.0, "value": None, "stale": False}
+
+    def _status(rc, *, fresh: bool = False):
+        """The connector's status, reused for STATUS_REUSE_SECONDS. A 429 gives the last answer (up to
+        STATUS_STALE_SECONDS old) or raises with BUSY: the connector is there, it only limits requests."""
+        now = time.monotonic()
+        if (not fresh and not last_status["stale"] and last_status["value"] is not None
+                and now - last_status["at"] < STATUS_REUSE_SECONDS):
+            return last_status["value"]
+        try:
+            value = rc.status()
+        except KnovasConnectorError as exc:
+            if getattr(exc, "status", None) == 429:
+                if last_status["value"] is not None and now - last_status["at"] < STATUS_STALE_SECONDS:
+                    return last_status["value"]
+                raise KnovasConnectorError(BUSY, status=429) from None
+            raise
+        last_status.update(at=now, value=value, stale=False)
+        return value
+
     def _no_connector():
         return _refuse("An dieser Plattform ist kein Knovas Connector angeschlossen.", 409)
 
@@ -261,7 +295,7 @@ def create_indexing_blueprint(gate, *, rc_client_factory: Optional[Callable[[], 
         status, error = None, None
         if rc is not None:
             try:
-                status = rc.status()
+                status = _status(rc, fresh=request.args.get("fresh") == "1")
             except (KnovasConnectorError, PermissionError) as exc:
                 error = str(exc)
         out = {
@@ -289,6 +323,7 @@ def create_indexing_blueprint(gate, *, rc_client_factory: Optional[Callable[[], 
             return _refuse(str(exc), 400)
         except (KnovasConnectorError, PermissionError) as exc:
             return _refuse(f"Der Knovas Connector hat das Profil nicht übernommen: {exc}", 502)
+        last_status["stale"] = True      # the next read asks again (a 429 then shows the last answer, not an error)
         return jsonify({"success": True, "text": f"{what} (Version {result['version']}).", **result})
 
     @bp.route("/profile", methods=["POST"])
@@ -331,7 +366,32 @@ def create_indexing_blueprint(gate, *, rc_client_factory: Optional[Callable[[], 
             return _refuse(f"Start fehlgeschlagen: {exc}", 502)
         audit.record(gate.connection(), action="ingestion.started", actor=gate.current_user(),
                      target_type="knovas_connector", target_id="sync", detail={"via": "builder"})
+        last_status["stale"] = True
         return jsonify({"success": True, "text": "Indexierung gestartet."})
+
+    @bp.route("/removals/approve", methods=["POST"])
+    def approve_removals():
+        """Release what the deletion guard holds (SS-1718): the count must be the one the page showed."""
+        rc = _rc()
+        if rc is None:
+            return _no_connector()
+        body = request.get_json(silent=True) or {}
+        count = body.get("count")
+        if not isinstance(count, int) or isinstance(count, bool) or count < 1:
+            return _refuse("Anzahl fehlt.", 400)
+        try:
+            rc.approve_removals(count)
+        except KnovasConnectorError as exc:
+            if exc.status == 409:
+                last_status["stale"] = True
+                return _refuse("Die Zahl hat sich inzwischen geändert. «Neu lesen» und noch einmal.", 409)
+            return _refuse(f"Freigabe fehlgeschlagen: {exc}", 502)
+        except PermissionError as exc:
+            return _refuse(f"Freigabe fehlgeschlagen: {exc}", 502)
+        audit.record(gate.connection(), action="ingestion.removals_approved", actor=gate.current_user(),
+                     target_type="knovas_connector", target_id="sync", detail={"count": count, "via": "builder"})
+        last_status["stale"] = True
+        return jsonify({"success": True, "text": f"{count} Dokumente freigegeben. Der nächste Durchgang entfernt sie."})
 
     @bp.route("/stop", methods=["POST"])
     def stop():
@@ -342,6 +402,7 @@ def create_indexing_blueprint(gate, *, rc_client_factory: Optional[Callable[[], 
             execute_stop(gate.current_user(), conn=gate.connection(), rc_client=rc)
         except (KnovasConnectorError, PermissionError) as exc:
             return _refuse(f"Anhalten fehlgeschlagen: {exc}", 502)
+        last_status["stale"] = True
         return jsonify({"success": True, "text": "Indexierung angehalten."})
 
     # -- the components into the Brain (Brain first, Siran 17 Dec 2026; builder/component_brain.py) ----------------
@@ -382,7 +443,7 @@ def create_indexing_blueprint(gate, *, rc_client_factory: Optional[Callable[[], 
         rc = _rc()
         if rc is not None:
             try:
-                connector = summarize(rc.status(), None, connector=True, error=None, pushed=True)
+                connector = summarize(_status(rc), None, connector=True, error=None, pushed=True)
             except (KnovasConnectorError, PermissionError):
                 connector = None
         try:
@@ -451,7 +512,7 @@ def create_indexing_blueprint(gate, *, rc_client_factory: Optional[Callable[[], 
         status = None
         if rc is not None:
             try:
-                status = rc.status()
+                status = _status(rc)
             except (KnovasConnectorError, PermissionError) as exc:
                 status = {"error": type(exc).__name__}
         keep = ("scheduler_state", "worker_alive", "last_run_at", "document_sync", "not_indexed", "extraction",

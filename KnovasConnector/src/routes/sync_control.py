@@ -1,3 +1,6 @@
+import logging
+import sqlite3
+
 from flask import Blueprint, jsonify, request
 
 from auth.knovas_verify_client import require_operator_or_tenant_admin, require_same_origin
@@ -22,6 +25,7 @@ from sync.sync_scheduler import (
 )
 from util.schema import validate, validate_sync_request
 
+logger = logging.getLogger(__name__)
 sync_control_bp = Blueprint("sync_control", __name__)
 
 _RC_DECORATORS = (
@@ -95,9 +99,14 @@ def sync_status():
     from sync import component_metrics
 
     status["throughput"] = component_metrics.snapshot()
-    reasons_store = SyncStateStore()
+    # Read-only and with a short lock wait: a cycle that is writing never makes the status wait (20 Dec 2026: the
+    # Builder saw «antwortet nicht» right after a push, while the new cycle held the state file).
+    reasons_store = SyncStateStore(read_only=True)
     try:
         status["not_indexed"] = reasons_store.not_indexed_counts()
+    except sqlite3.OperationalError as exc:
+        logger.info("Sync status: reasons not readable now (%s)", type(exc).__name__)
+        status["not_indexed"] = None
     finally:
         reasons_store.close()
     if request.args.get("live") == "1":
@@ -147,9 +156,12 @@ def sync_document():
     text = str(request.args.get("q") or "").strip()
     if len(text) < 2:
         return jsonify({"error": "Mindestens zwei Zeichen.", "status": "error"}), 400
-    store = SyncStateStore()
+    store = SyncStateStore(read_only=True)
     try:
         found = store.find_documents(text[:200], limit=20)
+    except sqlite3.OperationalError:
+        return jsonify({"error": "Die Liste ist gerade nicht lesbar, ein Lauf schreibt. Gleich noch einmal.",
+                        "status": "busy"}), 503
     finally:
         store.close()
     return jsonify({"documents": found, "limited": len(found) >= 20}), 200

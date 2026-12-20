@@ -80,3 +80,27 @@ def test_lookup_wants_two_characters_and_treats_wildcards_as_text(employee, auth
     _seed(state_path)
     assert employee.get("/sync/document?q=a", headers=auth_headers).status_code == 400
     assert employee.get("/sync/document?q=%25%25", headers=auth_headers).get_json()["documents"] == []
+
+
+def test_status_answers_at_once_while_a_cycle_writes(employee, auth_headers, state_path):
+    """20 Dec 2026: right after a push the Builder said «antwortet nicht»: the status opened the state file as a
+    writer and queued behind the cycle's write (30 s against the Platform's 5 s). It reads read-only now."""
+    import sqlite3
+    import time
+
+    from sync.sync_state_db import json_state_path_to_db
+
+    _seed(state_path)
+    writer = sqlite3.connect(str(json_state_path_to_db(state_path)), timeout=1)
+    writer.execute("BEGIN IMMEDIATE")
+    writer.execute("UPDATE documents SET size_bytes = size_bytes")
+    try:
+        started = time.monotonic()
+        r = employee.get("/sync/status", headers=auth_headers)
+        assert r.status_code == 200
+        assert time.monotonic() - started < 4
+        assert r.get_json()["not_indexed"]["partial"] == 1     # WAL: the reader sees the last committed state
+        assert employee.get("/sync/document?q=Muster", headers=auth_headers).status_code == 200
+    finally:
+        writer.rollback()
+        writer.close()

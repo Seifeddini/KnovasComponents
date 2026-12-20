@@ -78,6 +78,14 @@ class FakeConnector:
         self.calls.append("stop")
         return {}
 
+    def approve_removals(self, count):
+        from knovas_connector_client import KnovasConnectorError
+        held = (self.answer.get("removals_held") or {}).get("count")
+        if count != held:
+            raise KnovasConnectorError("nothing held with this count", status=409)
+        self.calls.append(("approve_removals", count))
+        return {"approved": count}
+
     def find_document(self, text):
         self.calls.append("find_document")
         return {"documents": [{"path": "Muster AG/Vertrag.pdf", "partial": False, "retry_count": 0}], "limited": False}
@@ -270,3 +278,43 @@ def test_bad_windows_are_refused(world):
                                  json={"schedule": "continuous", "windows": bad}).status_code == 400
     assert world.client.post("/builder/api/indexing/profile", json={
         "schedule": "manual", "windows": [{"start_local": "01:00", "end_local": "02:00"}]}).status_code == 400
+
+
+def test_a_429_after_saves_is_busy_not_down(world):
+    """20 Dec 2026: three saves in a row spent the connector's request budget; the next status read was a 429 and
+    the step said «antwortet nicht». It shows the last answer, or says the connector is limiting requests."""
+    from knovas_connector_client import KnovasConnectorError
+
+    _seed()
+    assert world.client.get("/builder/api/indexing/state").get_json()["run"]["label"]
+    calls = {"n": 0}
+
+    def limited():
+        calls["n"] += 1
+        raise KnovasConnectorError("Rate limit exceeded", status=429)
+
+    world.rc.status = limited
+    r = world.client.post("/builder/api/indexing/profile", json={"throughput": "gentle"})
+    state = world.client.get("/builder/api/indexing/state").get_json()
+    assert r.status_code == 200, r.get_json()
+    assert state.get("run"), state
+    assert state["verdict"]["text"] != "Der Knovas Connector antwortet nicht."
+    # Nothing to fall back on: busy, not down.
+    app = flask.Flask(__name__)
+    app.register_blueprint(builder_indexing.create_indexing_blueprint(world.gate, rc_client_factory=lambda: world.rc))
+    fresh = app.test_client().get("/builder/api/indexing/state").get_json()
+    assert fresh["verdict"]["text"] == builder_indexing.BUSY and fresh["verdict"]["level"] == "warn"
+
+
+def test_held_removals_are_approved_from_the_run(world):
+    """20 Dec 2026: 9308 removals held after the corpus moved; the step lets a person release exactly that count."""
+    _seed()
+    world.rc.answer["removals_held"] = {"count": 9308, "approved": False}
+    state = world.client.get("/builder/api/indexing/state").get_json()
+    held = [x for x in state["reasons"] if x["key"] == "removals_held"]
+    assert held and held[0]["count"] == 9308 and "Lauf" in held[0]["action"]
+    assert world.client.post("/builder/api/indexing/removals/approve", json={"count": 9000}).status_code == 409
+    assert world.client.post("/builder/api/indexing/removals/approve", json={}).status_code == 400
+    r = world.client.post("/builder/api/indexing/removals/approve", json={"count": 9308})
+    assert r.status_code == 200, r.get_json()
+    assert ("approve_removals", 9308) in world.rc.calls

@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import tempfile
+import sqlite3
 import threading
 import time
 from dataclasses import dataclass
@@ -236,9 +237,12 @@ def doc_fields_status() -> dict[str, Any]:
     """
     from sync.sync_state import SyncStateStore
 
-    store = SyncStateStore()
+    # Read-only, short lock wait: GET /sync/status must answer while a cycle writes (20 Dec 2026).
+    store = SyncStateStore(read_only=True)
     try:
         counts = store.fields_counts()
+    except sqlite3.OperationalError:
+        counts = {}
     finally:
         store.close()
     with _doc_fields_lock:
@@ -300,11 +304,13 @@ def reextract_status() -> dict[str, int]:
     ``per_cycle`` (RC_REEXTRACT_PER_CYCLE). Counts only."""
     from sync.sync_state import SyncStateStore
 
-    store = SyncStateStore()
+    store = SyncStateStore(read_only=True)
     try:
         outdated = store.count_extraction_outdated(current_extraction_stamp())
         queued = store.count_reextract_queued()
         kept = store.count_reextract_kept()
+    except sqlite3.OperationalError:
+        outdated = queued = kept = 0
     finally:
         store.close()
     return {"outdated": outdated, "queued": queued, "kept": kept,
