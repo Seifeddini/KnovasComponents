@@ -1073,8 +1073,6 @@ class Recreation:
             self._log("delete_intent", n=n, id=node_id)
             s["intent"] = True
         path, status, code = f"secured/graph/nodes/{node_id}", 599, None
-        if getattr(self, "facts_first", False) and not s.get("unlinked") and self.backup.doc(n)["facts"]:
-            self._unlink(n)
         for attempt in range(self.core.max_attempts):
             ok = (200, 204, 404) if gone_is_fine or attempt else (200, 204)
             status, _, code = _send_once(self.core, "DELETE", path, None, ok)
@@ -1083,25 +1081,13 @@ class Recreation:
                 self._log("deleted", n=n)
                 s["deleted"] = True
                 return
-            if attempt == 0 and status in (409, 500) and not s.get("unlinked"):
-                # the graph store deletes no node that holds a fact: delete its facts first, from now on for every node
-                self._unlink(n)
-                self.facts_first = True
-                continue
+            if status in (409, 500) and code in (None, "INTERNAL_ERROR", "brain_write_refused"):
+                # the graph store refuses to delete a node brain-runner has loaded (plugin: visible_through_parent),
+                # also once its facts are gone (Quarzfels, 20 Dec 2026): nothing is taken off the node, the pass stops
+                raise Stopped("the Core refuses to delete this node; it was left as it is and no other node was touched")
             self.core.retries += 1
             self.core.sleep(BACKOFF[min(attempt, len(BACKOFF) - 1)])
         raise CoreError("DELETE", path, status, code)
-
-    def _unlink(self, n: str) -> None:
-        """Delete the node's facts, each of them in the backup. The graph store refuses to delete a node that still
-        holds a fact (its plugin: `visible_through_parent`); edges and filings go with the node."""
-        doc = self.backup.doc(n)
-        self._log("unlink_intent", n=n)
-        for f in doc["facts"]:
-            self.core.call("DELETE", f"secured/graph/facts/{f['id']}", ok=(200, 204, 404))
-            self.writes += 1
-        self.st[n]["unlinked"] = True
-        self._log("unlinked", n=n, facts=len(doc["facts"]))
 
     def _adopt(self, doc: dict, target: list[str]) -> str | None:
         """The node a create made whose answer was lost: of the same type and name, not known before, with the

@@ -1050,15 +1050,29 @@ def test_a_core_that_creates_no_node_with_groups_is_seen_before_any_delete(graph
     assert not any(n["name"] == da.PROBE_NAME for n in fake.nodes.values())
 
 
-def test_a_node_that_holds_facts_loses_them_first_and_is_then_deleted(graph, tmp_path, capsys):
+def test_a_node_the_core_refuses_to_delete_is_left_as_it_is(graph, tmp_path, capsys):
     fake, plan, ids = graph
-    fake.delete_link_limit = 0                                       # as on the graph store: no fact may be left
-    before, edges_before, nodes_before = pictures(fake), len(fake.edges), len(fake.nodes)
-    backup = tmp_path / "backup"
-    assert run(fake, "apply", "--plan", str(plan), "--out", "result.json", "--backup-dir", str(backup)) == 0
-    out = capsys.readouterr().out
-    assert "PASS  re-created nodes: 8 of 8" in out and "FAIL" not in out
-    assert pictures(fake) == before and len(fake.edges) == edges_before and len(fake.nodes) == nodes_before
-    journal = [json.loads(line) for line in (backup / "journal.jsonl").read_text(encoding="utf-8").splitlines()]
-    assert any(e["ev"] == "unlinked" for e in journal)
-    assert run(fake, "check", "--plan", str(plan)) == 0
+    fake.delete_link_limit = 0                                       # as on the graph store
+    before = pictures(fake)
+    assert run(fake, "apply", "--plan", str(plan), "--out", "result.json", "--backup-dir", str(tmp_path / "b")) == 1
+    assert pictures(fake) == before
+    assert not any(c[0] == "DELETE" and "/facts/" in c[1] for c in fake.calls)
+
+
+def test_refill_puts_the_backup_facts_back_on_a_node_that_lost_them(graph, tmp_path, capsys):
+    import refill_facts as rf
+
+    fake, plan, ids = graph
+    core = da.Core("https://core.invalid", fake, rate=1e9, sleep=lambda s: None)
+    node = ids["a17"]
+    doc, why = da.Capture(core).node(node)
+    assert not why
+    (tmp_path / f"{node}.json").write_text(json.dumps(doc), encoding="utf-8")
+    before = pictures(fake)
+    fake.facts[node] = fake.facts[node][:2]
+    argv = ["--plan", str(plan), "--backup-dir", str(tmp_path), "--node", node]
+    assert rf.main(["plan", *argv], core=core) == 0 and "missing: 6" in capsys.readouterr().out
+    assert rf.main(["apply", *argv], core=core) == 0 and "PASS written: 6" in capsys.readouterr().out
+    assert pictures(fake) == before
+    fake.calls.clear()
+    assert rf.main(["apply", *argv], core=core) == 0 and fake.writes() == []
