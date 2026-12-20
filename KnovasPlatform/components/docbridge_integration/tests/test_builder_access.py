@@ -234,6 +234,46 @@ class TestTheShellReadsOnlyWhatItShows:
         assert firm["http"].get("/builder/api/access/state").status_code == 403
 
 
+class TestAFolderForSeveralGroups:
+    """20 Dec 2026: «Ordner zuordnen» of a folder another group had was a 500 (the Brain's 409). Both groups get it."""
+
+    def test_the_second_group_joins_the_existing_rule(self, firm):
+        partner, meier, huber = _build_the_firm(firm)
+        answer = firm["http"].post("/builder/api/access/rules", json={"group": huber, "prefix": "/Mandate/Meier"})
+        assert answer.status_code == 200
+        assert answer.get_json()["joined"] is True
+        rules = firm["brain"].rules()
+        assert len(rules) == 1
+        assert rules[0]["access_groups"] == [meier, huber]
+
+    def test_the_same_group_again_changes_nothing(self, firm):
+        partner, meier, huber = _build_the_firm(firm)
+        answer = firm["http"].post("/builder/api/access/rules", json={"group": meier, "prefix": "/Mandate/Meier/"})
+        assert answer.status_code == 200
+        assert firm["brain"].rules()[0]["access_groups"] == [meier]
+
+    def test_a_brain_that_refuses_is_not_a_500(self, firm, monkeypatch):
+        partner, meier, huber = _build_the_firm(firm)
+
+        def refuse(*_a, **_k):
+            raise RuntimeError("boom")
+
+        monkeypatch.setattr(firm["brain"], "create_rule", refuse)
+        answer = firm["http"].post("/builder/api/access/rules", json={"group": huber, "prefix": "/Mandate/Huber"})
+        assert answer.status_code == 502
+        assert answer.get_json()["error"]
+
+    def test_one_group_leaves_a_shared_folder_and_the_rule_stays(self, firm):
+        partner, meier, huber = _build_the_firm(firm)
+        rule = firm["brain"].rules()[0]
+        firm["brain"].update_rule(rule["rule_id"], [meier, huber], ())
+        http = firm["http"]
+        assert http.post("/builder/api/access/rules/remove", json={"rule": rule["rule_id"], "group": meier}).status_code == 200
+        assert firm["brain"].rules()[0]["access_groups"] == [huber]
+        assert http.post("/builder/api/access/rules/remove", json={"rule": rule["rule_id"], "group": huber}).status_code == 200
+        assert firm["brain"].rules() == []
+
+
 class TestTheDesign:
     def test_a_draft_designs_the_tree_and_publishing_creates_it(self, firm):
         http, store = firm["http"], firm["store"]

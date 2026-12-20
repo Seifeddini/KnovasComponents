@@ -58,6 +58,13 @@ class BrainAccess:
             raise AccessError("Das Brain hat die Ordnerregel nicht angelegt (dominieren Sie die Gruppe?).", 403)
         return made
 
+    def update_rule(self, rule_id: str, groups: list[str], acting_as: Iterable[str]) -> dict:
+        """The groups of an existing folder rule (PATCH): the Brain keeps one live rule per folder."""
+        made = self.client.update_folder_rule(rule_id, groups, acting_as=list(acting_as))
+        if not made:
+            raise AccessError("Das Brain hat die Ordnerregel nicht geändert (dominieren Sie die Gruppen?).", 403)
+        return made
+
     def delete_rule(self, rule_id: str) -> None:
         if not self.client.delete_folder_rule(rule_id):
             raise AccessError("Diese Ordnerregel gibt es nicht mehr.", 404)

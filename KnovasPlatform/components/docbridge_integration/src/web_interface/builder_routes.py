@@ -2581,19 +2581,46 @@ def create_builder_blueprint(
             group = str(body.get("group") or "")
             if group not in tree.groups:
                 raise access_rules.AccessError("Diese Gruppe gibt es nicht.", 404)
-            backend.create_rule(prefix, [group], ())
+            # The Brain keeps one live rule per folder and answers 409 to a second one (20 Dec 2026: «Business» on a
+            # folder that was «Management»'s was a 500). A rule names several groups, so the group joins the existing rule
+            # and the folder belongs to both (Siran).
+            same = next((r for r in backend.rules()
+                         if str(r.get("pointer_prefix") or r.get("prefix") or "").rstrip("/") == prefix.rstrip("/")), None)
+            if same is not None:
+                groups = list(same.get("access_groups") or [])
+                if group in groups:
+                    return jsonify({"success": True, "rule": same, "joined": False}), 200
+                rule = backend.update_rule(str(same.get("rule_id") or same.get("id")), groups + [group], ())
+                logger.info("Access window: a group joined a folder rule (%s)", mode)
+                return jsonify({"success": True, "rule": rule, "joined": True}), 200
+            rule = backend.create_rule(prefix, [group], ())
         except access_rules.AccessError as exc:
             return _access_refused(exc)
         except editing.EditError as exc:
             return _refused(exc)
+        except Exception as exc:  # noqa: BLE001 - the Brain refused in a way it does not explain: say so, not 500
+            logger.warning("Access window: folder rule not saved (%s)", type(exc).__name__)
+            return jsonify({"success": False, "error": "Das Brain hat die Ordnerregel nicht gespeichert."}), 502
         logger.info("Access window: folder rule added (%s)", mode)
-        return jsonify({"success": True}), 201
+        return jsonify({"success": True, "rule": rule}), 201
 
     @bp.route("/api/access/rules/remove", methods=["POST"])
     def access_rule_remove():
+        """A folder rule removed; with ``group``, only that group leaves it and the rule stays for the others."""
         mode = _access_mode()
+        body = request.get_json(silent=True) or {}
+        rule_id, group = str(body.get("rule") or ""), str(body.get("group") or "")
         try:
-            _access_backend(mode).delete_rule(str((request.get_json(silent=True) or {}).get("rule") or ""))
+            backend = _access_backend(mode)
+            if group:
+                rule = next((r for r in backend.rules() if str(r.get("rule_id") or r.get("id")) == rule_id), None)
+                if rule is None:
+                    raise access_rules.AccessError("Diese Ordnerregel gibt es nicht mehr.", 404)
+                rest = [g for g in (rule.get("access_groups") or []) if g != group]
+                if rest:
+                    backend.update_rule(rule_id, rest, ())
+                    return jsonify({"success": True})
+            backend.delete_rule(rule_id)
         except access_rules.AccessError as exc:
             return _access_refused(exc)
         except editing.EditError as exc:

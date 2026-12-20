@@ -1311,7 +1311,20 @@
         });
         d.appendChild(mrow);
         var rules = rulesOf(gid);
-        if (rules.length) d.appendChild(el('div', 'Regeln: ' + rules.map(ruleWhat).join(', '), 'bb-small'));
+        if (rules.length) {
+            var frow = el('div', null, 'bb-small bb-chips');
+            frow.appendChild(el('span', 'Ordner:'));
+            rules.forEach(function (r) {
+                var chip = el('span', ruleWhat(r), 'bb-chip');
+                if ((r.pointer_prefix || r.prefix) !== '__acl_default_rule__') chip.appendChild(button('×', 'bb-chip-x', function () {
+                    confirmCard('Ordner aus «' + name + '» nehmen', [ruleWhat(r) + ' gehört dann nicht mehr zu «' + name + '».',
+                        (r.access_groups || []).length > 1 ? 'Die anderen Gruppen der Regel behalten ihn.' : 'Er fällt unter «Alles ohne eigene Regel».'],
+                        function () { return post(API + '/rules/remove', { rule: r.rule_id || r.id, group: gid }); }, refreshAccess);
+                }));
+                frow.appendChild(chip);
+            });
+            d.appendChild(frow);
+        }
         var types = (a.node_types || []).filter(function (t) { return t.groups.indexOf(gid) >= 0; });
         if (types.length) d.appendChild(el('div', 'Einträge: ' + types.map(function (t) { return t.name; }).join(', '), 'bb-small'));
         var under = below(gid).map(groupName);
@@ -1340,8 +1353,14 @@
             ask('Ordner für «' + name + '»', [{ name: 'prefix', label: 'Ordner (Pfad)', required: true, placeholder: '/Mandate/Meier' }],
                 function (v, c) {
                     if (v.prefix.charAt(0) !== '/') { c.fail('Der Pfad beginnt mit «/».'); return; }
-                    confirmCard('Ordner zuordnen', ['Der Ordner ' + v.prefix + ' gehört künftig zu «' + name + '».',
-                        'Sehen werden ihn nur «' + name + '» und die Gruppen darüber.'],
+                    var had = (a.rules || []).filter(function (r) {
+                        return String(r.pointer_prefix || r.prefix || '').replace(/\/+$/, '') === v.prefix.replace(/\/+$/, '');
+                    })[0];
+                    var others = had ? (had.access_groups || []).filter(function (g) { return g !== gid; }).map(groupName) : [];
+                    var all = others.concat([name]);
+                    confirmCard('Ordner zuordnen', ['Der Ordner ' + v.prefix + ' gehört künftig ' + (others.length ? 'auch ' : '') + 'zu «' + name + '».']
+                        .concat(others.length ? ['«' + others.join('», «') + '» behält ihn.'] : [])
+                        .concat(['Sehen werden ihn nur «' + all.join('», «') + '» und die Gruppen darüber.']),
                         function () { return post(API + '/rules', { prefix: v.prefix, group: gid }); }, refreshAccess);
                 });
         }));

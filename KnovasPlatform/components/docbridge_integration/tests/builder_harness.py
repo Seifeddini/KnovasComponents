@@ -727,9 +727,16 @@ class FakeAccess:
         return copy.deepcopy(self.rule_rows)
 
     def create_rule(self, prefix, groups, acting_as):
+        if any(r["pointer_prefix"] == prefix for r in self.rule_rows):
+            raise RuntimeError("409 Conflict: a live rule already covers " + prefix)   # as the Brain answers
         rule = {"rule_id": f"r{len(self.rule_rows) + 1}", "pointer_prefix": prefix, "access_groups": list(groups)}
         self.rule_rows.append(rule)
         return rule
+
+    def update_rule(self, rule_id, groups, acting_as):
+        rule = next(r for r in self.rule_rows if r["rule_id"] == rule_id)
+        rule["access_groups"] = list(groups)
+        return copy.deepcopy(rule)
 
     def delete_rule(self, rule_id):
         self.rule_rows = [r for r in self.rule_rows if r["rule_id"] != rule_id]
