@@ -127,6 +127,55 @@ class TestCreating:
         assert str(rows[0][0]) == "chef@kanzlei.ch"
 
 
+def _post_json(client, body, csrf=True):
+    headers = {}
+    if csrf:
+        headers["X-CSRF-Token"] = _csrf_from(client.get("/admin/people").data.decode("utf-8"))
+    return client.post("/admin/api/people", json=body, headers=headers)
+
+
+class TestCreatingFromTheShell:
+    """«Person anlegen» in the one shell (20 Dec 2026): the same creation, JSON in and out."""
+
+    def test_it_creates_the_account_and_answers_its_id(self, as_admin, identity_repo):
+        response = _post_json(as_admin, {"email": "neu@kanzlei.ch", "display_name": "Neu",
+                                         "password": "korrektes-pferd-batterie"})
+        assert response.status_code == 200
+        created = identity_repo.get_by_email("neu@kanzlei.ch")
+        assert response.get_json()["id"] == str(created.id)
+        assert created.must_change_password is True
+
+    def test_a_weak_password_answers_the_reason(self, as_admin, identity_repo):
+        response = _post_json(as_admin, {"email": "neu@kanzlei.ch", "password": "kurz"})
+        assert response.status_code == 400
+        assert response.get_json()["error"]
+        assert identity_repo.get_by_email("neu@kanzlei.ch") is None
+
+    def test_a_duplicate_address_is_refused(self, as_admin, member, identity_repo):
+        response = _post_json(as_admin, {"email": "anwalt@kanzlei.ch", "display_name": "Zweiter",
+                                         "password": "korrektes-pferd-batterie"})
+        assert response.status_code == 400
+        assert identity_repo.get_by_email("anwalt@kanzlei.ch").display_name == "Anwalt"
+
+    def test_without_the_csrf_header_nothing_is_created(self, as_admin, identity_repo):
+        response = _post_json(as_admin, {"email": "neu@kanzlei.ch", "password": "korrektes-pferd-batterie"},
+                              csrf=False)
+        assert response.status_code == 403
+        assert identity_repo.get_by_email("neu@kanzlei.ch") is None
+
+    def test_a_member_is_refused(self, identity_client, member, identity_repo):
+        _sign_in(identity_client, "anwalt@kanzlei.ch")
+        response = identity_client.post("/admin/api/people", json={"email": "neu@kanzlei.ch",
+                                                                    "password": "korrektes-pferd-batterie"})
+        assert response.status_code == 403
+        assert identity_repo.get_by_email("neu@kanzlei.ch") is None
+
+    def test_it_is_audited(self, as_admin, platform_db):
+        _post_json(as_admin, {"email": "neu@kanzlei.ch", "password": "korrektes-pferd-batterie"})
+        rows = platform_db.execute("SELECT 1 FROM audit_log WHERE action = 'user.created'").fetchall()
+        assert len(rows) == 1
+
+
 class TestDisabling:
     def test_disabling_an_account_stops_it_signing_in(self, as_admin, member, identity_repo):
         _post(as_admin, "/admin/people/disable", user_id=str(member.id))

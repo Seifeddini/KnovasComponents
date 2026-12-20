@@ -1385,6 +1385,9 @@
         if (!failed('access')) {
             var people = (data.access.people || []).slice().sort(function (x, y) { return x.name.localeCompare(y.name); });
             var s = section('Personen', people.length + (people.length === 1 ? ' Konto' : ' Konten') + ' auf dieser Plattform.');
+            var head = s.querySelector('h2'), bar = el('div', null, 'bb-section-head');
+            s.insertBefore(bar, head); bar.appendChild(head);
+            bar.appendChild(button('Person anlegen', 'bb-btn bb-btn-main', newPerson));
             s.appendChild(table(['Name', 'Rolle', 'Gruppen'], people.map(function (p) {
                 var groups = (p.grants || []).map(function (g) {
                     return groupName(g.group_id) + (g.ends_on ? ' (bis ' + g.ends_on.split('-').reverse().join('.') + ')' : '');
@@ -1402,6 +1405,84 @@
                 })));
             } else a.appendChild(el('p', 'Noch keine Agenten.', 'bb-muted'));
         }
+    }
+
+    /* -- «Person anlegen» (20 Dec): an account with a start password, and its groups, in one card */
+    function startPassword() {
+        var abc = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789', out = '', r = new Uint32Array(16);
+        crypto.getRandomValues(r);
+        for (var i = 0; i < r.length; i++) { out += abc.charAt(r[i] % abc.length); if (i % 4 === 3 && i < 15) out += '-'; }
+        return out;
+    }
+    function newPerson() {
+        var c = card('Person anlegen');
+        c.content.parentNode.classList.add('bb-card-wide');
+        function field(label, input, extra) {
+            var lab = el('label', null, 'bb-field'); lab.appendChild(el('span', label));
+            if (extra) { var row = el('div', null, 'bb-field-row'); row.appendChild(input); row.appendChild(extra); lab.appendChild(row); }
+            else lab.appendChild(input);
+            c.content.appendChild(lab);
+            return input;
+        }
+        function input(type, ph, auto) { var i = el('input'); i.type = type; i.placeholder = ph || ''; if (auto) i.autocomplete = auto; return i; }
+        var name = field('Name', input('text', 'z. B. Anna Muster', 'off'));
+        var mail = field('E-Mail (Anmeldename)', input('email', 'anna.muster@firma.ch', 'off'));
+        var pw = input('text', 'mindestens 12 Zeichen', 'new-password'); pw.value = startPassword(); pw.spellcheck = false;
+        field('Startpasswort', pw, button('Neu erzeugen', 'bb-btn', function () { pw.value = startPassword(); }));
+        c.content.appendChild(el('p', 'Bei der ersten Anmeldung wählt die Person ein eigenes Passwort.', 'bb-muted bb-small'));
+        var picked = {}, groups = el('div', null, 'bb-pick');
+        (function walk(ns, depth) {
+            ns.forEach(function (n) {
+                var lab = el('label', null, 'bb-pick-row'); lab.style.paddingInlineStart = (depth * 1.2) + 'rem';
+                var box = el('input'); box.type = 'checkbox';
+                box.addEventListener('change', function () { picked[n.id] = box.checked; });
+                lab.appendChild(box); lab.appendChild(el('span', n.name));
+                if (n.is_admin) lab.appendChild(el('span', 'Admin', 'bb-tag'));
+                groups.appendChild(lab);
+                walk(n.children || [], depth + 1);
+            });
+        })(((data.access || {}).tree) || [], 0);
+        if (groups.childNodes.length) {
+            var gl = el('div', null, 'bb-field'); gl.appendChild(el('span', 'Gruppen (sieht, was die Gruppe und die Gruppen darunter sehen)'));
+            gl.appendChild(groups); c.content.appendChild(gl);
+        }
+        c.bar.appendChild(button('Abbrechen', 'bb-btn', closeCard));
+        var go = button('Anlegen', 'bb-btn bb-btn-main', function () {
+            var v = { display_name: name.value.trim(), email: mail.value.trim(), password: pw.value };
+            if (!v.display_name) { c.fail('Name fehlt.'); return; }
+            if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v.email)) { c.fail('Die E-Mail-Adresse stimmt nicht.'); return; }
+            if (v.password.length < 12) { c.fail('Das Startpasswort braucht mindestens 12 Zeichen.'); return; }
+            var gids = Object.keys(picked).filter(function (k) { return picked[k]; });
+            go.disabled = true; c.fail('');
+            post('/admin/api/people', v).then(function (r) {
+                if (!ok(r)) { go.disabled = false; c.fail(r.data.error || ('Nicht angelegt (' + r.status + ').')); return; }
+                var missed = [];
+                gids.reduce(function (p, gid) {
+                    return p.then(function () {
+                        return post(API + '/members', { group: gid, user: r.data.id, ends_on: null })
+                            .then(function (m) { if (!ok(m)) missed.push(groupName(gid)); });
+                    });
+                }, Promise.resolve()).then(function () { created(v, gids, missed); });
+            });
+        });
+        c.bar.appendChild(go);
+        name.focus();
+    }
+    function created(v, gids, missed) {
+        var c = card('«' + v.display_name + '» ist angelegt');
+        var dl = el('dl', null, 'bb-done');
+        [['Anmeldename', v.email], ['Startpasswort', v.password],
+         ['Gruppen', gids.filter(function (g) { return missed.indexOf(groupName(g)) < 0; }).map(groupName).join(', ') || 'keine']]
+            .forEach(function (x) { dl.appendChild(el('dt', x[0])); dl.appendChild(el('dd', x[1])); });
+        c.content.appendChild(dl);
+        if (missed.length) c.fail('Nicht zugeordnet: ' + missed.join(', ') + '. Unter Datenzugriff nachholen.');
+        c.content.appendChild(el('p', 'Das Passwort steht nur hier. Gib es der Person direkt weiter.', 'bb-muted bb-small'));
+        var copy = button('Zugang kopieren', 'bb-btn', function () {
+            navigator.clipboard.writeText('Anmeldename: ' + v.email + '\nStartpasswort: ' + v.password + '\nAdresse: ' + location.origin)
+                .then(function () { copy.textContent = 'Kopiert'; }, function () { copy.textContent = 'Nicht kopiert'; });
+        });
+        c.bar.appendChild(copy);
+        c.bar.appendChild(button('Fertig', 'bb-btn bb-btn-main', function () { closeCard(); refresh(); }));
     }
 
     /* ---------------------------------------------------------------- Suchen */

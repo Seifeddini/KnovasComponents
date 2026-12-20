@@ -427,6 +427,19 @@ button.kl-part:hover { transform: translateY(-2px); box-shadow: 0 12px 26px rgba
 .bb-chip-x { border: 0; background: none; cursor: pointer; color: var(--k-gray-500, #64748b); font-size: .9rem; padding: 0 .3rem; border-radius: 50%; }
 .bb-chip-x:hover { background: var(--k-gray-200, #e2e8f0); color: var(--k-danger, #b91c1c); }
 
+/* «Person anlegen» (20 Dec) */
+.bb-section-head { display: flex; align-items: center; justify-content: space-between; gap: .6rem; }
+.bb-card.bb-card-wide { width: min(34rem, 94vw); }
+.bb-field-row { display: flex; gap: .4rem; }
+.bb-field-row input { flex: 1; font-family: ui-monospace, monospace; }
+.bb-pick { max-height: 14rem; overflow: auto; border: 1px solid var(--k-gray-200, #e2e8f0); border-radius: 8px; padding: .3rem .5rem; }
+.bb-pick-row { display: flex; align-items: center; gap: .5rem; padding: .3rem 0; color: var(--k-gray-800, #1e293b); font-size: .9rem; cursor: pointer; }
+.bb-pick-row input { width: 1rem; height: 1rem; }
+.bb-done { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .35rem 1rem; margin: 0 0 .6rem; font-size: .9rem; }
+.bb-done dt { color: var(--k-gray-500, #64748b); }
+.bb-done dd { margin: 0; overflow-wrap: anywhere; }
+.bb-done dd:nth-of-type(2) { font-family: ui-monospace, monospace; }
+
 /* Posteingang (demo instance only: mail is not a source yet) */
 .shell-badge { margin-inline-start: auto; background: var(--k-navy, #0a1628); color: #fff; border-radius: 999px; font-size: .7rem;
                padding: 0 .45rem; line-height: 1.3rem; }
