@@ -212,6 +212,37 @@ class TestApply:
         assert core.state() == before
         assert all(m in ("GET",) or p == "/facts/batch" for m, p in core.calls)       # planning only reads
 
+    def test_a_new_node_may_link_to_one_a_mapping_holds(self):  # 20 Dec 2026: a new Role held_by a seed Person
+        core = FakeCore()
+        person = core.add_node("Project", "PROJ-seed", mapping="register-seed")
+        out = run(core, [
+            {"op": "create_node", "key": "FLOW-new", "type": "Flow"},
+            {"op": "link", "key": "FLOW-new", "relation": "part_of", "target": "PROJ-seed", "target_type": "Project"},
+        ])
+        assert out["status"] == "applied"
+        assert [e for e in core.edges.values() if person in (e["node_lo"], e["node_hi"])]
+
+    def test_a_held_link_end_cannot_be_changed_later_in_the_set(self):
+        core = FakeCore()
+        core.add_node("Project", "PROJ-seed", mapping="register-seed")
+        before = core.state()
+        out = run(core, [
+            {"op": "create_node", "key": "FLOW-new", "type": "Flow"},
+            {"op": "link", "key": "FLOW-new", "relation": "part_of", "target": "PROJ-seed", "target_type": "Project"},
+            {"op": "set_fact", "key": "PROJ-seed", "type": "Project", "fact": "x", "value": "1"},
+        ])
+        assert out["status"] == "refused" and out["reason"] == "source_owned" and core.state() == before
+
+    def test_a_link_from_a_node_a_mapping_holds_is_still_refused(self):
+        core = FakeCore()
+        core.add_node("Flow", "FLOW-m", mapping="jira")
+        core.add_node("Project", "PROJ-x")
+        before = core.state()
+        out = run(core, [{"op": "link", "key": "FLOW-m", "type": "Flow", "relation": "part_of", "target": "PROJ-x",
+                          "target_type": "Project"}])
+        assert out["status"] == "refused" and out["reason"] == "source_owned"
+        assert core.state() == before
+
     def test_a_right_the_person_lacks_is_the_cores_refusal(self):  # T-E15-EXEC-6: the person's rights apply
         core = FakeCore()
         core.forbid = {"/node-types"}
