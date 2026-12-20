@@ -1,11 +1,12 @@
-"""BET-2026-12-ai-center (AIC-E11), the mini Peter's «Abläufe»: the Brain's processes with their steps, as the
-signed-in person may see them (agents_view/processes.py and GET /chat/api/processes). The Core is a fake.
+"""BET-2026-12-ai-center (AIC-E11), the mini Peter's «Abläufe»: the Brain's processes, and one process with its
+steps, as the signed-in person may see them (agents_view/processes.py, GET /chat/api/processes and
+GET /chat/api/processes/<node id>). The Core is a fake.
 """
 from __future__ import annotations
 
 import pytest
 
-from agents_view.processes import read_processes
+from agents_view.processes import read_process, read_processes
 from test_agents_view import ANNA, FakeApi, fact
 from test_chat import chat_app
 
@@ -16,7 +17,7 @@ class Brain:
     def __init__(self, *, types=("Process", "ProcessStep")):
         self.types = {name: "t-" + name.lower() for name in types}
         self.nodes = {name: [] for name in self.types}
-        self.facts, self.edges, self.calls, self.fail = {}, [], [], None
+        self.facts, self.edges, self.calls, self.fail, self.asked = {}, [], [], None, []
 
     def add(self, type_name, name, facts, description=""):
         nid = f"N{len(self.facts):03d}"
@@ -48,11 +49,14 @@ class Brain:
 
     def graph_edges(self, node_id=None, relation=None):
         self.calls.append("edges")
-        assert node_id is None and relation == "has_step"
-        return [e for e in self.edges if e["relation"] == relation]
+        assert relation == "has_step"
+        seen = {n["id"] for nodes in self.nodes.values() for n in nodes}      # the Core hides a link to a hidden node
+        return [e for e in self.edges if e["relation"] == relation and {e["node_lo"], e["node_hi"]} <= seen
+                and (node_id is None or node_id in (e["node_lo"], e["node_hi"]))]
 
     def graph_facts_batch(self, ids):
         self.calls.append("facts")
+        self.asked.extend(ids)
         if self.fail:
             return self.fail, {}
         return 200, {"data": {"facts_by_node": {i: self.facts.get(i) for i in ids}}}
@@ -83,7 +87,7 @@ def firm():
     return brain
 
 
-class TestRead:
+class TestList:
     def test_what_knovas_carries_out_comes_first_then_by_name(self):
         assert [p["name"] for p in read_processes(firm())] == ["Neues Mandat eröffnen", "Weisung 1: Mandatsannahme"]
 
@@ -94,8 +98,63 @@ class TestRead:
         assert p["description"] == "Knovas prüft die Konflikte und bereitet die Unterlagen vor."
         assert "auftrag" not in p                      # the instruction Knovas follows is not a screen text
 
+    def test_the_list_counts_the_steps_and_reads_none(self):
+        brain = firm()
+        found = read_processes(brain)
+        assert [(p["name"], p["step_count"]) for p in found] == [("Neues Mandat eröffnen", 3),
+                                                                 ("Weisung 1: Mandatsannahme", 2)]
+        assert all("steps" not in p for p in found)
+        assert set(brain.asked) == {n["id"] for n in brain.nodes["Process"]}     # no step's facts were asked for
+
+    def test_only_what_has_step_joins_counts_as_a_step(self):
+        brain = firm()
+        other = brain.add("ProcessStep", "Neues Mandat eröffnen: Fremder Schritt", {"order": "1"})
+        brain.link(brain.nodes["Process"][1]["id"], other, relation="transitions_to")
+        assert read_processes(brain)[0]["step_count"] == 3
+
+    def test_a_step_the_person_may_not_see_is_not_counted(self):
+        brain = firm()
+        brain.nodes["ProcessStep"].pop()                         # the Core leaves it, and its link, out for this person
+        assert read_processes(brain)[0]["step_count"] == 2
+
+    def test_no_process_type_or_no_process_is_an_empty_list(self):
+        assert read_processes(Brain(types=())) == []
+        assert read_processes(Brain()) == []
+
+    def test_a_process_without_steps_is_listed_without_steps(self):
+        brain = Brain(types=("Process",))
+        brain.add("Process", "Lohnlauf", {"key": "PROC-lohnlauf"})
+        assert read_processes(brain) == [{"id": "N000", "key": "PROC-lohnlauf", "name": "Lohnlauf", "description": "",
+                                          "owner": "", "runnable": False, "starts": "", "basis": "",
+                                          "step_count": 0}]
+
+    def test_the_number_of_reads_does_not_grow_with_the_processes(self):
+        small, large = firm(), firm()
+        for i in range(40):
+            large.process(f"Ablauf {i:02d}", {"runnable": "yes"}, [(f"Ablauf {i:02d}: a", {"order": "1"}, "")])
+        read_processes(small), read_processes(large)
+        assert large.calls == small.calls == ["types", "nodes", "schema", "facts", "edges"]
+
+    def test_unreadable_facts_raise(self):
+        brain = firm()
+        brain.fail = 503
+        with pytest.raises(LookupError):
+            read_processes(brain)
+
+
+def sheet(brain, name="Neues Mandat eröffnen"):
+    return read_process(brain, next(n["id"] for n in brain.nodes["Process"] if n["name"] == name))
+
+
+class TestOne:
+    def test_the_sheet_says_what_the_list_says_plus_the_steps(self):
+        brain = firm()
+        listed = read_processes(brain)[0]
+        found = sheet(brain)
+        assert {k: found[k] for k in listed} == listed and len(found["steps"]) == found["step_count"] == 3
+
     def test_steps_in_order_with_who_does_them_and_how_far_they_reach(self):
-        steps = read_processes(firm())[0]["steps"]
+        steps = sheet(firm())["steps"]
         assert [(s["order"], s["title"], s["performer"], s["effect"]) for s in steps] == [
             (1, "Konfliktprüfung", "agent", "internal"),
             (2, "Mandatsvereinbarung entwerfen", "agent_confirmed", "internal"),
@@ -105,7 +164,7 @@ class TestRead:
         assert steps[0]["owner"] == "Partner" and steps[1]["owner"] == "Anwalt"     # a step without one: the process's
 
     def test_an_instruction_held_by_a_mapping_reads_too(self):
-        p = read_processes(firm())[1]
+        p = sheet(firm(), "Weisung 1: Mandatsannahme")
         assert p["runnable"] is False and p["starts"] == "" and p["basis"] == ""
         assert [(s["title"], s["text"], s["performer"]) for s in p["steps"]] == [
             ("Konfliktprüfung", "Die Konfliktprüfung ist dokumentiert.", "person"),
@@ -117,49 +176,51 @@ class TestRead:
             ("Epic planning: shape", {"step_id": "shape", "order": "1", "performer": "agent"},
              "Shape the epic from the bet."),
             ("Epic planning: approve", {"step_id": "approve", "order": "2"}, "")])
-        steps = read_processes(brain)[0]["steps"]
+        steps = sheet(brain, "Epic planning")["steps"]
         assert [(s["title"], s["text"]) for s in steps] == [("Shape the epic from the bet.", ""), ("approve", "")]
 
     def test_only_what_has_step_joins_is_a_step_of_the_process(self):
         brain = firm()
         other = brain.add("ProcessStep", "Neues Mandat eröffnen: Fremder Schritt", {"order": "1"})
         brain.link(brain.nodes["Process"][1]["id"], other, relation="transitions_to")
-        assert len(read_processes(brain)[0]["steps"]) == 3
+        assert len(sheet(brain)["steps"]) == 3
 
     def test_a_step_the_person_may_not_see_is_not_in_the_process(self):
         brain = firm()
         hidden = brain.nodes["ProcessStep"].pop()["id"]            # the Core leaves it out of this person's list
-        assert hidden not in [s["id"] for p in read_processes(brain) for s in p["steps"]]
-        assert len(read_processes(brain)[0]["steps"]) == 2
+        found = sheet(brain)
+        assert hidden not in [s["id"] for s in found["steps"]] and len(found["steps"]) == found["step_count"] == 2
 
     def test_unknown_values_fall_back_to_a_person_and_no_effect(self):
         brain = Brain()
         brain.process("X", {}, [("X: a", {"performer": "robot", "effect": "loud", "order": "eins"}, "")])
-        step = read_processes(brain)[0]["steps"][0]
+        step = sheet(brain, "X")["steps"][0]
         assert step["performer"] == "person" and step["effect"] == "" and step["order"] == 1
 
-    def test_no_process_type_or_no_process_is_an_empty_list(self):
-        assert read_processes(Brain(types=())) == []
-        assert read_processes(Brain()) == []
-
-    def test_a_process_without_steps_is_listed_without_steps(self):
-        brain = Brain(types=("Process",))
-        brain.add("Process", "Lohnlauf", {"key": "PROC-lohnlauf"})
-        assert read_processes(brain) == [{"id": "N000", "key": "PROC-lohnlauf", "name": "Lohnlauf", "description": "",
-                                          "owner": "", "runnable": False, "starts": "", "basis": "", "steps": []}]
-
-    def test_the_number_of_reads_does_not_grow_with_the_processes(self):
-        small, large = firm(), firm()
+    def test_only_this_process_and_its_own_steps_are_asked_for(self):
+        brain = firm()
         for i in range(40):
-            large.process(f"Ablauf {i:02d}", {"runnable": "yes"}, [(f"Ablauf {i:02d}: a", {"order": "1"}, "")])
-        read_processes(small), read_processes(large)
-        assert len(large.calls) == len(small.calls) == 8      # types, 2 x nodes, 2 x schema, 2 x facts, edges
+            brain.process(f"Ablauf {i:02d}", {"runnable": "yes"}, [(f"Ablauf {i:02d}: a", {"order": "1"}, "")])
+        found = sheet(brain)
+        assert sorted(brain.asked) == sorted([found["id"]] + [s["id"] for s in found["steps"]])
+        assert brain.calls == ["types", "nodes", "schema", "facts", "edges", "nodes", "schema", "facts"]
+
+    def test_a_process_without_steps_reads_no_step(self):
+        brain = Brain(types=("Process",))
+        pid = brain.add("Process", "Lohnlauf", {"key": "PROC-lohnlauf"})
+        assert read_process(brain, pid)["steps"] == [] and brain.calls == ["types", "nodes", "schema", "facts"]
+
+    def test_a_node_that_is_no_process_the_person_sees_is_none(self):
+        brain = firm()
+        step = brain.nodes["ProcessStep"][0]["id"]
+        assert read_process(brain, step) is None and read_process(brain, "N999") is None
+        assert read_process(brain, "") is None and brain.asked == []            # nothing is read about such a node
 
     def test_unreadable_facts_raise(self):
         brain = firm()
         brain.fail = 503
         with pytest.raises(LookupError):
-            read_processes(brain)
+            sheet(brain)
 
 
 class TestRoute:
@@ -176,17 +237,37 @@ class TestRoute:
         client.get("/chat/api/processes")
         assert len(brain.calls) == 2 * first                 # no list kept between two people or two requests
 
+    def test_one_process_with_its_steps(self):
+        brain = firm()
+        client = chat_app(FakeApi({}, brain), ANNA).test_client()
+        listed = client.get("/chat/api/processes").get_json()["processes"][0]
+        r = client.get(f"/chat/api/processes/{listed['id']}")
+        assert r.status_code == 200 and r.headers["Cache-Control"] == "no-store"
+        assert r.get_json()["name"] == "Neues Mandat eröffnen"
+        assert [s["title"] for s in r.get_json()["steps"]] == ["Konfliktprüfung", "Mandatsvereinbarung entwerfen",
+                                                               "Unterzeichnen lassen"]
+
+    def test_a_process_the_person_does_not_see_is_404_with_a_sentence(self):
+        r = chat_app(FakeApi({}, firm()), ANNA).test_client().get("/chat/api/processes/N999")
+        assert r.status_code == 404 and r.get_json()["reason"] == "process_unknown" and r.get_json()["text"]
+
     def test_nobody_signed_in_is_404(self):
-        assert chat_app(FakeApi({}, firm()), None).test_client().get("/chat/api/processes").status_code == 404
+        client = chat_app(FakeApi({}, firm()), None).test_client()
+        assert client.get("/chat/api/processes").status_code == 404
+        assert client.get("/chat/api/processes/N000").status_code == 404
 
     def test_a_brain_that_does_not_answer_is_one_plain_sentence(self):
         brain = firm()
         brain.fail = 503
-        r = chat_app(FakeApi({}, brain), ANNA).test_client().get("/chat/api/processes")
-        assert r.status_code == 503 and r.get_json()["reason"] == "processes_unavailable"
-        assert "Abläufe" in r.get_json()["text"]
+        client = chat_app(FakeApi({}, brain), ANNA).test_client()
+        for path in ("/chat/api/processes", "/chat/api/processes/N000"):
+            r = client.get(path)
+            assert r.status_code == 503 and r.get_json()["reason"] == "processes_unavailable"
+            assert "Abläufe" in r.get_json()["text"]
 
     def test_off_with_the_chat(self):
         from test_agents_view import make_app
 
-        assert make_app(FakeApi({}, firm()), ANNA).test_client().get("/chat/api/processes").status_code == 404
+        client = make_app(FakeApi({}, firm()), ANNA).test_client()
+        assert client.get("/chat/api/processes").status_code == 404
+        assert client.get("/chat/api/processes/N000").status_code == 404
