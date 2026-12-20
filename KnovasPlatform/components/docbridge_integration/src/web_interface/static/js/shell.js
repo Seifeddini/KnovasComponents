@@ -242,7 +242,9 @@
             if (g.add) { var plus = button('', 'ss-add', g.add); plus.title = g.title + ' hinzufügen'; plus.setAttribute('aria-label', plus.title); plus.appendChild(icon('plus')); head.appendChild(plus); }
             box.appendChild(head);
             g.items.forEach(function (p) {
+                if (p.header) { box.appendChild(el('div', p.name, 'ss-site')); return; }
                 var b = p.open ? button('', 'ss-item', p.open) : el('div', null, 'ss-item');
+                if (p.child) b.classList.add('ss-child');
                 if (p.kind) { b.classList.add('kl-' + p.kind); b.appendChild(icon(p.kind)); }
                 b.appendChild(el('span', p.name)); b.title = p.name;
                 if (p.count !== undefined) b.appendChild(el('span', String(p.count), 'ss-count'));
@@ -640,9 +642,8 @@
     }
     function sitePart(site) {
         var row = siteRow(site, 'knovas_link');
-        return { name: 'Knovas Link · ' + site.site, kind: 'backend', state: row ? STATE[row.state] || 'off' : 'wait', joined: true,
-                 sub: site.behind.length ? 'dahinter: ' + site.behind.map(function (b) { return KIND_NAME[b.kind] || b.name; }).join(', ')
-                                         : 'einzige Verbindung des Standorts nach aussen',
+        return { name: 'Knovas Link', kind: 'backend', state: row ? STATE[row.state] || 'off' : 'wait', joined: true,
+                 sub: 'einzige Verbindung des Standorts zu Knovas',
                  open: function () { if (row) go('#builder/indexierung/quellen/reg-' + row.id); else siteCard(site); } };
     }
     function flowLines(ul, flows, lead) {
@@ -673,12 +674,6 @@
         k.content.appendChild(el('p', 'Gelesen aus dem Brain. Neues am Aufbau zuerst dort eintragen.', 'bb-muted'));
         k.bar.appendChild(button('Schliessen', 'bb-btn', closeCard));
     }
-    function inBrain(c) {                                                // the registry row is drawn inside a site's card
-        return ((linkMap && linkMap.sites) || []).some(function (site) {
-            return (c.kind === 'knovas_link' && siteRow(site, 'knovas_link') === c) ||
-                   site.behind.some(function (b) { return b.kind === c.kind && siteRow(site, b.kind) === c; });
-        });
-    }
     // One entry per card: {name, sub, kind: frontend|backend, state: ok|warn|bad|off|live|wait, sealed, joined, open}
     function parts() {
         var comps = data.components || [], sources = data.sources || [], into = [], out = [], used = {};
@@ -687,15 +682,42 @@
         // The Knovas Connector of this Platform (it reads the file shares); a click opens its windows (SS-1718).
         if (data.local && data.local.knovas_connector) into.push({ name: 'Knovas Connector', kind: 'backend', state: 'ok', joined: true,
             sub: 'Dateiablagen · Indexierung', open: function () { go('#builder/indexierung/lauf'); } });
-        ((linkMap && linkMap.sites) || []).forEach(function (site) { into.push(sitePart(site)); });
-        comps.forEach(function (c) {
-            if (inBrain(c)) { sources.forEach(function (s) { if (s.component === c.id) used[s.key] = true; }); return; }
+        // Each site as a small tree (Siran, 20 Dec 2026): the site, its Knovas Link (the one line to the Brain), the
+        // components behind Link under it. The Brain names the site and what is behind Link; the registry adds the live
+        // state and any component that runs behind this Link but is not described in the Brain yet.
+        var placed = {}, brainOn = linkMap && linkMap.brain;
+        var regPart = function (c, child) {
+            placed[c.id] = true;
             sources.forEach(function (s) { if (s.component === c.id) used[s.key] = true; });
-            // Registered, but not described in the Brain yet: shown on its own, and the card says so.
-            into.push({ name: c.kind === 'knovas_link' ? 'Knovas Link' + (c.site ? ' · ' + c.site : '') : compName(c),
-                        sub: linkMap && linkMap.brain ? compWhat(c, sources) + ' · noch nicht im Brain' : compWhat(c, sources),
-                        kind: 'backend', state: STATE[c.state] || 'off', joined: true, open: function () { go('#builder/indexierung/zustand/reg-' + c.id); } });
+            return { name: c.kind === 'knovas_link' ? 'Knovas Link' : compName(c), child: child,
+                     sub: brainOn ? compWhat(c, sources) + ' · noch nicht im Brain' : compWhat(c, sources),
+                     kind: 'backend', state: STATE[c.state] || 'off', joined: !child,
+                     open: function () { go('#builder/indexierung/zustand/reg-' + c.id); } };
+        };
+        var regChildren = function (link) {
+            return link ? comps.filter(function (c) { return c.parent_id === link.id && !placed[c.id]; }) : [];
+        };
+        ((linkMap && linkMap.sites) || []).forEach(function (site) {
+            var row = siteRow(site, 'knovas_link');
+            into.push({ header: true, name: site.site, sub: 'Standort' + (site.name && site.name !== site.site ? ' · ' + site.name : '') });
+            if (row) placed[row.id] = true;
+            into.push(sitePart(site));
+            site.behind.forEach(function (b) {
+                var r = siteRow(site, b.kind);
+                if (r) { placed[r.id] = true; sources.forEach(function (s) { if (s.component === r.id) used[s.key] = true; }); }
+                into.push({ name: KIND_NAME[b.kind] || b.name, child: true, kind: 'backend', joined: false,
+                            state: r ? STATE[r.state] || 'off' : 'wait', sub: behindWhat(b) + (r ? '' : ' · nicht registriert'),
+                            open: function () { if (r) go('#builder/indexierung/zustand/reg-' + r.id); else siteCard(site); } });
+            });
+            regChildren(row).forEach(function (c) { into.push(regPart(c, true)); });
         });
+        // A Knovas Link the Brain does not describe yet: the same tree, from the registry alone.
+        comps.filter(function (c) { return c.kind === 'knovas_link' && !placed[c.id]; }).forEach(function (link) {
+            into.push({ header: true, name: link.site || 'Standort', sub: 'Standort' });
+            into.push(regPart(link, false));
+            regChildren(link).forEach(function (c) { into.push(regPart(c, true)); });
+        });
+        comps.forEach(function (c) { if (!placed[c.id]) into.push(regPart(c, false)); });
         // A source no component serves yet is not on the map: it does not run (only what really exists).
 
         (signed || []).forEach(function (c) {
@@ -724,8 +746,13 @@
         k.bar.appendChild(button('Schliessen', 'bb-btn', closeCard));
     }
     function partNode(p, i) {
+        if (p.header) {                                                     // a site: a heading over its Link, no card
+            var hd = el('div', null, 'kl-site'); hd.style.setProperty('--i', i);
+            hd.appendChild(el('strong', p.name)); hd.appendChild(el('span', p.sub)); return hd;
+        }
         var n = p.open ? button('', '', p.open) : el('div');
-        n.className = 'kl-part kl-' + p.kind + ' kl-is-' + p.state + (p.joined ? '' : ' kl-apart') + (p.away ? ' kl-away' : '');
+        n.className = 'kl-part kl-' + p.kind + ' kl-is-' + p.state + (p.joined || p.child ? '' : ' kl-apart') + (p.away ? ' kl-away' : '')
+            + (p.child ? ' kl-child' : '');
         n.style.setProperty('--i', i);
         n.title = p.name + ' · ' + p.sub;
         var tile = el('span', null, 'kl-tile'); tile.appendChild(icon(p.kind)); n.appendChild(tile);
