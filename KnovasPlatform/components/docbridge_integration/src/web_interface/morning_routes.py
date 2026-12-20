@@ -68,7 +68,8 @@ def install_morning(app: Flask, view: Dict[str, Any], *, environ=None) -> Option
         conn = connect()
         try:
             used = morning.signed_in(conn)
-            return [u for u in UserRepository(conn).list_all() if str(u.id) in used]
+            users = [u for u in UserRepository(conn).list_all() if str(u.id) in used]
+            return sorted(users, key=lambda u: not is_admin(u))       # one after another, administrators first
         finally:
             conn.close()
 

@@ -1,0 +1,51 @@
+id: demotag
+version: 1
+description: ontology/generated/demotag.json (from demotag.yaml) -> Termin and Frist of the demo day, for the people's Morgenbrief.
+edit_policy: source_owned
+freshness:
+  window: 30 d
+deletion_guard:
+  max_retire_share: 1.0
+source:
+  extractor: json_file
+  path: ontology/generated/demotag.json
+  select: data.termine[?key]
+  as: x
+  also:
+  - extractor: json_file
+    path: ontology/generated/demotag.json
+    select: data.fristen[?key]
+emits:
+- type: Termin
+  identify: [key]
+  key: x.zeit && x.key || null
+  name: left(str(x.name), `500`)
+  facts:
+    beginn: {value: x.beginn, priority: 10}
+    zeit: {value: x.zeit, priority: 10}
+    ende: {value: x.ende, priority: 10}
+    terminart: {value: x.terminart, priority: 10}
+    betreff: {value: x.betreff, priority: 10}
+    ort: {value: x.ort, priority: 10}
+    source: {value: "'Demo-Tag'", priority: 10}
+  relations:
+  - {relation: termin_von, to_type: Akte, to_key: "x.akte && [x.akte] || `[]`"}
+  - {relation: teilnehmer, to_type: Mitarbeiter, to_key: x.teilnehmer}
+- type: Frist
+  identify: [key]
+  key: x.datum && x.key || null
+  name: left(str(x.name), `500`)
+  description: "join('', [str(x.fristart), ' am ', str(x.datum), ': ', str(x.text)])"
+  facts:
+    datum: {value: x.datum, priority: 10}
+    fristart: {value: x.fristart, priority: 10}
+    text: {value: x.text, priority: 10}
+    erledigt: {value: "'nein'", priority: 10}
+    erfasst_am: {value: x.erfasst_am, priority: 10}
+    rot: {value: "'ja'", priority: 10}
+    verpasst: {value: "'nein'", priority: 10}
+    kontroll_schritt: {value: "'überwacht'", priority: 10}
+    source: {value: "'Demo-Tag'", priority: 10}
+  relations:
+  - {relation: frist_von, to_type: Akte, to_key: "[x.akte]"}
+  - {relation: verantwortlich, to_type: Mitarbeiter, to_key: "[x.verantwortlich]"}
