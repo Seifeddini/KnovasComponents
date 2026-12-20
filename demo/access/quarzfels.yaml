@@ -19,6 +19,7 @@ groups:
   - {name: Akte 2024-017, parent: admin}      # Informationsschranke: alle ausser Nadia Marti
   - {name: Akte 2024-055, parent: admin}      # Sperrakte FINMA: Steiner, Keller, Bär
   - {name: Akte 2024-112, parent: admin}      # Sperrakte Seehalde: Steiner, Frei, Bär, Lombardi
+  - {name: Vertrauliche Akte 2026-901, parent: admin}   # neue Akte, mit Rechten angelegt: Bär, Steiner, Zimmermann
 
 # Stored documents (the Core's document store) of a rule with `documents: true`: the documents filed
 # on its Dokument nodes, and the documents whose pointer is the node's `pfad` fact.
@@ -70,10 +71,10 @@ type_rules:
 # Not sent to the Core by this tool: checked against the groups above and copied into the result
 # for the tool that provisions people and agents.
 people:
-  - {kuerzel: MB, name: Dr. iur. Markus Bär, email: mb@quarzfels.example, groups: [Partner, admin, Akte 2024-017, Akte 2024-055, Akte 2024-112]}
-  - {kuerzel: AS, name: lic. iur. Anna Steiner, email: as@quarzfels.example, groups: [Partner, Akte 2024-017, Akte 2024-055, Akte 2024-112]}
+  - {kuerzel: MB, name: Dr. iur. Markus Bär, email: mb@quarzfels.example, groups: [Partner, admin, Akte 2024-017, Akte 2024-055, Akte 2024-112, Vertrauliche Akte 2026-901]}
+  - {kuerzel: AS, name: lic. iur. Anna Steiner, email: as@quarzfels.example, groups: [Partner, Akte 2024-017, Akte 2024-055, Akte 2024-112, Vertrauliche Akte 2026-901]}
   - {kuerzel: PW, name: Dr. iur. Patrick Wyss, email: pw@quarzfels.example, groups: [Partner, Akte 2024-017]}
-  - {kuerzel: LZ, name: MLaw Luca Zimmermann, email: lz@quarzfels.example, groups: [Anwaltschaft, Akte 2024-017]}
+  - {kuerzel: LZ, name: MLaw Luca Zimmermann, email: lz@quarzfels.example, groups: [Anwaltschaft, Akte 2024-017, Vertrauliche Akte 2026-901]}
   - {kuerzel: SK, name: MLaw Sophie Keller, email: sk@quarzfels.example, groups: [Anwaltschaft, Akte 2024-017, Akte 2024-055]}
   - {kuerzel: JF, name: MLaw Jonas Frei, email: jf@quarzfels.example, groups: [Anwaltschaft, Akte 2024-017, Akte 2024-112]}
   - {kuerzel: EH, name: MLaw Elena Hofmann, email: eh@quarzfels.example, groups: [Anwaltschaft, Akte 2024-017]}
@@ -89,7 +90,7 @@ people:
 agents:
   - id: AGENT-knovas-thread-runtime
     role: reader
-    groups: [Partner, Sekretariat, Buchhaltung, Akte 2024-017, Akte 2024-055, Akte 2024-112, everyone]
+    groups: [Partner, Sekretariat, Buchhaltung, Akte 2024-017, Akte 2024-055, Akte 2024-112, Vertrauliche Akte 2026-901, everyone]
   - id: AGENT-knovas-orchestrator
     role: reader
-    groups: [Partner, Sekretariat, Buchhaltung, Akte 2024-017, Akte 2024-055, Akte 2024-112, everyone]
+    groups: [Partner, Sekretariat, Buchhaltung, Akte 2024-017, Akte 2024-055, Akte 2024-112, Vertrauliche Akte 2026-901, everyone]

@@ -1,0 +1,127 @@
+# Protected demo nodes for both demo tenants (mini Peter, 21 Dec 2026). Created by the access control thread's
+# tool with required_groups from the first write (brain-runner cannot pass groups). Brain-native: no mapping holds
+# them. Every node gets a `key` fact with the key below and a `source` fact "Demo: vertraulich". Edges by key.
+# Dates are for the demo day Monday 2026-12-21.
+
+quarzfels:   # tenant 817f2330
+  group: "Vertrauliche Akte 2026-901"      # members: Markus Bär (mb), Anna Steiner (as), Luca Zimmermann (lz)
+  # must NOT see it: Nadia Marti (nm), the Sekretariat (rg, ms, cl), everyone else
+  nodes:
+  - type: Akte
+    key: "2026-901"
+    name: "2026-901 Bergkristall Holding AG, Übernahme der Quarzit Industrie AG (vertraulich)"
+    facts:
+      aktenzeichen: "2026-901"
+      bezeichnung: "Bergkristall Holding AG, Übernahme der Quarzit Industrie AG (vertraulich)"
+      status: offen
+      eroeffnet_am: "2026-12-07"
+      streitwert: "CHF 18'400'000"
+      honoraransatz: "420"
+      sperrakte: ja
+      schranke: nein
+      bemerkung: "Vertraulich bis zur Unterzeichnung. Nur das Mandatsteam."
+      offene_fristen: "2"
+      naechste_frist: "2026-12-23"
+      naechste_frist_art: Vertragsfrist
+      ampel: rot
+      annahme_schritt: Angenommen
+    edges:
+    - {relation: verantwortlich, to_type: Mitarbeiter, to_key: MA-MB}
+    - {relation: sachbearbeitung, to_type: Mitarbeiter, to_key: MA-AS}
+    - {relation: mandatsteam, to_type: Mitarbeiter, to_key: MA-MB}
+    - {relation: mandatsteam, to_type: Mitarbeiter, to_key: MA-AS}
+    - {relation: mandatsteam, to_type: Mitarbeiter, to_key: MA-LZ}
+  - type: Frist
+    key: FR-9901
+    name: "Vertragsfrist 23.12.2026: Exklusivität läuft ab (2026-901)"
+    description: "Vertragsfrist am 2026-12-23: Die Exklusivität mit der Verkäuferin läuft ab; bis dann muss der Kaufvertrag unterzeichnet oder die Frist verlängert sein."
+    facts: {datum: "2026-12-23", fristart: Vertragsfrist, text: "Exklusivität läuft ab: Kaufvertrag unterzeichnen oder Verlängerung vereinbaren", erledigt: nein, erfasst_am: "2026-12-07", rot: ja, verpasst: nein}
+    edges:
+    - {relation: frist_von, to_type: Akte, to_key: "2026-901"}
+    - {relation: verantwortlich, to_type: Mitarbeiter, to_key: MA-MB}
+  - type: Frist
+    key: FR-9902
+    name: "Wiedervorlage 22.12.2026: Bericht Due Diligence an die Mandantin (2026-901)"
+    description: "Wiedervorlage am 2026-12-22: Der Bericht zur Due Diligence geht an die Mandantin."
+    facts: {datum: "2026-12-22", fristart: Wiedervorlage, text: "Bericht Due Diligence an die Mandantin senden", erledigt: nein, erfasst_am: "2026-12-14", rot: ja, verpasst: nein}
+    edges:
+    - {relation: frist_von, to_type: Akte, to_key: "2026-901"}
+    - {relation: verantwortlich, to_type: Mitarbeiter, to_key: MA-LZ}
+  - type: Termin
+    key: TE-9901
+    name: "Verhandlung Kaufvertrag Quarzit Industrie AG (2026-901)"
+    facts: {beginn: "2026-12-21", zeit: "14:00", ende: "16:00", terminart: Besprechung, betreff: "Verhandlung Kaufvertrag mit der Verkäuferin und ihren Anwälten", ort: "Sitzungszimmer 1"}
+    edges:
+    - {relation: termin_von, to_type: Akte, to_key: "2026-901"}
+    - {relation: teilnehmer, to_type: Mitarbeiter, to_key: MA-MB}
+    - {relation: teilnehmer, to_type: Mitarbeiter, to_key: MA-AS}
+    - {relation: teilnehmer, to_type: Mitarbeiter, to_key: MA-LZ}
+  - type: Dokument
+    key: DOK-99001
+    name: "Term Sheet Übernahme Quarzit Industrie AG"
+    facts: {doktyp: Vertrag, bezeichnung: "Term Sheet Übernahme Quarzit Industrie AG, unterzeichnet", dateiname: "2026-901_Term-Sheet.pdf", erstellt_am: "2026-12-09", lesbar: ja}
+    edges:
+    - {relation: dokument_von, to_type: Akte, to_key: "2026-901"}
+    - {relation: erstellt_von, to_type: Mitarbeiter, to_key: MA-AS}
+  - type: Dokument
+    key: DOK-99002
+    name: "Entwurf Aktienkaufvertrag, Fassung 3"
+    facts: {doktyp: Entwurf, bezeichnung: "Entwurf Aktienkaufvertrag, Fassung 3 mit Änderungen der Gegenseite", dateiname: "2026-901_SPA_Entwurf_v3.docx", erstellt_am: "2026-12-18", lesbar: ja}
+    edges:
+    - {relation: dokument_von, to_type: Akte, to_key: "2026-901"}
+    - {relation: erstellt_von, to_type: Mitarbeiter, to_key: MA-LZ}
+
+arvenhof:    # tenant b320a353
+  sets:
+  - group: "Vertrauliche Mandate"          # members: Beat Steiner (bs), Claudia Wyss (cw) only
+    nodes:
+    - type: Mandant
+      key: KD-2901
+      name: "Familie Ammann, Nachfolge Schreinerei (vertraulich)"
+      facts: {art: Privatperson, inhaber: "Hans Ammann", inhaber_alter: "63", plz: "8400", ort: "Winterthur", kunde_seit: "2026-11-02"}
+    - type: Mandat
+      key: MDT-1901
+      name: "Familie Ammann: Nachfolge und Verkauf der Schreinerei Ammann GmbH (vertraulich)"
+      facts: {leistungen: "Unternehmensbewertung, Nachfolgeplanung, Steuern", honorarform: Aufwand, status: aktiv, seit: "2026-11-02", mandatsvereinbarung_vom: "2026-11-05", wert_zum_ansatz_chf: "6240.00", fakturiert_chf: "0.00", nicht_fakturiert_ueber_60_tage_chf: "0.00"}
+      edges:
+      - {relation: mandat_von, to_type: Mandant, to_key: KD-2901}
+      - {relation: mandatsleitung, to_type: Mitarbeiter, to_key: MA-BS}
+      - {relation: sachbearbeitung, to_type: Mitarbeiter, to_key: MA-CW}
+    - type: Auftrag
+      key: AUF-1901-Unternehmensbewertung-2026
+      name: "Unternehmensbewertung Schreinerei Ammann GmbH 2026"
+      facts: {art: Unternehmensbewertung, jahr: "2026", schritt: "In Bearbeitung", zieltermin: "2026-12-23", stunden_bisher: "26.0"}
+      edges:
+      - {relation: auftrag_von, to_type: Mandat, to_key: MDT-1901}
+      - {relation: verantwortlich, to_type: Mitarbeiter, to_key: MA-CW}
+    - type: Auftrag
+      key: AUF-1901-Steuerruling-2026
+      name: "Steuerruling Nachfolge Ammann 2026"
+      facts: {art: Steuerruling, jahr: "2026", schritt: "Review Mandatsleitung", zieltermin: "2026-12-22", stunden_bisher: "9.5"}
+      edges:
+      - {relation: auftrag_von, to_type: Mandat, to_key: MDT-1901}
+      - {relation: verantwortlich, to_type: Mitarbeiter, to_key: MA-CW}
+  - group: "Lohn"                          # members: Petra Koch (pk); Mandatsleitung and Partner above it
+    new_type:
+      name: Lohnlauf
+      description: "Der Lohnlauf eines Monats für einen Kunden: Anzahl Mitarbeitende, Bruttolohnsumme, Stand und Auszahlung."
+      key_pattern: '^LL-[0-9]+-[0-9]{4}-[0-9]{2}$'
+      attributes:
+        key: "Der Schlüssel des Lohnlaufs: LL-<Mandat>-<Jahr>-<Monat>."
+        source: "Woher der Eintrag stammt."
+        monat: "Der Lohnmonat (Jahr-Monat)."
+        mitarbeitende: "Anzahl Mitarbeitende im Lohnlauf."
+        bruttolohnsumme_chf: "Bruttolohnsumme des Monats in CHF."
+        status: "Stand des Lohnlaufs, zum Beispiel Stunden fehlen, Freigabe Kunde ausstehend, Bereit zur Auszahlung, Ausbezahlt."
+        auszahlung_am: "Tag der Auszahlung."
+        bemerkung: "Besonderheiten dieses Lohnlaufs."
+    new_relations:
+    - {name: lohnlauf_von, domain: [Lohnlauf], range: [Mandat], reason: "Der Lohnlauf gehört zum Mandat."}
+    - {name: lohnlauf_durch, domain: [Lohnlauf], range: [Mitarbeiter], reason: "Wer den Lohnlauf macht."}
+    nodes:   # every node: edges lohnlauf_von -> Mandat <mandat>, lohnlauf_durch -> Mitarbeiter MA-PK
+    - {type: Lohnlauf, key: LL-1001-2026-12, mandat: MDT-1001, name: "Lohnlauf Dezember 2026, Schreinerei Ammann GmbH", facts: {monat: "2026-12", mitarbeitende: "9", bruttolohnsumme_chf: "58'420.00", status: "Freigabe Kunde ausstehend", auszahlung_am: "2026-12-23", bemerkung: "13. Monatslohn enthalten"}}
+    - {type: Lohnlauf, key: LL-1002-2026-12, mandat: MDT-1002, name: "Lohnlauf Dezember 2026, Malergeschäft Brändli AG", facts: {monat: "2026-12", mitarbeitende: "14", bruttolohnsumme_chf: "96'310.00", status: "Bereit zur Auszahlung", auszahlung_am: "2026-12-23", bemerkung: "13. Monatslohn enthalten"}}
+    - {type: Lohnlauf, key: LL-1003-2026-12, mandat: MDT-1003, name: "Lohnlauf Dezember 2026, Gartenbau Fehr GmbH", facts: {monat: "2026-12", mitarbeitende: "6", bruttolohnsumme_chf: "31'870.00", status: "Stunden fehlen", auszahlung_am: "2026-12-23", bemerkung: "Stundenrapporte von zwei Aushilfen fehlen"}}
+    - {type: Lohnlauf, key: LL-1005-2026-12, mandat: MDT-1005, name: "Lohnlauf Dezember 2026, Physiotherapie Meili GmbH", facts: {monat: "2026-12", mitarbeitende: "5", bruttolohnsumme_chf: "34'650.00", status: "Bereit zur Auszahlung", auszahlung_am: "2026-12-23"}}
+    - {type: Lohnlauf, key: LL-1006-2026-12, mandat: MDT-1006, name: "Lohnlauf Dezember 2026, IT-Dienstleistungen Rüegg AG", facts: {monat: "2026-12", mitarbeitende: "11", bruttolohnsumme_chf: "104'980.00", status: "Freigabe Kunde ausstehend", auszahlung_am: "2026-12-23", bemerkung: "Bonus für drei Personen, Quellensteuer prüfen"}}
+    - {type: Lohnlauf, key: LL-1007-2026-12, mandat: MDT-1007, name: "Lohnlauf Dezember 2026, Getränkehandel Nef AG", facts: {monat: "2026-12", mitarbeitende: "8", bruttolohnsumme_chf: "49'260.00", status: "Ausbezahlt", auszahlung_am: "2026-12-18"}}

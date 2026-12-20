@@ -196,8 +196,20 @@ class FakeCore:
                 return Response(409, {"error_code": "group_not_empty"})
             del self.groups[gid]
             return Response(204)
+        if path == "secured/graph/node-types" and method == "POST":
+            ids = self.resolve_groups(body.get("required_groups") or [])
+            tid = self.node_type(body["name"])
+            self.attrs[tid] = {}
+            self.type_groups = {**getattr(self, "type_groups", {}), tid: ids}
+            return Response(201, {"node_type": {"id": tid, "name": body["name"], "access_group_ids": ids}})
         if path == "secured/graph/node-types":
-            return Response(200, {"node_types": [{"id": tid, "name": name} for name, tid in self.types.items()]})
+            return Response(200, {"node_types": [{"id": tid, "name": name,
+                                                  "access_group_ids": getattr(self, "type_groups", {}).get(tid, [])}
+                                                 for name, tid in self.types.items()]})
+        if path.startswith("secured/graph/node-types/") and path.endswith("/schema") and method == "POST":
+            aid = self.new_id()
+            self.attrs[parts[-2]][aid] = body["name"]
+            return Response(201, {"attribute": {"id": aid, "name": body["name"]}})
         if path.startswith("secured/graph/node-types/") and path.endswith("/schema"):
             return Response(200, {"attributes": [{"id": a, "name": n} for a, n in self.attrs[parts[-2]].items()]})
         if path == "secured/graph/nodes" and method == "GET":
@@ -1076,3 +1088,44 @@ def test_refill_puts_the_backup_facts_back_on_a_node_that_lost_them(graph, tmp_p
     assert pictures(fake) == before
     fake.calls.clear()
     assert rf.main(["apply", *argv], core=core) == 0 and fake.writes() == []
+
+
+PROTECTED = {"plan": {"sets": [
+    {"group": "Akte 2024-017", "nodes": [
+        {"type": "Akte", "key": "2026-901", "name": "2026-901 Geheim", "facts": {"status": "offen"},
+         "edges": [{"relation": "akte_von", "to_type": "Mandat", "to_key": "MDT-9"}]},
+        {"type": "Frist", "key": "FR-9901", "name": "Frist geheim", "description": "d", "facts": {"datum": "2026-12-23"},
+         "edges": [{"relation": "frist_von", "to_type": "Akte", "to_key": "2026-901"}]}]},
+    {"group": "Buchhaltung",
+     "new_type": {"name": "Lohnlauf", "description": "Der Lohnlauf", "attributes": {"key": "Schlüssel", "monat": "Monat"}},
+     "nodes": [{"type": "Lohnlauf", "key": "LL-1", "name": "Lohnlauf 1", "facts": {"monat": "2026-12"}, "mandat": "MDT-9"}]},
+]}}
+
+
+def test_protected_nodes_are_created_with_their_groups_once(world, tmp_path, capsys):
+    import protected_nodes as pn
+
+    fake, plan, ids = world
+    fake.node_type("Mitarbeiter")
+    mandat, pk = fake.node("Mandat", "MDT-9"), fake.node("Mitarbeiter", "MA-PK")
+    assert run(fake, "apply", "--plan", str(plan), "--out", "r.json", "--no-recreate") in (0, 1)
+    f = tmp_path / "protected.yaml"
+    f.write_text(yaml.safe_dump(PROTECTED, allow_unicode=True), encoding="utf-8")
+    core = da.Core("https://core.invalid", fake, rate=1e9, sleep=lambda s: None)
+    argv = ["--plan", str(plan), "--file", str(f)]
+    capsys.readouterr()
+    assert pn.main(["check", *argv], core=core) == 1
+    assert pn.main(["apply", *argv], core=core) == 0
+    out = capsys.readouterr().out
+    assert "failed: 0" in out
+    akte, frist, lauf = fake.by_key("2026-901"), fake.by_key("FR-9901"), fake.by_key("LL-1")
+    assert fake.nodes[akte]["access_group_ids"] == groups_of(fake, "Akte 2024-017") == fake.nodes[frist]["access_group_ids"]
+    assert fake.nodes[lauf]["access_group_ids"] == groups_of(fake, "Buchhaltung")
+    assert fake.type_groups[fake.types["Lohnlauf"]] == groups_of(fake, "Buchhaltung")
+    pairs = {(e["node_lo"], e["relation"], e["node_hi"]) for e in fake.edges}
+    assert {(akte, "akte_von", mandat), (frist, "frist_von", akte), (lauf, "lohnlauf_von", mandat),
+            (lauf, "lohnlauf_durch", pk)} <= pairs
+    assert {f["label"] or "attr" for f in fake.facts[lauf]} == {"key", "attr", "source"} and len(fake.facts[lauf]) == 3
+    fake.calls.clear()
+    assert pn.main(["apply", *argv], core=core) == 0 and fake.writes() == []
+    assert pn.main(["check", *argv], core=core) == 0
