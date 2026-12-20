@@ -32,9 +32,16 @@ class Response:
         return self._data
 
 
+class Crash(BaseException):
+    """The tool's process dies here (not an Exception: nothing in the tool may catch it)."""
+
+
 class FakeCore:
     """The routes of the secure API the tool uses, over plain dicts. `fail` holds answers to give first:
-    (method, path part, status, error_code, times)."""
+    (method, path part, status, error_code, times). With `patch_supported = False` it is a Brain on the graph
+    store: the groups of an existing node cannot be changed, only given at its creation. Deleting a node takes its
+    facts, edges and filings with it. `crash_at` = (method, path part, n, "before" | "after") raises Crash at the
+    n-th such call, before it runs or after it ran (its answer is lost)."""
 
     def __init__(self):
         self.n = 1000
@@ -49,6 +56,14 @@ class FakeCore:
         self.fail: list[list] = []
         self.calls: list[tuple[str, str]] = []
         self.patch_supported = True
+        self.identifiers: dict[str, list[dict]] = {}
+        self.filters: dict[str, list[dict]] = {}
+        self.write_rules: dict[str, list[str]] = {}
+        self.evidence: dict[str, list[dict]] = {}          # fact id -> links
+        self.proposals: list[dict] = []
+        self.refusing_attributes: set[str] = set()         # attribute ids that answer 400 to any value
+        self.crash_at: list | None = None
+        self.clock = 0
         self.admin = self.group("tenant-admin", None, is_admin=True)
         self.everyone = self.group("everyone", None, is_everyone=True)
 
@@ -73,18 +88,55 @@ class FakeCore:
              label: bool = True) -> str:
         nid = self.new_id()
         tid = self.types[type_name]
-        self.nodes[nid] = {"id": nid, "name": name or key, "node_type_id": tid, "access_group_ids": []}
+        self.nodes[nid] = self.node_row(nid, name or key, tid)
         key_attr = next(a for a, n in self.attrs[tid].items() if n == "key")
-        rows = [{"id": self.new_id(), "node_id": nid, "attribute_id": key_attr, "label": "key" if label else None,
-                 "value": key, "curation_status": "confirmed"}]
+        self.facts[nid] = [self.fact_row(nid, key, attribute_id=key_attr, label="key" if label else None)]
         for fact, value in (facts or {}).items():
-            rows.append({"id": self.new_id(), "node_id": nid, "attribute_id": None, "label": fact, "value": value,
-                         "curation_status": "confirmed"})
-        self.facts[nid] = rows
+            self.facts[nid].append(self.fact_row(nid, value, label=fact))
         return nid
 
-    def edge(self, src: str, relation: str, dst: str) -> None:
-        self.edges.append({"id": self.new_id(), "node_lo": src, "node_hi": dst, "relation": relation})
+    def tick(self) -> str:
+        self.clock += 1
+        return f"2026-12-01T10:00:00.{self.clock:06d}+00:00"
+
+    def node_row(self, nid, name, tid, description=None, groups=()) -> dict:
+        return {"id": nid, "name": name, "node_type_id": tid, "description": description, "valid_to": None,
+                "derived_from_filter_id": None, "access_group_ids": sorted(groups), "created_at": self.tick()}
+
+    def fact_row(self, nid, value, attribute_id=None, label=None, **more) -> dict:
+        return {"id": self.new_id(), "node_id": nid, "attribute_id": attribute_id, "label": label, "value": value,
+                "curation_status": "manual", "confidence": None, "valid_from": None, "valid_to": None,
+                "provenance_pointer": None, "provenance_chunk_id": None, "access_group_ids": [],
+                "created_at": self.tick(), **more}
+
+    def fact(self, nid: str, label: str, value, **more) -> dict:
+        row = self.fact_row(nid, value, label=label, **more)
+        self.facts[nid].append(row)
+        return row
+
+    def edge(self, src: str, relation: str, dst: str, groups=()) -> str:
+        eid = self.new_id()
+        self.edges.append({"id": eid, "node_lo": src, "node_hi": dst, "relation": relation, "edge_source": "manual",
+                           "source_fact_id": None, "source_filter_id": None, "access_group_ids": sorted(groups)})
+        return eid
+
+    def by_key(self, key: str) -> str:
+        """The id of the node whose key fact is `key`."""
+        return next(nid for nid, rows in self.facts.items() if nid in self.nodes
+                    and any((r["label"] == "key" or r["attribute_id"]) and r["value"] == key for r in rows))
+
+    def picture(self, node_id: str) -> dict:
+        """A node as a reader sees it, without ids: what a re-creation must leave the same."""
+        node = self.nodes[node_id]
+        key_of = lambda nid: next(r["value"] for r in self.facts[nid] if r["label"] == "key" or r["attribute_id"])  # noqa: E731
+        return {"name": node["name"], "type": node["node_type_id"], "description": node["description"],
+                "valid_to": node["valid_to"],
+                "facts": [(r["attribute_id"], r["label"], r["value"], r["valid_from"], r["valid_to"], r["curation_status"],
+                           r["provenance_pointer"], tuple(r["access_group_ids"])) for r in self.facts[node_id]],
+                "edges": sorted((e["relation"], key_of(e["node_lo"]), key_of(e["node_hi"]), tuple(e["access_group_ids"]))
+                                for e in self.edges if node_id in (e["node_lo"], e["node_hi"])),
+                "filings": sorted(self.assignments.get(node_id, [])),
+                "write_rule": self.write_rules.get(node_id, [])}
 
     def document(self, pointer: str, groups=(), folder: str = "__acl_folder_none__") -> None:
         self.documents[pointer] = {"pointer": pointer, "pointers": [pointer], "document_uuid": self.new_id(),
@@ -94,6 +146,14 @@ class FakeCore:
     def request(self, method, url, params=None, json=None, timeout=None):  # noqa: A002 - requests' own name
         path = urlparse(url).path.lstrip("/")
         self.calls.append((method, path))
+        crash = self.crash_at
+        if crash and crash[0] == method and crash[1] in path:
+            crash[2] -= 1
+            if crash[2] == 0:
+                self.crash_at = None
+                if crash[3] == "after":
+                    self.route(method, path, params or {}, json or {})
+                raise Crash()
         for rule in self.fail:
             if rule[0] == method and rule[1] in path and rule[4] > 0:
                 rule[4] -= 1
@@ -139,32 +199,122 @@ class FakeCore:
             return Response(200, {"node_types": [{"id": tid, "name": name} for name, tid in self.types.items()]})
         if path.startswith("secured/graph/node-types/") and path.endswith("/schema"):
             return Response(200, {"attributes": [{"id": a, "name": n} for a, n in self.attrs[parts[-2]].items()]})
-        if path == "secured/graph/nodes":
-            rows = [n for n in self.nodes.values() if n["node_type_id"] == params.get("node_type_id")
-                    and (not params.get("q") or params["q"].lower() in n["name"].lower())]
+        if path == "secured/graph/nodes" and method == "GET":
+            retired = params.get("include_retired") == "true"
+            rows = [n for n in self.nodes.values()
+                    if params.get("node_type_id") in (None, n["node_type_id"])
+                    and (not params.get("q") or params["q"].lower() in n["name"].lower())
+                    and (retired or not n["valid_to"] or n["valid_to"] > "2026-12-20")]
             return Response(200, {"nodes": [dict(n) for n in rows]})
+        if path == "secured/graph/nodes" and method == "POST":
+            ids = self.resolve_groups(body.get("required_groups") or [])
+            if ids is None or body.get("node_type_id") not in self.attrs or not (body.get("name") or "").strip():
+                return Response(404, {"error_code": "not_found"})
+            nid = self.new_id()
+            self.nodes[nid] = self.node_row(nid, body["name"].strip(), body["node_type_id"], body.get("description"), ids)
+            self.facts[nid] = []
+            return Response(201, {"node": dict(self.nodes[nid])})
+        if path.startswith("secured/graph/nodes/") and len(parts) == 5:
+            nid, what = parts[3], parts[4]
+            if nid not in self.nodes:
+                return Response(404, {"error_code": "not_found"})
+            if what == "facts" and method == "GET":
+                return Response(200, {"facts": [dict(f) for f in self.facts[nid]]})
+            if what == "facts" and method == "POST":
+                if "value" not in body or not (body.get("label") or body.get("attribute_id")):
+                    return Response(400, {"error_code": "validation_error"})
+                if body.get("attribute_id") in self.refusing_attributes:
+                    return Response(400, {"error_code": "fact_validation"})
+                ids = self.resolve_groups(body.get("required_groups") or [])
+                row = self.fact_row(nid, body["value"], body.get("attribute_id"), body.get("label"),
+                                    valid_from=body.get("valid_from"), valid_to=body.get("valid_to"),
+                                    provenance_pointer=body.get("provenance_pointer"),
+                                    provenance_chunk_id=body.get("provenance_chunk_id"), access_group_ids=ids)
+                self.facts[nid].append(row)
+                return Response(201, {"fact": dict(row)})
+            if what == "trust":
+                raise AssertionError("the trust of a node's facts is read at .../facts/trust")
+            if what == "knowledge" and method == "POST":
+                if body["pointer"] not in self.assignments.setdefault(nid, []):
+                    self.assignments[nid].append(body["pointer"])
+                return Response(201, {"assignment": {"pointer": body["pointer"], "status": "active"}})
+            if what == "identifiers" and method == "GET":
+                return Response(200, {"identifiers": self.identifiers.get(nid, [])})
+            if what == "filters" and method == "GET":
+                return Response(200, {"filters": self.filters.get(nid, [])})
+            if what == "write-rule" and method == "GET":
+                return Response(200, {"required_write_groups": self.write_rules.get(nid, [])})
+            if what == "write-rule" and method == "PUT":
+                self.write_rules[nid] = self.resolve_groups(body["required_write_groups"])
+                return Response(200, {"required_write_groups": self.write_rules[nid]})
+        if path.startswith("secured/graph/nodes/") and path.endswith("/facts/trust") and method == "GET":
+            rows = []
+            for f in self.facts.get(parts[3], []):
+                links = self.evidence.get(f["id"], [])
+                rows.append({"fact_id": f["id"], "tier": "unverified", "signals": {
+                    "supporting_links": len(links), "contradiction_pressure": 0, "mention_links": 0}})
+            return Response(200, {"trust": rows})
+        if path.startswith("secured/graph/facts/") and path.endswith("/evidence") and method == "GET":
+            return Response(200, {"evidence": self.evidence.get(parts[3], [])})
+        if path.startswith("secured/graph/facts/") and path.endswith("/reject") and method == "POST":
+            row = next((f for rows in self.facts.values() for f in rows if f["id"] == parts[3]), None)
+            if row is None:
+                return Response(404, {"error_code": "not_found"})
+            row["curation_status"] = "rejected"
+            return Response(200, {"fact": dict(row)})
+        if path == "secured/graph/proposals":
+            return Response(200, {"proposals": self.proposals})
         if path.startswith("secured/graph/nodes/") and method == "GET":
             node = self.nodes.get(parts[-1])
             if node is None:
                 return Response(404, {"error_code": "not_found"})
-            return Response(200, {"node": dict(node), "facts": self.facts.get(parts[-1], []),
-                                  "assignments": [{"pointer": p, "status": "active"}
+            return Response(200, {"node": dict(node), "facts": [dict(f) for f in self.facts.get(parts[-1], [])],
+                                  "sections": [],
+                                  "assignments": [{"pointer": p, "status": "active", "chunk_id": None, "section_id": None,
+                                                   "rank": 0.0, "assignment_source": "manual", "source_filter_id": None}
                                                   for p in self.assignments.get(parts[-1], [])]})
+        if path.startswith("secured/graph/nodes/") and method == "DELETE":
+            nid = parts[-1]
+            if nid not in self.nodes:
+                return Response(404, {"error_code": "not_found"})
+            del self.nodes[nid]                                             # DETACH DELETE: everything on it goes
+            self.facts.pop(nid, None)
+            self.assignments.pop(nid, None)
+            self.write_rules.pop(nid, None)
+            self.edges = [e for e in self.edges if nid not in (e["node_lo"], e["node_hi"])]
+            return Response(200, {"status": "success"})
         if path.startswith("secured/graph/nodes/") and method == "PATCH":
-            if not self.patch_supported:
-                return Response(503, {"status": "error", "error_code": "brain_cutover_in_progress"}, {"Retry-After": "0"})
             node = self.nodes.get(parts[-1])
-            ids = self.resolve_groups(body.get("required_groups") or [])
-            if node is None or ids is None:
-                return Response(404, {"error_code": "unknown_group"})
-            node["access_group_ids"] = ids
+            if node is None:
+                return Response(404, {"error_code": "not_found"})
+            if "required_groups" in body:
+                if not self.patch_supported:
+                    return Response(503, {"status": "error", "error_code": "brain_cutover_in_progress"},
+                                    {"Retry-After": "0"})
+                ids = self.resolve_groups(body.get("required_groups") or [])
+                if ids is None:
+                    return Response(404, {"error_code": "unknown_group"})
+                node["access_group_ids"] = ids
+            if "valid_to" in body:
+                node["valid_to"] = body["valid_to"]
             return Response(200, {"node": dict(node)})
         if path == "secured/graph/facts/batch":
             assert len(body["node_ids"]) <= 500
             return Response(200, {"facts_by_node": {n: self.facts[n] for n in body["node_ids"] if n in self.facts}})
-        if path == "secured/graph/edges":
+        if path == "secured/graph/edges" and method == "GET":
             nid = params.get("node_id")
-            return Response(200, {"edges": [e for e in self.edges if nid in (e["node_lo"], e["node_hi"])]})
+            return Response(200, {"edges": [dict(e) for e in self.edges if nid is None or nid in (e["node_lo"], e["node_hi"])]})
+        if path == "secured/graph/edges" and method == "POST":
+            lo, hi, relation = body.get("node_lo"), body.get("node_hi"), body.get("relation")
+            if lo not in self.nodes or hi not in self.nodes:
+                return Response(404, {"error_code": "not_found"})
+            for e in self.edges:
+                if e["relation"] == relation and (e["node_lo"], e["node_hi"]) == (lo, hi):
+                    return Response(409, {"error_code": "conflict"})
+                if e["relation"] == relation and (e["node_lo"], e["node_hi"]) == (hi, lo):
+                    return Response(409, {"error_code": "mutual_edge"})
+            eid = self.edge(lo, relation, hi, self.resolve_groups(body.get("required_groups") or []))
+            return Response(201, {"edge": dict(next(e for e in self.edges if e["id"] == eid))})
         if path == "secured/documents":
             docs = sorted(self.documents.values(), key=lambda d: d["pointer"])
             start = int(params.get("after") or 0)
@@ -388,7 +538,7 @@ def test_a_post_that_ran_before_its_503_is_not_created_twice(world):
 def test_a_store_that_refuses_node_groups_is_seen_at_the_first_write(world, capsys):
     fake, plan, ids = world
     fake.patch_supported = False
-    assert run(fake, "apply", "--plan", str(plan), "--out", "result.json") == 1
+    assert run(fake, "apply", "--plan", str(plan), "--out", "result.json", "--no-recreate") == 1
     patches = [c for c in fake.calls if c[0] == "PATCH"]
     assert len(patches) == 3                                         # one node, three tries, then no other node
     result = read("result.json")
@@ -396,6 +546,7 @@ def test_a_store_that_refuses_node_groups_is_seen_at_the_first_write(world, caps
     assert result["counts"]["documents_set"] == 3                    # the documents are still walled
     out = capsys.readouterr().out
     assert "graph store" in out and "stopped early" in out
+    assert not any(c[0] == "DELETE" for c in fake.calls)             # --no-recreate: no node is created again
 
 
 def test_groups_are_reused_by_name_and_extra_groups_are_left_alone(world):
@@ -526,3 +677,355 @@ def test_path_matching_is_exact_at_folder_boundaries():
     assert index.by_path("root/store/0003/y.docx")[0]["uuid"] == "3"  # the pointer is the end of the path
     assert index.by_path("01/x.docx") == (None, "none")              # not a folder boundary
     assert index.by_path("root/y.docx") == (None, "none")            # only the file name fits: not enough
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# a Brain on the graph store: a node's groups are set by creating the node again
+# ---------------------------------------------------------------------------------------------------------------------
+
+RULE_KEYS = ("2024-017", "FR-1", "RE-1", "DOK-1", "DOK-2", "DOK-4", "RE-2", "RE-3")
+OTHER_KEYS = ("2024-018", "FR-2", "DOK-3", "MDT-1")
+
+
+@pytest.fixture()
+def graph(world):
+    """The world on the graph store, with everything a node can carry: a description, dated, rejected and
+    restricted facts, two facts of one name, the runner's bookkeeping, an edge to a node no rule matches, an edge
+    with a restriction of its own, a filing, an end date and a write rule."""
+    fake, plan, ids = world
+    fake.patch_supported = False
+    partner = fake.group("Altgruppe", fake.admin)
+    mandat = fake.node("Mandat", "MDT-1")
+    fake.nodes[ids["a17"]]["description"] = "Forderung aus Werkvertrag"
+    fake.nodes[ids["f1"]]["valid_to"] = "2027-06-30"
+    fake.fact(ids["a17"], "status", "offen", valid_from="2026-01-05", valid_to="2027-01-01")
+    fake.fact(ids["a17"], "status", "pendent", valid_from="2026-03-01")
+    fake.fact(ids["a17"], "streitwert", "CHF 48000", curation_status="rejected")
+    fake.fact(ids["a17"], "honorar", "CHF 320", access_group_ids=[partner], provenance_pointer="Autodoc/0009/zugewiesen.pdf")
+    for nid in (ids["a17"], ids["r1"], ids["d1"]):
+        fake.fact(nid, "mapping", "praxis", valid_from="2026-11-20")
+        fake.fact(nid, "in_source", "true", valid_from="2026-11-20")
+        fake.fact(nid, "provenance", '{"g":[["praxis",0,"2026-11-20",{"status":"ab12"}]],"m":["praxis"],"v":2}')
+    fake.edge(ids["a17"], "akte_von", mandat)
+    fake.edge(ids["r1"], "geprueft_von", ids["f1"], groups=[partner])
+    fake.write_rules[ids["r1"]] = [partner]
+    return fake, plan, ids
+
+
+def pictures(fake: FakeCore, keys=RULE_KEYS + OTHER_KEYS) -> dict:
+    return {key: fake.picture(fake.by_key(key)) for key in keys}
+
+
+def test_recreate_round_trip_leaves_everything_but_ids_and_groups(graph, tmp_path, capsys):
+    fake, plan, ids = graph
+    before, edges_before, nodes_before = pictures(fake), len(fake.edges), len(fake.nodes)
+    backup = tmp_path / "backup"
+    assert run(fake, "apply", "--plan", str(plan), "--out", "result.json", "--backup-dir", str(backup)) == 0
+    out = capsys.readouterr().out
+    assert "PASS  re-created nodes: 8 of 8" in out and "FAIL" not in out and "Meierhans" not in out
+    assert len([c for c in fake.calls if c[0] == "PATCH" and "valid_to" not in str(c)]) >= 3   # the probe, three tries
+    assert pictures(fake) == before                                  # facts, edges, filings, description, validity
+    assert len(fake.edges) == edges_before and len(fake.nodes) == nodes_before
+    for key in RULE_KEYS:
+        assert fake.by_key(key) not in ids.values()                  # a new node
+    assert fake.nodes[fake.by_key("2024-017")]["access_group_ids"] == groups_of(fake, "Akte 2024-017")
+    assert fake.nodes[fake.by_key("RE-2")]["access_group_ids"] == groups_of(fake, "Anwaltschaft", "Buchhaltung")
+    for key, old in (("2024-018", "a18"), ("FR-2", "f2"), ("DOK-3", "d3")):
+        assert fake.by_key(key) == ids[old] and fake.nodes[ids[old]]["access_group_ids"] == []
+    result = read("result.json")
+    assert result["failures"] == [] and result["counts"]["nodes_set"] == 8 and result["counts"]["nodes_recreated"] == 8
+    assert result["counts"]["documents_set"] == 3
+    rec = result["recreate"]
+    assert rec["complete"] and rec["verify"] == {"pass": 8, "fail": 0, "failed": []} and rec["edges"] == edges_before - 2
+    # the backup: one file a node, an index, a journal that ends with the pass done
+    index = read(backup / "index.json")
+    assert set(index["nodes"]) == {ids[k] for k in ("a17", "f1", "r1", "d1", "d2", "d4", "r2", "r3")}
+    saved = read(backup / f"{ids['a17']}.json")
+    assert saved["node"]["name"].startswith("2024-017") and len(saved["facts"]) == 8 and len(saved["edges"]) == 7
+    journal = [json.loads(line) for line in (backup / "journal.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert journal[0]["ev"] == "pass_start" and journal[-1]["ev"] == "pass_done"
+    assert {e["n"]: e["new"] for e in journal if e["ev"] == "created"} == rec["ids"]
+    assert run(fake, "check", "--plan", str(plan)) == 0
+
+    # a second run finds the groups in place: no write, no second re-creation
+    fake.calls.clear()
+    capsys.readouterr()
+    assert run(fake, "apply", "--plan", str(plan), "--out", "again.json", "--backup-dir", str(tmp_path / "second")) == 0
+    assert fake.writes() == [] and not (tmp_path / "second").exists()
+    assert "nothing to change" in capsys.readouterr().out and "recreate" not in read("again.json")
+
+
+def test_an_edge_between_two_recreated_nodes_is_made_once_between_the_new_ids(graph, tmp_path):
+    fake, plan, ids = graph
+    assert run(fake, "apply", "--plan", str(plan), "--backup-dir", str(tmp_path / "b")) == 0
+    akte, frist, rechnung = fake.by_key("2024-017"), fake.by_key("FR-1"), fake.by_key("RE-1")
+    between = [e for e in fake.edges if {e["node_lo"], e["node_hi"]} <= {akte, frist, rechnung}]
+    assert sorted((e["relation"], e["node_lo"], e["node_hi"]) for e in between) == sorted([
+        ("frist_von", frist, akte), ("rechnung_von", rechnung, akte), ("geprueft_von", rechnung, frist)])
+    assert next(e for e in between if e["relation"] == "geprueft_von")["access_group_ids"] == groups_of(fake, "Altgruppe")
+    assert next(e for e in between if e["relation"] == "frist_von")["access_group_ids"] == []      # no own restriction
+    assert not any(end in ids.values() and end not in fake.nodes for e in fake.edges for end in (e["node_lo"], e["node_hi"]))
+    posts = [c for c in fake.calls if c == ("POST", "secured/graph/edges")]
+    assert len(posts) == len({e["id"] for e in fake.edges}) - 2      # every edge of a re-created node, each once
+
+
+@pytest.mark.parametrize("crash", [
+    ["POST", "/facts", 3, "before"],         # dies between two facts of the first node
+    ["POST", "/facts", 3, "after"],          # the fact was written, its answer and journal line are lost
+    ["POST", "secured/graph/nodes", 2, "after"],   # the second node was created, nobody knows its id
+    ["DELETE", "secured/graph/nodes/", 2, "after"],  # deleted, but the journal only holds the intent
+    ["POST", "secured/graph/edges", 2, "after"],
+    ["GET", "secured/graph/nodes/", 20, "before"],   # among the reads (backup or read-back)
+    ["DELETE", "secured/graph/nodes/", 1, "before"],  # the probe node was created and is still there
+])
+def test_a_run_that_dies_is_finished_from_its_backup(graph, tmp_path, crash, capsys):
+    fake, plan, ids = graph
+    before, edges_before, nodes_before = pictures(fake), len(fake.edges), len(fake.nodes)
+    backup = tmp_path / "backup"
+    fake.crash_at = list(crash)
+    with pytest.raises(Crash):
+        run(fake, "apply", "--plan", str(plan), "--backup-dir", str(backup))
+    if not (backup / "journal.jsonl").exists():                      # died before anything was deleted
+        assert len(fake.nodes) == nodes_before
+        assert run(fake, "apply", "--plan", str(plan), "--backup-dir", str(tmp_path / "b2")) == 0
+    else:
+        fake.calls.clear()
+        capsys.readouterr()
+        assert run(fake, "apply", "--plan", str(plan), "--resume", str(backup), "--out", "result.json") == 0
+        saved = {p.name for p in backup.iterdir()}
+        assert not [c for c in fake.calls if c[0] == "GET" and c[1].split("/")[-1] in
+                    {n[:-5] for n in saved if n.endswith(".json")} - set(fake.nodes)]   # a gone node is never read
+    assert pictures(fake) == before and len(fake.edges) == edges_before and len(fake.nodes) == nodes_before
+    assert run(fake, "check", "--plan", str(plan)) == 0
+
+
+def test_a_server_error_after_a_write_ran_does_not_write_twice(graph, tmp_path):
+    fake, plan, ids = graph
+    before, nodes_before = pictures(fake), len(fake.nodes)
+    real_route, lost = fake.route, {"secured/graph/nodes": 2, "facts": 4, "secured/graph/edges": 3}
+
+    def route(method, path, params, body):
+        answer = real_route(method, path, params, body)
+        for part in lost:
+            if method == "POST" and path.endswith(part) and answer.status_code == 201:
+                lost[part] -= 1
+                if lost[part] == 0:
+                    return Response(503, {"error_code": "brain_busy"}, {"Retry-After": "0"})
+        return answer
+
+    fake.route = route
+    assert run(fake, "apply", "--plan", str(plan), "--backup-dir", str(tmp_path / "b")) == 0
+    assert all(v <= 0 for v in lost.values())
+    assert pictures(fake) == before and len(fake.nodes) == nodes_before
+
+
+def test_a_node_that_holds_what_cannot_be_carried_is_left_alone(graph, tmp_path, capsys):
+    fake, plan, ids = graph
+    fake.identifiers[ids["f1"]] = [{"id": uid(5), "identifier_text": "Frist Meierhans"}]
+    fake.evidence[fake.facts[ids["d1"]][0]["id"]] = [{"id": uid(6), "chunk_id": uid(7), "stance": "supports"}]
+    fake.facts[ids["r2"]][0]["curation_status"] = "extracted"
+    before = pictures(fake)
+    assert run(fake, "apply", "--plan", str(plan), "--out", "result.json", "--backup-dir", str(tmp_path / "b")) == 1
+    out = capsys.readouterr().out
+    assert "left as they are: 3 node(s)" in out and "identifier(s): 1 node(s)" in out
+    assert "evidence links" in out and "a status the API cannot set" in out and "Meierhans" not in out
+    assert pictures(fake) == before
+    for key in ("f1", "d1", "r2"):                                   # same node, untouched
+        assert ids[key] in fake.nodes and fake.nodes[ids[key]]["access_group_ids"] == []
+    assert fake.by_key("2024-017") != ids["a17"]                     # the others were re-created
+    result = read("result.json")
+    assert result["counts"]["nodes_recreated"] == 5
+    refused = [f for f in result["failures"] if f["error"].startswith("not re-created")]
+    assert {f["id"] for f in refused} == {ids["f1"], ids["d1"], ids["r2"]}
+    why = {r["node"]: r["why"] for r in read(tmp_path / "b" / "index.json")["refused"]}
+    assert why[ids["f1"]] == ["1 identifier(s)"] and why[ids["d1"]] == ["1 fact(s) with evidence links"]
+
+
+def test_restore_puts_the_backup_back_unrestricted(graph, tmp_path, capsys):
+    fake, plan, ids = graph
+    before = pictures(fake)
+    backup = tmp_path / "backup"
+    assert run(fake, "apply", "--plan", str(plan), "--backup-dir", str(backup)) == 0
+    applied = {key: fake.by_key(key) for key in RULE_KEYS}
+    fake.fact(applied["RE-2"], "notiz", "nach dem Backup geschrieben")
+    capsys.readouterr()
+    assert run(fake, "restore", "--plan", str(plan), "--backup-dir", str(backup), "--out", "restore.json") == 0
+    out = capsys.readouterr().out
+    assert "will be gone" in out and "PASS  re-created nodes: 8 of 8" in out
+    assert pictures(fake) == before                                  # the note written after the backup is gone
+    for key in RULE_KEYS:
+        nid = fake.by_key(key)
+        assert nid not in applied.values() and nid not in ids.values()
+        assert fake.nodes[nid]["access_group_ids"] == []
+    assert read("restore.json")["failures"] == []
+    fake.calls.clear()
+    assert run(fake, "restore", "--plan", str(plan), "--backup-dir", str(backup)) == 0
+    assert fake.writes() == [] and "already put back" in capsys.readouterr().out
+    other = dict(PLAN, tenant=str(uuid.UUID(int=9)))
+    (tmp_path / "other.yaml").write_text(yaml.safe_dump(other), encoding="utf-8")
+    assert run(fake, "restore", "--plan", str(tmp_path / "other.yaml"), "--backup-dir", str(backup)) == 2
+
+
+def test_restore_after_a_run_that_died(graph, tmp_path):
+    fake, plan, ids = graph
+    before, nodes_before = pictures(fake), len(fake.nodes)
+    backup = tmp_path / "backup"
+    fake.crash_at = ["POST", "/facts", 12, "before"]
+    with pytest.raises(Crash):
+        run(fake, "apply", "--plan", str(plan), "--backup-dir", str(backup))
+    assert run(fake, "restore", "--plan", str(plan), "--backup-dir", str(backup)) == 0
+    assert pictures(fake) == before and len(fake.nodes) == nodes_before
+    assert all(fake.nodes[fake.by_key(k)]["access_group_ids"] == [] for k in RULE_KEYS)
+    assert fake.by_key("RE-3") == ids["r3"]                          # never deleted: not touched by the restore
+
+
+def test_an_old_backup_and_a_stopped_run_are_not_run_over(graph, tmp_path, capsys):
+    fake, plan, ids = graph
+    before, nodes_before = pictures(fake), len(fake.nodes)
+    first = tmp_path / "run" / "first"
+    assert run(fake, "apply", "--plan", str(plan), "--backup-dir", str(first)) == 0
+    assert run(fake, "undo", "--plan", str(plan), "--backup-dir", str(tmp_path / "run" / "undo")) == 0
+    fake.calls.clear()
+    # the nodes of the first backup were created again by the undo: restoring it would make every node twice
+    assert run(fake, "restore", "--plan", str(plan), "--backup-dir", str(first)) == 2
+    assert fake.writes() == [] and "make them twice" in capsys.readouterr().err
+    # a run that died: a new run does not start over it, and a node brain-runner made again is not made twice
+    fake.crash_at = ["POST", "secured/graph/nodes", 2, "before"]
+    with pytest.raises(Crash):
+        run(fake, "apply", "--plan", str(plan), "--recreate", "--backup-dir", str(tmp_path / "run" / "died"))
+    assert len(fake.nodes) == nodes_before - 1
+    fake.calls.clear()
+    assert run(fake, "apply", "--plan", str(plan), "--recreate", "--backup-dir", str(tmp_path / "run" / "next")) in (1, 2)
+    assert not any(c[0] == "DELETE" for c in fake.calls)
+    again = fake.node("Akte", "2024-017", "2024-017 Meierhans ./. Rüegg")
+    fake.facts[again][0]["label"] = "key"
+    assert run(fake, "apply", "--plan", str(plan), "--resume", str(tmp_path / "run" / "died")) == 1
+    assert "exists again" in capsys.readouterr().out and len(fake.nodes) == nodes_before
+    del fake.nodes[again], fake.facts[again]
+    assert run(fake, "apply", "--plan", str(plan), "--resume", str(tmp_path / "run" / "died")) == 0
+    assert pictures(fake) == before and len(fake.nodes) == nodes_before
+
+
+def test_undo_on_the_graph_store_recreates_unrestricted(graph, tmp_path):
+    fake, plan, ids = graph
+    before = pictures(fake)
+    assert run(fake, "apply", "--plan", str(plan), "--backup-dir", str(tmp_path / "a")) == 0
+    applied = {key: fake.by_key(key) for key in RULE_KEYS}
+    assert run(fake, "undo", "--plan", str(plan), "--out", "undo.json", "--backup-dir", str(tmp_path / "u")) == 0
+    counts = read("undo.json")["counts"]
+    assert counts["nodes_cleared"] == 8 and counts["nodes_recreated"] == 8 and counts["documents_cleared"] == 3
+    assert pictures(fake) == before
+    for key in RULE_KEYS:
+        assert fake.by_key(key) != applied[key] and fake.nodes[fake.by_key(key)]["access_group_ids"] == []
+    fake.calls.clear()
+    assert run(fake, "undo", "--plan", str(plan), "--backup-dir", str(tmp_path / "u2")) == 0
+    assert fake.writes() == []
+
+
+def test_only_key_and_limit_try_it_on_one_node(graph, tmp_path, capsys):
+    fake, plan, ids = graph
+    before = pictures(fake)
+    assert run(fake, "apply", "--plan", str(plan), "--only-key", "FR-1", "--recreate", "--out", "one.json",
+               "--backup-dir", str(tmp_path / "one")) == 0
+    assert not any(c[0] == "PATCH" and c[1].endswith(ids["f1"]) for c in fake.calls)    # --recreate: no probe
+    assert fake.by_key("FR-1") != ids["f1"] and fake.by_key("2024-017") == ids["a17"]
+    assert fake.nodes[fake.by_key("FR-1")]["access_group_ids"] == groups_of(fake, "Akte 2024-017")
+    assert fake.nodes[fake.by_key("FR-1")]["valid_to"] == "2027-06-30"
+    assert pictures(fake) == before
+    one = read("one.json")
+    assert one["counts"]["nodes_recreated"] == 1 and one["counts"]["nodes_skipped"] == 7
+    assert one["counts"]["documents_set"] == 0 and all(d["access_groups"] == [] for d in fake.documents.values())
+    assert "partial run" in capsys.readouterr().out
+    assert run(fake, "apply", "--plan", str(plan), "--limit", "2", "--out", "two.json", "--backup-dir", str(tmp_path / "two")) == 0
+    assert read("two.json")["counts"]["nodes_recreated"] == 2
+    assert run(fake, "apply", "--plan", str(plan), "--only-key", "NIRGENDS") == 2
+    assert run(fake, "apply", "--plan", str(plan), "--backup-dir", str(tmp_path / "rest")) == 0
+    assert pictures(fake) == before and run(fake, "check", "--plan", str(plan)) == 0
+
+
+def test_plan_says_what_a_recreation_would_move(graph, capsys):
+    fake, plan, ids = graph
+    fake.identifiers[ids["f1"]] = [{"id": uid(5), "identifier_text": "x"}]
+    assert run(fake, "plan", "--plan", str(plan), "--out", "resolved.json") == 0
+    assert fake.writes() == []
+    size = read("resolved.json")["recreate"]
+    edges = {e["id"] for e in fake.edges if {e["node_lo"], e["node_hi"]} & ({ids[k] for k in ("a17", "r1", "d1", "d2", "d4", "r2", "r3")})}
+    facts = sum(len(fake.facts[ids[k]]) for k in ("a17", "r1", "d1", "d2", "d4", "r2", "r3"))
+    assert size["nodes"] == 7 and size["cannot_be_carried"] == 1 and size["reasons"] == {"identifier(s)": 1}
+    assert size["facts"] == facts and size["edges"] == len(edges) and size["filings"] == 1
+    # a delete and a create a node, its facts, one reject, one filing, one write rule; every edge once
+    assert size["writes"] == 7 * 2 + facts + 1 + 1 + 1 + len(edges)
+    out = capsys.readouterr().out
+    assert f"7 node(s) with {facts} facts, {len(edges)} edges and 1 filings" in out and "minutes at 6 writes a second" in out
+    fake.calls.clear()
+    assert run(fake, "plan", "--plan", str(plan), "--no-size") == 0
+    assert not any("write-rule" in path for _, path in fake.calls)
+
+
+def test_a_node_that_reads_back_differently_stops_the_run_and_names_its_backup(graph, tmp_path, capsys):
+    fake, plan, ids = graph
+    real_route = fake.route
+
+    def route(method, path, params, body):
+        if method == "POST" and path.endswith("/facts") and body.get("label") == "status":
+            body = {**body, "value": str(body["value"]).upper()}     # a Core that stores another value than it was sent
+        return real_route(method, path, params, body)
+
+    fake.route = route
+    backup = tmp_path / "backup"
+    assert run(fake, "apply", "--plan", str(plan), "--out", "result.json", "--backup-dir", str(backup)) == 1
+    out = capsys.readouterr().out
+    assert "FAIL  re-created nodes: 0 of 1" in out and f"facts differ; backup: {backup / (ids['a17'] + '.json')}" in out
+    assert "restore --plan" in out and "--resume" in out
+    assert len([c for c in fake.calls if c[0] == "DELETE"]) == 2     # the probe and one node, then nothing else
+    assert all(ids[k] in fake.nodes for k in ("f1", "r1", "d1", "d2", "d4", "r2", "r3"))
+    assert len([e for e in fake.edges if fake.by_key("2024-017") in (e["node_lo"], e["node_hi"])]) == 7   # its edges are back
+    fake.route = real_route
+    assert run(fake, "restore", "--plan", str(plan), "--backup-dir", str(backup)) == 0
+
+
+def test_retired_nodes_stop_a_recreation_before_any_delete(graph, tmp_path, capsys):
+    fake, plan, ids = graph
+    fake.nodes[ids["f2"]]["valid_to"] = "2026-12-01"                 # retired: its edges are not listed
+    assert run(fake, "apply", "--plan", str(plan), "--out", "result.json", "--backup-dir", str(tmp_path / "b")) == 1
+    assert "retired node(s)" in capsys.readouterr().out and not any(c[0] == "DELETE" for c in fake.calls)
+    assert read("result.json")["counts"]["documents_set"] == 3 and not (tmp_path / "b").exists()
+    assert run(fake, "apply", "--plan", str(plan), "--allow-retired-neighbours", "--backup-dir", str(tmp_path / "b")) == 0
+
+
+def test_a_fact_its_attribute_refuses_is_kept_under_its_label(graph, tmp_path, capsys):
+    fake, plan, ids = graph
+    key_attr = fake.facts[ids["r3"]][0]["attribute_id"]
+    fake.facts[ids["r3"]][0]["label"] = "key"
+    fake.refusing_attributes.add(key_attr)
+    assert run(fake, "apply", "--plan", str(plan), "--only-key", "RE-3", "--backup-dir", str(tmp_path / "b")) == 0
+    new = next(nid for nid, rows in fake.facts.items() if nid in fake.nodes and nid != ids["r3"]
+               and any(r["label"] == "key" and r["value"] == "RE-3" for r in rows))
+    assert fake.facts[new][0]["attribute_id"] is None and fake.facts[new][0]["value"] == "RE-3"
+    assert "kept under their label" in capsys.readouterr().out
+
+
+def test_a_backup_folder_in_use_and_a_changed_backup_file_are_refused(graph, tmp_path):
+    fake, plan, ids = graph
+    backup = tmp_path / "backup"
+    fake.crash_at = ["POST", "/facts", 3, "before"]
+    with pytest.raises(Crash):
+        run(fake, "apply", "--plan", str(plan), "--backup-dir", str(backup))
+    writes = len(fake.writes())
+    assert run(fake, "apply", "--plan", str(plan), "--backup-dir", str(backup)) == 2      # not empty: --resume it
+    file = backup / f"{ids['a17']}.json"
+    file.write_text(file.read_text(encoding="utf-8").replace("pendent", "erledigt"), encoding="utf-8")
+    assert run(fake, "apply", "--plan", str(plan), "--resume", str(backup)) == 2
+    assert [c for c in fake.writes()[writes:] if c[0] != "PATCH"] == []
+
+
+def test_a_core_that_creates_no_node_with_groups_is_seen_before_any_delete(graph, tmp_path, capsys):
+    fake, plan, ids = graph
+    nodes_before = dict(fake.nodes)
+    fake.fail = [["POST", "secured/graph/nodes", 403, "group_not_dominated", 1]]
+    backup = tmp_path / "backup"
+    assert run(fake, "apply", "--plan", str(plan), "--out", "result.json", "--backup-dir", str(backup)) == 1
+    assert "does not create a node with groups" in capsys.readouterr().out
+    assert fake.nodes == nodes_before and not any(c[0] == "DELETE" for c in fake.calls)
+    assert run(fake, "apply", "--plan", str(plan), "--resume", str(backup)) == 0
+    assert not any(n["name"] == da.PROBE_NAME for n in fake.nodes.values())

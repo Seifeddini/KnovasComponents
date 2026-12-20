@@ -2,3 +2,6 @@
 *.resolved.json
 *.result.json
 *.undo.json
+*.restore.json
+# backups and journals of re-created nodes (tenant content)
+run/

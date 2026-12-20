@@ -5,6 +5,7 @@
     python demo_access.py apply --plan quarzfels.yaml            create missing groups, set the groups on nodes and documents
     python demo_access.py check --plan quarzfels.yaml            read only: PASS/FAIL per rule, counts only
     python demo_access.py undo  --plan quarzfels.yaml            back to unrestricted (groups stay unless --delete-groups)
+    python demo_access.py restore --plan quarzfels.yaml --backup-dir <folder>    put a backup of re-created nodes back
 
 The tenant is the client certificate's (BRAIN_API_URL, BRAIN_CERT, BRAIN_KEY, BRAIN_CA, or --api --cert --key --ca).
 Nothing here names a person to the Core: `people` and `agents` of a plan are only checked and copied into the result
@@ -24,6 +25,26 @@ Routes used (the Core's secure API; contracts in Knovas_Developer_Kit/api):
     GET    /secured/documents?limit=&after=             the document inventory with each document's access_groups
     PUT    /secured/document_access                     {pointer, access_groups: [group ids]}
 
+A Brain on the graph store sets a node's groups only when the node is created (the PATCH above answers 503
+brain_cutover_in_progress). There apply and undo create the node again: back it up completely, delete it, create it with
+`required_groups`, put back its facts, filings and edges, read it back. Routes of that way:
+    GET    /secured/graph/nodes?include_retired=true    retired nodes (their edges cannot be read: asked first)
+    GET    /secured/graph/nodes/<id>                    node, facts, assignments, sections: the backup
+    GET    /secured/graph/edges                         every edge of the tenant, once
+    GET    /secured/graph/nodes/<id>/identifiers | /filters | /write-rule | /facts/trust
+    GET    /secured/graph/facts/<id>/evidence           only for a fact whose trust signals do not say "no link"
+    GET    /secured/graph/proposals                     sort proposals, once
+    DELETE /secured/graph/nodes/<id>                    takes the node's facts, edges and filings with it
+    POST   /secured/graph/nodes                         {name, node_type_id, description, required_groups}
+    POST   /secured/graph/nodes/<id>/facts              {value, label, attribute_id, valid_from, valid_to, provenance_*}
+    POST   /secured/graph/facts/<id>/reject             a fact that was rejected is rejected again
+    POST   /secured/graph/nodes/<id>/knowledge          {pointer, chunk_id, rank}: a filing
+    PATCH  /secured/graph/nodes/<id>                    {valid_to} when the node had an end date
+    PUT    /secured/graph/nodes/<id>/write-rule         {required_write_groups} when the node had a write rule
+    POST   /secured/graph/edges                         {node_lo, node_hi, relation}: same direction, new ids
+A node that holds something these routes cannot write (identifiers, filters, sections, evidence links, a fact or edge
+the Core derived, a fact status other than manual or rejected) is not touched and is reported.
+
 A node matched by two rules belongs to the first rule of the plan that matches it (so "every invoice that is not in a
 protected matter" is simply a later rule). Writes are sequential and paced; 429, 5xx and dropped connections are
 retried with a backoff. Every command resolves the tenant's current state first, so a second apply changes nothing.
@@ -31,6 +52,7 @@ retried with a backoff. Every command resolves the tenant's current state first,
 from __future__ import annotations
 
 import argparse
+import datetime as dt
 import hashlib
 import json
 import os
@@ -38,6 +60,7 @@ import sys
 import time
 import unicodedata
 import uuid
+from collections import Counter
 from pathlib import Path
 from typing import Any, Callable
 
@@ -51,6 +74,13 @@ MAX_GROUPS_PER_OBJECT = 32          # the Core's DOCUMENT_MAX_ASSIGNED_GROUPS
 FACTS_BATCH = 20                    # node ids per facts read: one admission unit each, the standard burst is 20
 DOCUMENTS_PAGE = 500
 ACL_MARK = "__acl_"                 # what starts the Core's marks in acl_folder_id (no folder rule)
+STORE_REFUSAL = "brain_cutover_in_progress"     # the graph store's answer to a change of an existing node's groups
+AMBIGUOUS = RETRY_STATUSES | {599}              # answers after which a write may or may not have run (599: none)
+WRITES_A_SECOND = 6.0                           # what the plan's minutes are counted with (the default --rate)
+EVIDENCE_COUNTS = ("supporting_links", "contradiction_pressure", "mention_links")   # a fact's trust signals
+CARRIED_FACT_STATUS = ("manual", "rejected")    # what a fact made through the API can be (created, then rejected)
+CARRIED_FILING_SOURCES = (None, "manual", "upload")
+PROBE_NAME = "demo_access probe (deleted at once)"    # the node a pass creates and deletes before it deletes any other
 STORE_HINT = ("The Core answered 503 brain_cutover_in_progress to the first node write on every try. On a tenant whose "
               "Brain is on the graph store the Core cannot change the groups of an existing node yet "
               "(GraphKnowledgeGraphRepository.set_object_acl serves node types only): a gap in the Core, not in "
@@ -658,6 +688,885 @@ def resolve(core: Core, plan: dict) -> dict:
 
 
 # ---------------------------------------------------------------------------------------------------------------------
+# re-creating nodes: the graph store sets a node's groups only when the node is created
+# ---------------------------------------------------------------------------------------------------------------------
+
+class Stopped(Exception):
+    """A re-creation cannot go on (the Core does not answer, or a node read back differs). What was done is in the
+    journal; the same pass goes on with --resume."""
+
+
+def now_iso() -> str:
+    return dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
+
+
+def _write_synced(path: Path, text: str) -> None:
+    """Write a file so that it is on the disk when this returns (the file, then its folder)."""
+    tmp = path.with_name(path.name + ".tmp")
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(text)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
+    _sync_dir(path.parent)
+
+
+def _sync_dir(path: Path) -> None:
+    try:
+        fd = os.open(path, os.O_RDONLY)
+    except OSError:                                      # a platform that cannot open a folder (Windows)
+        return
+    try:
+        os.fsync(fd)
+    except OSError:
+        pass
+    finally:
+        os.close(fd)
+
+
+def _send_once(core: Core, method: str, path: str, body: dict | None, ok: tuple[int, ...]) -> tuple[int, Any, str | None]:
+    """One try of a write that must not run twice. (status, json, error code); a retryable status or no answer
+    (599) comes back instead of being sent again: the write may have run."""
+    try:
+        status, data = core.call(method, path, body=body, ok=ok, attempts=1)
+        return status, data, None
+    except CoreError as exc:
+        if exc.status in AMBIGUOUS:
+            return exc.status, None, exc.code
+        raise
+
+
+def _create_once(core: Core, path: str, body: dict, find: Callable[[], Any]) -> tuple[Any, bool]:
+    """POST something that must exist exactly once. After a server error or a lost answer, `find` looks whether it is
+    there; it is sent again only when it is not. Returns (the answer or what `find` found, whether it was found)."""
+    status, code = 599, None
+    for attempt in range(core.max_attempts):
+        status, data, code = _send_once(core, "POST", path, body, (200, 201))
+        if status in (200, 201):
+            return data, False
+        core.retries += 1
+        core.sleep(BACKOFF[min(attempt, len(BACKOFF) - 1)])
+        if status != 429:                                # 429 was not run; anything else may have been
+            found = find()
+            if found is not None:
+                return found, True
+    raise CoreError("POST", path, status, code)
+
+
+def _fact_signature(f: dict) -> tuple:
+    """What makes a fact the same fact for a reader: its name, value, validity and status."""
+    return (str(f.get("label") or f.get("attribute_id") or ""),
+            json.dumps(f.get("value"), sort_keys=True, ensure_ascii=False),
+            str(f.get("valid_from") or "")[:10], str(f.get("valid_to") or "")[:10],
+            str(f.get("curation_status") or ""))
+
+
+def _fact_body(f: dict) -> dict:
+    body: dict[str, Any] = {"value": f.get("value")}
+    for field in ("label", "attribute_id", "valid_from", "valid_to", "provenance_pointer", "provenance_chunk_id"):
+        if f.get(field) is not None:
+            body[field] = f[field]
+    if f.get("access_group_ids"):                        # a fact with a restriction of its own keeps it
+        body["required_groups"] = [str(g) for g in f["access_group_ids"]]
+    return body
+
+
+def _no_links(signals: Any) -> bool:
+    """True when a fact's trust signals say it has no evidence link at all."""
+    try:
+        return isinstance(signals, dict) and all(int(signals[k]) == 0 for k in EVIDENCE_COUNTS)
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
+class Capture:
+    """Everything the Core holds on a node, read for its backup. The edges and the sort proposals of the tenant are
+    read once."""
+
+    def __init__(self, core: Core):
+        self.core = core
+        self._edges: dict[str, list[dict]] | None = None
+        self._proposals: dict[str, list[dict]] | None = None
+
+    def edges_of(self, node_id: str) -> list[dict]:
+        if self._edges is None:
+            _, data = self.core.call("GET", "secured/graph/edges")
+            self._edges = {}
+            for e in (data or {}).get("edges") or []:
+                for end in {str(e.get("node_lo")), str(e.get("node_hi"))}:
+                    self._edges.setdefault(end, []).append(e)
+        return self._edges.get(str(node_id), [])
+
+    def proposals_of(self, node_id: str) -> list[dict]:
+        if self._proposals is None:
+            _, data = self.core.call("GET", "secured/graph/proposals")
+            self._proposals = {}
+            for p in (data or {}).get("proposals") or []:
+                self._proposals.setdefault(str(p.get("node_id")), []).append(p)
+        return self._proposals.get(str(node_id), [])
+
+    def retired_nodes(self) -> int:
+        """Nodes whose validity has ended. The Core lists no edge of such a node, so an edge between one of them and
+        a re-created node cannot be read and would be lost."""
+        _, data = self.core.call("GET", "secured/graph/nodes", params={"include_retired": "true"})
+        today = now_iso()[:10]
+        return sum(1 for n in (data or {}).get("nodes") or [] if n.get("valid_to") and str(n["valid_to"])[:10] <= today)
+
+    def node(self, node_id: str) -> tuple[dict, list[str]]:
+        """(the backup of one node, why it cannot be re-created). An empty list: everything on it can be carried."""
+        call = self.core.call
+        _, detail = call("GET", f"secured/graph/nodes/{node_id}")
+        detail = detail or {}
+        node, facts = dict(detail.get("node") or {}), list(detail.get("facts") or [])
+        assignments, sections = list(detail.get("assignments") or []), list(detail.get("sections") or [])
+        identifiers = list((call("GET", f"secured/graph/nodes/{node_id}/identifiers")[1] or {}).get("identifiers") or [])
+        filters = list((call("GET", f"secured/graph/nodes/{node_id}/filters")[1] or {}).get("filters") or [])
+        write_groups = list((call("GET", f"secured/graph/nodes/{node_id}/write-rule")[1] or {})
+                            .get("required_write_groups") or [])
+        try:
+            trust = list((call("GET", f"secured/graph/nodes/{node_id}/facts/trust")[1] or {}).get("trust") or [])
+        except CoreError:                                # no trust read here: every fact is asked for its evidence
+            trust = []
+        signals = {str(t.get("fact_id")): t.get("signals") for t in trust if isinstance(t, dict)}
+        evidence: dict[str, list[dict]] = {}
+        for f in facts:                                  # only a fact whose signals do not say "no link" is asked
+            if _no_links(signals.get(str(f.get("id")))):
+                continue
+            rows = (call("GET", f"secured/graph/facts/{f['id']}/evidence")[1] or {}).get("evidence") or []
+            if rows:
+                evidence[str(f["id"])] = list(rows)
+        edges, proposals = list(self.edges_of(node_id)), list(self.proposals_of(node_id))
+        doc = {"version": 1, "captured_at": now_iso(), "node_id": str(node_id), "node": node, "facts": facts,
+               "assignments": assignments, "sections": sections, "identifiers": identifiers, "filters": filters,
+               "required_write_groups": write_groups, "trust": trust, "evidence": evidence, "edges": edges,
+               "sort_proposals": proposals}
+        why: list[str] = []
+
+        def count(n: int, text: str) -> None:
+            if n:
+                why.append(f"{n} {text}")
+
+        if str(node.get("id")) != str(node_id) or not node.get("name"):
+            why.append("the node could not be read")
+        if not node.get("node_type_id"):
+            why.append("it has no node type")
+        if node.get("derived_from_filter_id"):
+            why.append("it was made by a filter")
+        count(len(sections), "section(s)")
+        count(len(identifiers), "identifier(s)")
+        count(len(filters), "filter(s)")
+        count(len(proposals), "sort proposal(s)")
+        count(len(evidence), "fact(s) with evidence links")
+        count(sum(1 for f in facts if f.get("curation_status") not in CARRIED_FACT_STATUS),
+              "fact(s) with a status the API cannot set")
+        count(sum(1 for f in facts if f.get("confidence") is not None), "fact(s) with a confidence")
+        count(sum(1 for f in facts if isinstance(f.get("value"), (dict, list)) or f.get("value") is None),
+              "fact(s) whose value is not a plain value")
+        count(sum(1 for f in facts if not (f.get("label") or f.get("attribute_id"))), "fact(s) without a name")
+        count(sum(1 for a in assignments if a.get("source_filter_id") or a.get("section_id") or not a.get("pointer")
+                  or a.get("assignment_source") not in CARRIED_FILING_SOURCES
+                  or a.get("status") not in (None, "active")), "filing(s) made by a filter or in a section")
+        count(sum(1 for e in edges if e.get("source_fact_id") or e.get("source_filter_id")
+                  or e.get("edge_source") not in (None, "manual")), "edge(s) derived from a fact or a filter")
+        return doc, why
+
+
+def backup_size(doc: dict) -> dict[str, int]:
+    """The write calls one node costs, without its edges (an edge between two re-created nodes is written once)."""
+    facts, rejected = len(doc["facts"]), sum(1 for f in doc["facts"] if f.get("curation_status") == "rejected")
+    extras = (1 if doc["node"].get("valid_to") else 0) + (1 if doc.get("required_write_groups") else 0)
+    return {"facts": facts, "filings": len(doc["assignments"]), "edges": len(doc["edges"]),
+            "writes": 2 + facts + rejected + len(doc["assignments"]) + extras}
+
+
+class Backup:
+    """A backup folder: one JSON a node (named by the node's id as it was), `index.json`, and `journal.jsonl`."""
+
+    def __init__(self, path: Path, index: dict):
+        self.dir, self.index = Path(path), index
+        self._docs: dict[str, dict] = {}
+
+    @classmethod
+    def create(cls, path: Path, tenant: str, command: str) -> "Backup":
+        path = Path(path)
+        if path.exists() and any(path.iterdir()):
+            raise PlanError(f"the backup folder {path} is not empty; name a new one (or --resume it)")
+        path.mkdir(parents=True, exist_ok=True)
+        return cls(path, {"tool": "demo_access", "version": TOOL_VERSION, "tenant": tenant, "command": command,
+                          "created_at": now_iso(), "nodes": {}, "type_node_ids": {}, "refused": []})
+
+    @classmethod
+    def open(cls, path: str | Path, tenant: str) -> "Backup":
+        path = Path(path)
+        try:
+            index = json.loads((path / "index.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise PlanError(f"{path} is not a backup folder of this tool (no readable index.json)") from exc
+        if index.get("tenant") != tenant:
+            raise PlanError("the backup belongs to another tenant than the plan names; nothing was sent")
+        return cls(path, index)
+
+    def put(self, doc: dict, rule: str, type_name: str) -> None:
+        node_id = doc["node_id"]
+        text = json.dumps(doc, indent=1, ensure_ascii=False, sort_keys=True) + "\n"
+        _write_synced(self.dir / f"{node_id}.json", text)
+        self._docs[node_id] = doc
+        self.index["nodes"][node_id] = {
+            "file": f"{node_id}.json", "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(), "rule": rule,
+            "type": type_name, "original_groups": sorted(str(g) for g in doc["node"].get("access_group_ids") or []),
+            **backup_size(doc)}
+
+    def save_index(self) -> None:
+        _write_synced(self.dir / "index.json", json.dumps(self.index, indent=1, ensure_ascii=False, sort_keys=True) + "\n")
+
+    def doc(self, node_id: str) -> dict:
+        if node_id not in self._docs:
+            entry = self.index["nodes"][node_id]
+            raw = (self.dir / entry["file"]).read_bytes()
+            if hashlib.sha256(raw).hexdigest() != entry["sha256"]:
+                raise PlanError(f"the backup file {entry['file']} was changed after it was written; nothing was sent")
+            self._docs[node_id] = json.loads(raw.decode("utf-8"))
+        return self._docs[node_id]
+
+
+class Journal:
+    """`journal.jsonl`: one line per step that happened, on the disk before the next step starts. A pass is one
+    walk over the backup's nodes (an apply, an undo or a restore); a pass that did not finish is taken up again."""
+
+    def __init__(self, path: Path):
+        self.path, self.events = Path(path), []
+        tail = b"\n"
+        if self.path.exists():
+            raw = self.path.read_bytes()
+            tail = raw[-1:] or b"\n"
+            for line in raw.decode("utf-8", errors="replace").splitlines():
+                try:
+                    self.events.append(json.loads(line))
+                except ValueError:                       # a line cut off by a crash: that step is not known to be done
+                    continue
+        self._f = open(self.path, "a", encoding="utf-8")
+        if tail != b"\n":
+            self._f.write("\n")
+
+    def add(self, ev: str, **fields: Any) -> dict:
+        row = {"at": now_iso(), "ev": ev, **fields}
+        self._f.write(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n")
+        self._f.flush()
+        os.fsync(self._f.fileno())
+        self.events.append(row)
+        return row
+
+    def close(self) -> None:
+        self._f.close()
+
+    def passes(self) -> list[dict]:
+        return [e for e in self.events if e["ev"] == "pass_start"]
+
+    def finished(self, number: int) -> bool:
+        return any(e["ev"] == "pass_done" and e.get("pass") == number for e in self.events)
+
+    def current_id(self, node_id: str, before: int | None = None) -> str:
+        """The id a backed-up node has now: the one its last re-creation gave it (in a pass before `before`)."""
+        current = node_id
+        for e in self.events:
+            if e["ev"] == "created" and e.get("n") == node_id and (before is None or e.get("pass", 0) < before):
+                current = e["new"]
+        return current
+
+    def created_ids(self) -> set[str]:
+        return {e["new"] for e in self.events if e["ev"] == "created"}
+
+    def touched(self) -> set[str]:
+        return {e["n"] for e in self.events if e["ev"] in ("deleted", "created")}
+
+    def gone(self, node_id: str) -> bool:
+        """True when a pass deleted the node and none created it again since: the tenant is without it."""
+        last = [e["ev"] for e in self.events if e["ev"] in ("deleted", "created") and e.get("n") == node_id]
+        return bool(last) and last[-1] == "deleted"
+
+
+class Recreation:
+    """One pass: every node is deleted, created again with its groups, and gets back its facts and filings from its
+    backup; then the edges whose two ends are in their final form. Each node is read back before the next one is
+    touched, so a wrong assumption costs one node, and that node's backup names everything it held."""
+
+    def __init__(self, core: Core, backup: Backup, journal: Journal, number: int):
+        self.core, self.backup, self.journal, self.number = core, backup, journal, number
+        start = next(e for e in journal.passes() if e["pass"] == number)
+        self.mode, self.batches = start["mode"], [(b[0], list(b[1])) for b in start["batches"]]
+        self.targets = {n: sorted(g) for n, g in start["targets"].items()}
+        self.nodes = [n for _, ids in self.batches for n in ids]
+        self.in_pass = set(self.nodes)
+        self.st: dict[str, dict] = {n: {"intent": False, "deleted": False, "new": None, "facts": {}, "rejected": set(),
+                                        "filings": set(), "extras": False, "ready": False, "content": None,
+                                        "edges": None, "problems": [], "untyped": 0} for n in self.nodes}
+        self.edges_done: dict[str, Any] = {}
+        for e in journal.events:
+            if e.get("pass") != number or e["ev"] in ("pass_start", "pass_done"):
+                continue
+            if e["ev"] == "edge":
+                self.edges_done[e["e"]] = e.get("id")
+                continue
+            s = self.st.get(e.get("n"))
+            if s is None:
+                continue
+            if e["ev"] == "delete_intent":
+                s["intent"] = True
+            elif e["ev"] == "deleted":
+                s["deleted"] = True
+            elif e["ev"] == "created":
+                s["new"] = e["new"]
+            elif e["ev"] == "fact":
+                s["facts"][int(e["i"])] = e["id"]
+                s["untyped"] += 1 if e.get("untyped") else 0
+            elif e["ev"] == "fact_rejected":
+                s["rejected"].add(int(e["i"]))
+            elif e["ev"] == "filing":
+                s["filings"].add(int(e["i"]))
+            elif e["ev"] == "extras":
+                s["extras"] = True
+            elif e["ev"] == "ready":
+                s["ready"] = True
+            elif e["ev"] == "verified":
+                s["content"], s["problems"] = bool(e["ok"]), list(e.get("problems") or [])
+        self.before = {n: journal.current_id(n, before=number) for n in self.nodes}
+        # as this run finds them: a step whose answer a crash lost may have run without a journal line
+        self.taken_up = {n: {"intent": s["intent"], "deleted": s["deleted"], "new": s["new"]} for n, s in self.st.items()}
+        self.writes = 0
+        self.failures: list[dict] = []
+        self.edge_failed: set[str] = set()
+        self.stopped: str | None = None
+        self.leftovers = 0
+
+    def _log(self, ev: str, **fields: Any) -> None:
+        self.journal.add(ev, **{"pass": self.number, **fields})
+
+    # -- before the first delete ------------------------------------------------------------------------------------
+    def _probe(self) -> None:
+        """Create a node of the first node's type with its groups and delete it again: a Core that does not create a
+        node with groups says so before any node of the tenant is gone."""
+        doc, target = self.backup.doc(self.nodes[0]), self.targets[self.nodes[0]]
+        type_id = doc["node"]["node_type_id"]
+        try:
+            try:
+                _, data = self.core.call("POST", "secured/graph/nodes", ok=(200, 201), attempts=1,
+                                         body={"name": PROBE_NAME, "node_type_id": type_id, "required_groups": list(target)})
+            except CoreError as exc:
+                raise Stopped(f"the Core does not create a node with groups ({_shorten(str(exc))}); no node was deleted") from exc
+            stored = _stored_groups(data, "node")
+            if stored is not None and stored != target:
+                raise Stopped("the Core created a node without the groups it was given; no node was deleted")
+        finally:
+            self.writes += 1
+            _, listed = self.core.call("GET", "secured/graph/nodes", params={"node_type_id": type_id, "q": PROBE_NAME})
+            for row in (listed or {}).get("nodes") or []:
+                if row.get("name") == PROBE_NAME:
+                    self.core.call("DELETE", f"secured/graph/nodes/{row['id']}", ok=(200, 204, 404))
+                    self.writes += 1
+        self._log("probe", ok=True)
+
+    # -- one node ---------------------------------------------------------------------------------------------------
+    def _delete(self, n: str) -> None:
+        s, node_id = self.st[n], self.before[n]
+        gone_is_fine = self.taken_up[n]["intent"] or self.mode == "restore"
+        if not s["intent"]:
+            self._log("delete_intent", n=n, id=node_id)
+            s["intent"] = True
+        path, status, code = f"secured/graph/nodes/{node_id}", 599, None
+        for attempt in range(self.core.max_attempts):
+            ok = (200, 204, 404) if gone_is_fine or attempt else (200, 204)
+            status, _, code = _send_once(self.core, "DELETE", path, None, ok)
+            self.writes += 1
+            if status in ok:
+                self._log("deleted", n=n)
+                s["deleted"] = True
+                return
+            self.core.retries += 1
+            self.core.sleep(BACKOFF[min(attempt, len(BACKOFF) - 1)])
+        raise CoreError("DELETE", path, status, code)
+
+    def _adopt(self, doc: dict, target: list[str]) -> str | None:
+        """The node a create made whose answer was lost: of the same type and name, not known before, with the
+        planned groups and still without a fact."""
+        type_id = str(doc["node"]["node_type_id"])
+        _, data = self.core.call("GET", "secured/graph/nodes", params={"node_type_id": type_id})
+        known = (set(self.backup.index["type_node_ids"].get(type_id, [])) | self.journal.created_ids()
+                 | set(self.backup.index["nodes"]))
+        found = None
+        key = next((f.get("value") for f in doc["facts"] if f.get("label") == "key"), None)
+        for row in (data or {}).get("nodes") or []:
+            if str(row["id"]) in known or row.get("name") != doc["node"]["name"]:
+                continue
+            _, facts = self.core.call("GET", f"secured/graph/nodes/{row['id']}/facts")
+            facts = (facts or {}).get("facts") or []
+            if key is not None and any(f.get("label") == "key" and f.get("value") == key for f in facts):
+                raise Stopped("a node with the key of a deleted node exists again: another tool made it since the "
+                              "backup (brain-runner?). Creating it from the backup would make it twice; decide by "
+                              "hand which one stays")
+            if facts or sorted(str(g) for g in row.get("access_group_ids") or []) != target:
+                continue
+            if found is None:
+                found = str(row["id"])
+            else:
+                self.leftovers += 1
+        return found
+
+    def _create(self, n: str, doc: dict, target: list[str]) -> str:
+        node = doc["node"]
+        body = {"name": node["name"], "node_type_id": node["node_type_id"], "required_groups": list(target)}
+        if node.get("description") is not None:
+            body["description"] = node["description"]
+        new = self._adopt(doc, target) if self.taken_up[n]["deleted"] else None
+        if new is None:
+            data, found = _create_once(self.core, "secured/graph/nodes", body, lambda: self._adopt(doc, target))
+            self.writes += 1
+            new = data if found else str(((data or {}).get("node") or {}).get("id") or "")
+            if not new:
+                raise Stopped("the Core created a node and did not name it")
+        self._log("created", n=n, new=new)
+        self.st[n]["new"] = new
+        return new
+
+    def _unjournaled_fact(self, n: str, new: str, f: dict) -> dict | None:
+        """A fact on the new node that no journal line names and that is this backup fact: written by a try whose
+        answer was lost."""
+        _, data = self.core.call("GET", f"secured/graph/nodes/{new}/facts")
+        mine = set(self.st[n]["facts"].values())
+        want = _fact_signature({**f, "curation_status": "manual"})
+        return next((row for row in (data or {}).get("facts") or []
+                     if str(row.get("id")) not in mine and _fact_signature(row) == want), None)
+
+    def _fact(self, n: str, new: str, i: int, f: dict, look_first: bool) -> None:
+        body, untyped = _fact_body(f), False
+        path = f"secured/graph/nodes/{new}/facts"
+        row = self._unjournaled_fact(n, new, f) if look_first else None
+        if row is None:
+            find = lambda: self._unjournaled_fact(n, new, f)  # noqa: E731
+            try:
+                data, found = _create_once(self.core, path, body, find)
+            except CoreError as exc:
+                # the attribute no longer takes the value it holds: kept under its label, as brain-runner does
+                if exc.status != 400 or "attribute_id" not in body or not body.get("label"):
+                    raise
+                body.pop("attribute_id")
+                data, found = _create_once(self.core, path, body, find)
+                untyped = True
+            self.writes += 1
+            row = data if found else (data or {}).get("fact") or {}
+        if not row.get("id"):
+            raise Stopped("the Core created a fact and did not name it")
+        self._log("fact", n=n, i=i, id=str(row["id"]), **({"untyped": True} if untyped else {}))
+        self.st[n]["facts"][i] = str(row["id"])
+        self.st[n]["untyped"] += 1 if untyped else 0
+
+    def _node(self, n: str) -> None:
+        s, doc, target = self.st[n], self.backup.doc(n), self.targets[n]
+        if not s["deleted"]:
+            self._delete(n)
+        resumed_inside = s["new"] is not None            # a run before this one stopped among its facts
+        new = s["new"] or self._create(n, doc, target)
+        for i, f in enumerate(doc["facts"]):             # in the order they were made: the newest of a name wins
+            if i not in s["facts"]:
+                self._fact(n, new, i, f, look_first=resumed_inside)
+        for i, f in enumerate(doc["facts"]):
+            if f.get("curation_status") == "rejected" and i not in s["rejected"]:
+                try:
+                    self.core.call("POST", f"secured/graph/facts/{s['facts'][i]}/reject", body={})
+                except CoreError:                        # refused: fine when an earlier try already rejected it
+                    _, now = self.core.call("GET", f"secured/graph/nodes/{new}/facts")
+                    if not any(str(r.get("id")) == s["facts"][i] and r.get("curation_status") == "rejected"
+                               for r in (now or {}).get("facts") or []):
+                        raise
+                self.writes += 1
+                self._log("fact_rejected", n=n, i=i)
+                s["rejected"].add(i)
+        for i, a in enumerate(doc["assignments"]):       # filing is idempotent: a second try finds the first
+            if i in s["filings"]:
+                continue
+            body = {"pointer": a["pointer"], "rank": float(a.get("rank") or 0.0)}
+            if a.get("chunk_id"):
+                body["chunk_id"] = a["chunk_id"]
+            self.core.call("POST", f"secured/graph/nodes/{new}/knowledge", body=body, ok=(200, 201))
+            self.writes += 1
+            self._log("filing", n=n, i=i)
+            s["filings"].add(i)
+        if not s["extras"]:
+            if doc["node"].get("valid_to"):
+                self.core.call("PATCH", f"secured/graph/nodes/{new}", body={"valid_to": str(doc["node"]["valid_to"])[:10]})
+                self.writes += 1
+            if doc.get("required_write_groups"):
+                self.core.call("PUT", f"secured/graph/nodes/{new}/write-rule",
+                               body={"required_write_groups": [str(g) for g in doc["required_write_groups"]]})
+                self.writes += 1
+            self._log("extras", n=n)
+            s["extras"] = True
+        self._log("ready", n=n)
+        s["ready"] = True
+
+    def _verify_content(self, n: str) -> bool:
+        """Read the new node back: type, name, description, validity, groups, facts and filings as in the backup."""
+        s, doc, target = self.st[n], self.backup.doc(n), self.targets[n]
+        _, data = self.core.call("GET", f"secured/graph/nodes/{s['new']}")
+        data = data or {}
+        node, old = data.get("node") or {}, doc["node"]
+        problems = []
+        for field in ("node_type_id", "name"):
+            if node.get(field) != old.get(field):
+                problems.append(field)
+        if (node.get("description") or None) != (old.get("description") or None):
+            problems.append("description")
+        if str(node.get("valid_to") or "")[:10] != str(old.get("valid_to") or "")[:10]:
+            problems.append("valid_to")
+        if sorted(str(g) for g in node.get("access_group_ids") or []) != target:
+            problems.append("groups")
+        if Counter(map(_fact_signature, data.get("facts") or [])) != Counter(map(_fact_signature, doc["facts"])):
+            problems.append("facts")
+        filed = lambda rows: Counter((str(a.get("pointer")), str(a.get("chunk_id") or "")) for a in rows)  # noqa: E731
+        if filed(data.get("assignments") or []) != filed(doc["assignments"]):
+            problems.append("filings")
+        self._log("verified", n=n, ok=not problems, problems=problems)
+        s["content"], s["problems"] = not problems, problems
+        return not problems
+
+    # -- edges ------------------------------------------------------------------------------------------------------
+    def _end(self, node_id: Any, stopping: bool = False) -> str | None:
+        """An edge end of a backup as it is now; None while that node still waits for its re-creation in this pass.
+        When the pass stops, a node it has not touched yet is an end as it stands."""
+        node_id = str(node_id)
+        if node_id in self.in_pass:
+            s = self.st[node_id]
+            if stopping and not s["intent"]:
+                return self.before[node_id]
+            return s["new"] if s["ready"] else None
+        if node_id in self.backup.index["nodes"]:
+            return self.journal.current_id(node_id)
+        return node_id
+
+    def _edges(self, stopping: bool = False) -> None:
+        """Put back every edge whose two ends are in their final form, once. `stopping`: the pass ends early, so a
+        re-created node is also linked to the nodes the pass did not reach, as they stand. Such an edge goes with
+        that node when a later run re-creates it, and is then made between the two new nodes."""
+        for n in self.nodes:
+            if not self.st[n]["ready"]:
+                continue
+            for e in self.backup.doc(n)["edges"]:
+                eid = str(e["id"])
+                if eid in self.edges_done or eid in self.edge_failed:
+                    continue
+                lo, hi = self._end(e["node_lo"], stopping), self._end(e["node_hi"], stopping)
+                if lo is None or hi is None:
+                    continue
+                final = self._end(e["node_lo"]) is not None and self._end(e["node_hi"]) is not None
+                body = {"node_lo": lo, "node_hi": hi, "relation": e["relation"]}
+                if e.get("access_group_ids"):            # only an edge that had a restriction of its own keeps one
+                    body["required_groups"] = [str(g) for g in e["access_group_ids"]]
+                try:
+                    new_id = self._edge(body)
+                except CoreError as exc:
+                    if exc.status in AMBIGUOUS:
+                        raise
+                    self.edge_failed.add(eid)
+                    self.failures.append({"kind": "edge", "id": eid, "error": str(exc)})
+                    continue
+                if final:
+                    self._log("edge", e=eid, id=new_id)
+                    self.edges_done[eid] = new_id
+                else:
+                    self._log("edge_for_now", e=eid, id=new_id)
+                    self.edge_failed.add(eid)            # not again in this run
+
+    def _edge(self, body: dict) -> str | None:
+        """POST one edge. The Core keeps one edge a pair and relation: a 409 says it stands (a lost answer's)."""
+        status, code = 599, None
+        for attempt in range(self.core.max_attempts):
+            try:
+                status, data, code = _send_once(self.core, "POST", "secured/graph/edges", body, (200, 201))
+            except CoreError as exc:
+                if exc.status == 409 and exc.code != "mutual_edge":
+                    return None
+                raise
+            self.writes += 1
+            if status in (200, 201):
+                return str(((data or {}).get("edge") or {}).get("id") or "") or None
+            self.core.retries += 1
+            self.core.sleep(BACKOFF[min(attempt, len(BACKOFF) - 1)])
+        raise CoreError("POST", "secured/graph/edges", status, code)
+
+    def _verify_edges(self) -> None:
+        """Every re-created node has the edges of its backup: same relation, same direction, same other end."""
+        now = Capture(self.core)
+        for n in self.nodes:
+            s = self.st[n]
+            if not s["ready"]:
+                continue
+            want: Counter = Counter()
+            for e in self.backup.doc(n)["edges"]:
+                lo, hi = self._end(e["node_lo"]), self._end(e["node_hi"])
+                own = tuple(sorted(str(g) for g in e.get("access_group_ids") or []))
+                want[(e["relation"], lo, hi, own)] += 1
+            have: Counter = Counter()
+            for e in now.edges_of(s["new"]):
+                own = tuple(sorted(str(g) for g in e.get("access_group_ids") or []))
+                key = (e["relation"], str(e["node_lo"]), str(e["node_hi"]))
+                have[(*key, own) if (*key, own) in want else (*key, ())] += 1
+            s["edges"] = want == have
+
+    # -- the pass ---------------------------------------------------------------------------------------------------
+    def run(self) -> dict:
+        try:
+            if not any(s["intent"] for s in self.st.values()):
+                self._probe()
+            for _, ids in self.batches:
+                for n in ids:
+                    s = self.st[n]
+                    if not s["ready"]:
+                        self._node(n)
+                    if s["content"] is None and not self._verify_content(n):
+                        raise Stopped("a re-created node does not read back as its backup; the nodes after it were "
+                                      "not touched")
+                self._edges()
+        except (CoreError, Stopped) as exc:
+            self.stopped = _shorten(str(exc))
+            try:                                         # the nodes that are whole again still get their edges
+                self._edges(stopping=True)
+            except (CoreError, Stopped):
+                pass
+        complete = False
+        if self.stopped is None:
+            self._verify_edges()
+            pending = sum(1 for n in self.nodes for e in self.backup.doc(n)["edges"] if str(e["id"]) not in self.edges_done)
+            complete = all(s["ready"] for s in self.st.values()) and not pending
+            if complete and not self.journal.finished(self.number):
+                self._log("pass_done")
+        return self.result(complete)
+
+    def result(self, complete: bool) -> dict:
+        ready = [n for n in self.nodes if self.st[n]["ready"]]
+        failed = [{"node": n, "new": self.st[n]["new"], "backup": str(self.backup.dir / self.backup.index["nodes"][n]["file"]),
+                   "problems": self.st[n]["problems"] + ([] if self.st[n]["edges"] in (True, None) else ["edges"])}
+                  for n in ready if self.st[n]["content"] is False or self.st[n]["edges"] is False]
+        half = [n for n in self.nodes if self.st[n]["deleted"] and not self.st[n]["ready"]]
+        return {"backup_dir": str(self.backup.dir), "pass": self.number, "mode": self.mode, "nodes": len(self.nodes),
+                "recreated": len(ready), "ids": {n: self.st[n]["new"] for n in ready},
+                "facts": sum(len(self.st[n]["facts"]) for n in self.nodes), "edges": len(self.edges_done),
+                "filings": sum(len(self.st[n]["filings"]) for n in self.nodes),
+                "facts_kept_without_attribute": sum(self.st[n]["untyped"] for n in self.nodes),
+                "writes": self.writes, "verify": {"pass": len(ready) - len(failed), "fail": len(failed), "failed": failed},
+                "failures": self.failures, "stopped": self.stopped, "complete": complete,
+                "deleted_not_restored": [{"node": n, "backup": str(self.backup.dir / self.backup.index["nodes"][n]["file"])}
+                                         for n in half],
+                "possible_leftover_nodes": self.leftovers}
+
+
+def _reason(why: str) -> str:
+    """A refusal without its count, to add up over nodes."""
+    head, _, rest = why.partition(" ")
+    return rest if head.isdigit() else why
+
+
+def size_recreation(core: Core, items: list[tuple[str, dict, list[str]]]) -> dict:
+    """What re-creating `items` (rule, node, target groups) would move. Reads only."""
+    capture = Capture(core)
+    retired = capture.retired_nodes()
+    total: Counter = Counter()
+    reasons: Counter = Counter()
+    edges: set[str] = set()
+    for _, node, _target in items:
+        try:
+            doc, why = capture.node(node["id"])
+        except CoreError as exc:
+            why = [f"it could not be read completely ({_shorten(str(exc))})"]
+        if why:
+            total["refused"] += 1
+            reasons.update(_reason(w) for w in why)
+            continue
+        size = backup_size(doc)
+        total.update(nodes=1, facts=size["facts"], filings=size["filings"], writes=size["writes"])
+        edges.update(str(e["id"]) for e in doc["edges"])
+    writes = total["writes"] + len(edges)
+    return {"nodes": total["nodes"], "facts": total["facts"], "edges": len(edges), "filings": total["filings"],
+            "writes": writes, "minutes_at_6_writes_a_second": round(writes / WRITES_A_SECOND / 60, 1),
+            "cannot_be_carried": total["refused"], "reasons": dict(reasons), "retired_nodes_in_tenant": retired}
+
+
+def unfinished_backups(parent: Path, tenant: str) -> list[str]:
+    """The backup folders next to a new one whose last pass did not finish, for this tenant."""
+    out = []
+    for folder in sorted(parent.iterdir()) if parent.is_dir() else []:
+        if not ((folder / "index.json").is_file() and (folder / "journal.jsonl").is_file()):
+            continue
+        try:
+            if json.loads((folder / "index.json").read_text(encoding="utf-8")).get("tenant") != tenant:
+                continue
+            events = [json.loads(line) for line in (folder / "journal.jsonl").read_text(encoding="utf-8").splitlines()
+                      if line.strip().endswith("}")]
+        except (OSError, ValueError):
+            out.append(str(folder))                      # unreadable: a person looks before anything is deleted
+            continue
+        started = [e["pass"] for e in events if e.get("ev") == "pass_start"]
+        if started and not any(e.get("ev") == "pass_done" and e.get("pass") == started[-1] for e in events):
+            out.append(str(folder))
+    return out
+
+
+def default_backup_dir(tenant: str) -> Path:
+    stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    return Path(__file__).resolve().parent / "run" / tenant / f"backup-{stamp}"
+
+
+def recreate(core: Core, plan: dict, args: argparse.Namespace, command: str,
+             items: list[tuple[str, dict, list[str]]]) -> dict:
+    """Back up every node of `items` (rule, node, target groups), then re-create them, each rule as its own batch.
+    Nothing is deleted before every backup and the index are on the disk."""
+    capture = Capture(core)
+    retired = capture.retired_nodes()
+    if retired and not getattr(args, "allow_retired_neighbours", False):
+        return {"not_started": f"the tenant has {retired} retired node(s). The Core lists no edge of a retired node, so "
+                               "an edge between one of them and a re-created node cannot be backed up and would be "
+                               "lost. Nothing was deleted. --allow-retired-neighbours goes on all the same."}
+    path = Path(args.backup_dir) if getattr(args, "backup_dir", None) else default_backup_dir(plan["tenant"])
+    if path.exists() and any(path.iterdir()):
+        raise PlanError(f"the backup folder {path} is not empty; name a new one (or --resume it)")
+    stopped = unfinished_backups(path.parent, plan["tenant"])
+    if stopped:
+        return {"not_started": "an earlier re-creation of this tenant stopped before its end and may have left nodes "
+                               f"deleted: {', '.join(stopped)}. Nothing was deleted. Finish it first with --resume "
+                               "<that folder>, or go back with restore --backup-dir <that folder>."}
+    backup = Backup.create(path, plan["tenant"], command)
+    batches: dict[str, list[str]] = {}
+    targets: dict[str, list[str]] = {}
+    type_ids: set[str] = set()
+    for rule, node, target in items:
+        try:
+            doc, why = capture.node(node["id"])
+        except CoreError as exc:
+            doc, why = None, [f"it could not be read completely ({_shorten(str(exc))})"]
+        if why:
+            backup.index["refused"].append({"node": node["id"], "rule": rule, "why": why})
+            continue
+        backup.put(doc, rule, node["type"])
+        batches.setdefault(rule, []).append(node["id"])
+        targets[node["id"]] = sorted(target)
+        type_ids.add(str(doc["node"]["node_type_id"]))
+    for type_id in sorted(type_ids):                     # the ids that exist now: a node made later is not one of them
+        _, data = core.call("GET", "secured/graph/nodes", params={"node_type_id": type_id})
+        backup.index["type_node_ids"][type_id] = sorted(str(n["id"]) for n in (data or {}).get("nodes") or [])
+    backup.save_index()
+    refused = backup.index["refused"]
+    if not targets:
+        return {"backup_dir": str(backup.dir), "nodes": 0, "recreated": 0, "ids": {}, "facts": 0, "edges": 0,
+                "filings": 0, "facts_kept_without_attribute": 0, "writes": 0, "failures": [], "stopped": None,
+                "verify": {"pass": 0, "fail": 0, "failed": []}, "complete": True, "deleted_not_restored": [],
+                "possible_leftover_nodes": 0, "refused": refused, "mode": command, "pass": 0}
+    journal = Journal(backup.dir / "journal.jsonl")
+    try:
+        journal.add("pass_start", **{"pass": 1, "mode": command, "batches": [[r, ids] for r, ids in batches.items()],
+                                     "targets": targets})
+        result = Recreation(core, backup, journal, 1).run()
+    finally:
+        journal.close()
+    return {**result, "refused": refused}
+
+
+def resume_recreation(core: Core, plan: dict, path: str, command: str) -> dict | None:
+    """Take up the pass a stopped run left in `path`. None when its last pass is finished."""
+    backup = Backup.open(path, plan["tenant"])
+    journal = Journal(backup.dir / "journal.jsonl")
+    try:
+        passes = journal.passes()
+        if not passes or journal.finished(passes[-1]["pass"]):
+            return None
+        if (passes[-1]["mode"] == "restore") != (command == "restore"):
+            raise PlanError(f"the unfinished pass of this backup is {'a restore' if passes[-1]['mode'] == 'restore' else 'an ' + passes[-1]['mode']}: "
+                            f"take it up with the same command")
+        return {**Recreation(core, backup, journal, passes[-1]["pass"]).run(), "refused": []}
+    finally:
+        journal.close()
+
+
+def recreation_failures(r: dict) -> list[dict]:
+    """What a re-creation leaves to report, as the failure entries of a result file."""
+    if r.get("not_started"):
+        return [{"kind": "recreate", "id": "-", "error": r["not_started"]}]
+    out = [{"kind": "node", "id": x["node"], "rule": x.get("rule"), "error": "not re-created: " + "; ".join(x["why"])}
+           for x in r.get("refused") or []]
+    out += [{"kind": "node", "id": f["new"], "error": f"re-created, but {', '.join(f['problems'])} differ from the "
+                                                       f"backup {f['backup']}"} for f in r["verify"]["failed"]]
+    out += r["failures"]
+    if r["stopped"]:
+        out.append({"kind": "recreate", "id": "-", "error": f"stopped: {r['stopped']}"})
+    elif not r["complete"]:
+        out.append({"kind": "recreate", "id": "-", "error": "not everything of the backup could be put back"})
+    return out
+
+
+def print_recreation(r: dict, args: argparse.Namespace, command: str) -> None:
+    if r.get("not_started"):
+        print(r["not_started"])
+        return
+    print(f"re-created {r['recreated']} of {r['nodes']} node(s): {r['facts']} facts, {r['edges']} edges, "
+          f"{r['filings']} filings put back with {r['writes']} write call(s); backup: {r['backup_dir']}")
+    v = r["verify"]
+    if r["recreated"]:
+        good = r["complete"] and not v["fail"]
+        print(f"{'PASS' if good else 'FAIL'}  re-created nodes: {v['pass']} of {r['recreated']} read back as their "
+              f"backup with the planned groups" + ("" if r["complete"] else " (edges not checked: the pass is not finished)"))
+    for f in v["failed"][:20]:
+        print(f"FAIL  node {f['new']}: {', '.join(f['problems'])} differ; backup: {f['backup']}")
+    if r.get("refused"):
+        reasons: Counter = Counter(_reason(w) for x in r["refused"] for w in x["why"])
+        print(f"left as they are: {len(r['refused'])} node(s) hold something that cannot be carried over ("
+              + ", ".join(f"{t}: {n} node(s)" for t, n in reasons.most_common()) + ")")
+    if r["facts_kept_without_attribute"]:
+        print(f"note: {r['facts_kept_without_attribute']} fact(s) were refused by their attribute and are kept under "
+              "their label (same name and value)")
+    if r["possible_leftover_nodes"]:
+        print(f"note: {r['possible_leftover_nodes']} empty node(s) may be left from an interrupted create: check by hand")
+    for f in r["failures"][:5]:
+        print(f"failed: {f['kind']} {_shorten(f['error'])}")
+    if r["stopped"] or not r["complete"]:
+        print(f"stopped: {r['stopped'] or 'not everything could be put back'}")
+        for d in r["deleted_not_restored"]:
+            print(f"deleted and not yet restored: {d['backup']}")
+        print(f"go on with:  {command} --plan {args.plan} --resume {r['backup_dir']}")
+        if command != "restore":
+            print(f"or go back:  restore --plan {args.plan} --backup-dir {r['backup_dir']}")
+
+
+def selection(core: Core, args: argparse.Namespace, resolved: dict) -> tuple[Callable[[dict], bool], bool]:
+    """(whether a node is part of this run, whether the run is a partial one): --only-key and --limit."""
+    keys = {str(k) for k in getattr(args, "only_key", None) or []}
+    left = [getattr(args, "limit", None)]
+    wanted: set[str] | None = None
+    if keys:
+        tenant, wanted, found = Tenant(core), set(), set()
+        by_type: dict[str, list[str]] = {}
+        for rule in resolved["rules"]:
+            for node in rule["nodes"]:
+                by_type.setdefault(node["type"], []).append(node["id"])
+        for type_name, ids in by_type.items():
+            facts = tenant.facts(type_name, ids)
+            for nid in ids:
+                hit = keys & set(facts[nid].get("key", []))
+                if hit:
+                    wanted.add(nid)
+                    found |= hit
+        if keys - found:
+            raise PlanError("no node the plan matches has the key " + ", ".join(sorted(keys - found)))
+
+    def take(node: dict) -> bool:
+        if wanted is not None and node["id"] not in wanted:
+            return False
+        if left[0] is not None:
+            if left[0] <= 0:
+                return False
+            left[0] -= 1
+        return True
+
+    return take, bool(keys) or left[0] is not None
+
+
+# ---------------------------------------------------------------------------------------------------------------------
 # the commands
 # ---------------------------------------------------------------------------------------------------------------------
 
@@ -700,6 +1609,22 @@ def cmd_plan(core: Core, plan: dict, args: argparse.Namespace) -> int:
         writes += sum(1 for n in rule["nodes"] if not _same(n["groups"], rule["target"]))
         writes += sum(1 for d in rule["documents"] if not _same(d["groups"], rule["target"]))
     resolved["writes_needed"] = writes
+    need = [(rule["name"], n, rule["target"] or []) for rule in resolved["rules"] for n in rule["nodes"]
+            if not _same(n["groups"], rule["target"])]
+    if need and not args.no_size:
+        size = resolved["recreate"] = size_recreation(core, need)
+        print(f"where the Core cannot change a node's groups in place (a Brain on the graph store), apply creates "
+              f"the nodes again: {size['nodes']} node(s) with {size['facts']} facts, {size['edges']} edges and "
+              f"{size['filings']} filings, about {size['writes']} write calls, "
+              f"{size['minutes_at_6_writes_a_second']} minutes at 6 writes a second")
+        if size["cannot_be_carried"]:
+            print(f"  {size['cannot_be_carried']} more node(s) hold something that cannot be carried over and would "
+                  "be left as they are (" + ", ".join(f"{t}: {n} node(s)" for t, n in size["reasons"].items()) + ")")
+        if size["retired_nodes_in_tenant"]:
+            print(f"  the tenant has {size['retired_nodes_in_tenant']} retired node(s): their edges cannot be read, "
+                  "so apply re-creates nothing without --allow-retired-neighbours")
+    elif need:
+        print(f"{len(need)} node(s) would be re-created where the Core cannot change groups in place (not sized: --no-size)")
     out = args.out or f"{plan['_stem']}.resolved.json"
     write_json(out, resolved)
     print(f"apply would send {writes} write(s); {core.requests_made} read request(s) made; resolved plan: {out}")
@@ -750,7 +1675,12 @@ class Writer:
 
     @property
     def store_refused_nodes(self) -> bool:
-        return self.stopped.get("node") == "brain_cutover_in_progress"
+        return self.stopped.get("node") == STORE_REFUSAL
+
+    def switch_to_recreate(self) -> None:
+        """The probe's refusal is the reason to re-create, not a failure of the run."""
+        self.failures.pop()
+        self.stopped.pop("node", None)
 
 
 def _stored_groups(data: Any, kind: str) -> list[str] | None:
@@ -794,7 +1724,22 @@ def _acting(args: argparse.Namespace, groups: Groups) -> tuple[dict, dict]:
     return {"access_groups": [groups.admin["id"]]}, {"acting_as": [groups.admin["id"]]}
 
 
+def take_up(core: Core, plan: dict, args: argparse.Namespace, command: str) -> bool:
+    """--resume: finish the pass a stopped run left in a backup folder. False when it is still not whole."""
+    if getattr(args, "resolved", None):
+        raise PlanError("--resume and --resolved do not go together: the resolved plan names nodes by their old ids")
+    check_tenant(plan, Groups.read(core))
+    resumed = resume_recreation(core, plan, args.resume, command)
+    if resumed is None:
+        print("nothing to resume: the last pass of this backup is finished")
+        return True
+    print_recreation(resumed, args, command)
+    return not recreation_failures(resumed)
+
+
 def cmd_apply(core: Core, plan: dict, args: argparse.Namespace) -> int:
+    if args.resume and not take_up(core, plan, args, "apply"):
+        return 1
     if args.resolved:
         resolved = json.loads(Path(args.resolved).read_text(encoding="utf-8"))
         if resolved.get("tenant") != plan["tenant"] or resolved.get("plan_sha256") != plan["_sha256"]:
@@ -814,20 +1759,36 @@ def cmd_apply(core: Core, plan: dict, args: argparse.Namespace) -> int:
               "documents_unchanged": 0}
     writer = Writer(core, *_acting(args, groups), stop_after=args.stop_after)
     per_rule = []
+    todo: list[tuple[str, dict, list[str]]] = []         # nodes to create again: (rule, node, target groups)
+    recreation = None
+    skipped = 0
     if failures or problems:
         for p in problems:
             failures.append({"kind": "group", "id": "-", "error": p})
     else:
+        take, partial = selection(core, args, resolved)
+        recreating = bool(args.recreate)
         for rule in resolved["rules"]:
             target = groups.ids(rule["groups"])
             done = {"name": rule["name"], "nodes_set": 0, "nodes_unchanged": 0, "documents_set": 0,
                     "documents_unchanged": 0}
+            waiting = 0
             for node in rule["nodes"]:
                 if _same(node["groups"], target):
                     done["nodes_unchanged"] += 1
+                elif not take(node):
+                    skipped += 1
+                elif recreating:
+                    todo.append((rule["name"], node, target))
+                    waiting += 1
                 elif writer.node(node["id"], target, rule["name"]):
                     done["nodes_set"] += 1
-            for doc in rule["documents"]:
+                elif writer.store_refused_nodes and not args.no_recreate:
+                    writer.switch_to_recreate()          # the first node write is the probe: no other is tried
+                    recreating = True
+                    todo.append((rule["name"], node, target))
+                    waiting += 1
+            for doc in [] if partial else rule["documents"]:
                 if _same(doc["groups"], target):
                     done["documents_unchanged"] += 1
                 elif writer.document(doc["pointer"], doc["uuid"], target, rule["name"]):
@@ -835,8 +1796,21 @@ def cmd_apply(core: Core, plan: dict, args: argparse.Namespace) -> int:
             for k in ("nodes_set", "nodes_unchanged", "documents_set", "documents_unchanged"):
                 counts[k] += done[k]
             per_rule.append(done)
-            print(f"rule '{rule['name']}': {done['nodes_set']} nodes set, {done['nodes_unchanged']} already right; "
-                  f"{done['documents_set']} documents set, {done['documents_unchanged']} already right")
+            print(f"rule '{rule['name']}': {done['nodes_set']} nodes set, {done['nodes_unchanged']} already right"
+                  + (f", {waiting} to create again" if waiting else "")
+                  + f"; {done['documents_set']} documents set, {done['documents_unchanged']} already right")
+        if partial:
+            counts["nodes_skipped"] = skipped
+            print(f"a partial run (--only-key, --limit): {skipped} other node(s) and every document were left for the full run")
+        if todo:
+            recreation = recreate(core, plan, args, "apply", todo)
+            print_recreation(recreation, args, "apply")
+            rule_of = {node["id"]: rule for rule, node, _ in todo}
+            for old_id in recreation.get("ids") or {}:
+                next(d for d in per_rule if d["name"] == rule_of[old_id])["nodes_set"] += 1
+                counts["nodes_set"] += 1
+            counts["nodes_recreated"] = recreation.get("recreated", 0)
+            failures += recreation_failures(recreation)
     failures += writer.failures
     group_ids = {g["name"]: groups.find(g["name"])["id"] for g in plan.get("groups") or [] if groups.find(g["name"])}
     group_ids.update({"admin": groups.admin["id"], "everyone": groups.everyone["id"]})
@@ -850,6 +1824,8 @@ def cmd_apply(core: Core, plan: dict, args: argparse.Namespace) -> int:
               "people": with_ids(plan.get("people") or []), "agents": with_ids(plan.get("agents") or []),
               "failures": failures, "warnings": resolved["warnings"],
               "requests": core.requests_made, "retries": core.retries}
+    if recreation is not None:
+        result["recreate"] = recreation
     out = args.out or f"{plan['_stem']}.result.json"
     write_json(out, result)
     changed = created + counts["nodes_set"] + counts["documents_set"]
@@ -930,24 +1906,48 @@ def _groups_exist(resolved: dict, names: list[str]) -> bool:
 
 
 def cmd_undo(core: Core, plan: dict, args: argparse.Namespace) -> int:
+    if args.resume and not take_up(core, plan, args, "undo"):
+        return 1
     resolved = resolve(core, plan)
     groups = Groups.read(core)
     writer = Writer(core, *_acting(args, groups), stop_after=args.stop_after)
     counts = {"nodes_cleared": 0, "nodes_already_open": 0, "nodes_left_other_groups": 0, "documents_cleared": 0,
               "documents_already_open": 0, "documents_left_other_groups": 0, "groups_deleted": 0}
+    take, partial = selection(core, args, resolved)
+    recreating, skipped = bool(args.recreate), 0
+    todo: list[tuple[str, dict, list[str]]] = []
     for rule in resolved["rules"]:
         target = rule["target"]
-        for kind, items in (("nodes", rule["nodes"]), ("documents", rule["documents"])):
+        for kind, items in (("nodes", rule["nodes"]), ("documents", [] if partial else rule["documents"])):
             for item in items:
                 if item["groups"] == []:
                     counts[f"{kind}_already_open"] += 1
                 elif not (_same(item["groups"], target) or args.force):
                     counts[f"{kind}_left_other_groups"] += 1     # someone else's decision, or unreadable: not ours
-                elif kind == "nodes" and writer.node(item["id"], [], rule["name"]):
+                elif kind == "documents":
+                    if writer.document(item["pointer"], item["uuid"], [], rule["name"]):
+                        counts["documents_cleared"] += 1
+                elif not take(item):
+                    skipped += 1
+                elif recreating:
+                    todo.append((rule["name"], item, []))
+                elif writer.node(item["id"], [], rule["name"]):
                     counts["nodes_cleared"] += 1
-                elif kind == "documents" and writer.document(item["pointer"], item["uuid"], [], rule["name"]):
-                    counts["documents_cleared"] += 1
+                elif writer.store_refused_nodes and not args.no_recreate:
+                    writer.switch_to_recreate()
+                    recreating = True
+                    todo.append((rule["name"], item, []))
     failures = list(writer.failures)
+    recreation = None
+    if partial:
+        counts["nodes_skipped"] = skipped
+        print(f"a partial run (--only-key, --limit): {skipped} other node(s) and every document were left for the full run")
+    if todo:
+        recreation = recreate(core, plan, args, "undo", todo)
+        print_recreation(recreation, args, "undo")
+        counts["nodes_cleared"] += recreation.get("recreated", 0)
+        counts["nodes_recreated"] = recreation.get("recreated", 0)
+        failures += recreation_failures(recreation)
     if args.delete_groups and not failures:
         depth = {g["name"]: 0 for g in plan.get("groups") or []}
         parents = {g["name"]: g.get("parent") for g in plan.get("groups") or []}
@@ -968,6 +1968,8 @@ def cmd_undo(core: Core, plan: dict, args: argparse.Namespace) -> int:
     result = {"tool": "demo_access", "version": TOOL_VERSION, "command": "undo", "tenant": plan["tenant"],
               "plan_sha256": plan["_sha256"], "counts": counts, "failures": failures,
               "requests": core.requests_made, "retries": core.retries}
+    if recreation is not None:
+        result["recreate"] = recreation
     out = args.out or f"{plan['_stem']}.undo.json"
     write_json(out, result)
     print("; ".join(f"{k.replace('_', ' ')}: {v}" for k, v in counts.items()) + f"; failures: {len(failures)}")
@@ -983,7 +1985,62 @@ def cmd_undo(core: Core, plan: dict, args: argparse.Namespace) -> int:
     return 1 if failures else 0
 
 
-COMMANDS = {"plan": cmd_plan, "apply": cmd_apply, "check": cmd_check, "undo": cmd_undo}
+def cmd_restore(core: Core, plan: dict, args: argparse.Namespace) -> int:
+    """The way back from a backup folder: every node of it that was deleted or re-created is created once more as the
+    backup holds it, with the groups it had then. An unfinished restore is taken up where it stopped."""
+    check_tenant(plan, Groups.read(core))
+    backup = Backup.open(args.backup_dir, plan["tenant"])
+    journal = Journal(backup.dir / "journal.jsonl")
+    try:
+        passes = journal.passes()
+        last = passes[-1] if passes else None
+        if last and last["mode"] == "restore" and journal.finished(last["pass"]):
+            print("nothing to restore: this backup was already put back")
+            return 0
+        if last and last["mode"] == "restore":
+            number = last["pass"]
+        else:
+            touched = journal.touched()
+            if not touched:
+                print("nothing to restore: no node of this backup was deleted")
+                return 0
+            moved = 0
+            for node_id in sorted(touched):              # the node this journal knows must still be the node
+                if journal.gone(node_id):
+                    continue
+                try:
+                    core.call("GET", f"secured/graph/nodes/{journal.current_id(node_id)}", params={"include_retired": "true"})
+                except CoreError as exc:
+                    if exc.status != 404:
+                        raise
+                    moved += 1
+            if moved:
+                raise PlanError(f"{moved} node(s) of this backup are no longer the nodes its journal knows: a later "
+                                "run created them again or deleted them. Restoring would make them twice. Nothing "
+                                "was written; use the backup of that later run, or undo.")
+            batches: dict[str, list[str]] = {}
+            for node_id, entry in backup.index["nodes"].items():
+                if node_id in touched:
+                    batches.setdefault(entry["rule"], []).append(node_id)
+            number = (last["pass"] if last else 0) + 1
+            print(f"restoring {len(touched)} node(s) as they were on {backup.index['created_at']}. Anything written "
+                  "to them since then is not in the backup and will be gone (undo reads them again and keeps it).")
+            journal.add("pass_start", **{"pass": number, "mode": "restore",
+                                         "batches": [[r, ids] for r, ids in batches.items()],
+                                         "targets": {n: backup.index["nodes"][n]["original_groups"] for n in touched}})
+        restored = {**Recreation(core, backup, journal, number).run(), "refused": []}
+    finally:
+        journal.close()
+    print_recreation(restored, args, "restore")
+    failures = recreation_failures(restored)
+    out = args.out or f"{plan['_stem']}.restore.json"
+    write_json(out, {"tool": "demo_access", "version": TOOL_VERSION, "command": "restore", "tenant": plan["tenant"],
+                     "recreate": restored, "failures": failures, "requests": core.requests_made, "retries": core.retries})
+    print(f"result: {out}")
+    return 1 if failures else 0
+
+
+COMMANDS = {"plan": cmd_plan, "apply": cmd_apply, "check": cmd_check, "undo": cmd_undo, "restore": cmd_restore}
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -999,7 +2056,26 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--ca", help="the CA bundle the server is checked against (default: BRAIN_CA)")
         p.add_argument("--rate", type=float, default=6.0, help="requests a second at most (default 6)")
         p.add_argument("--max-attempts", type=int, default=6, help="tries per request on 429, 5xx, timeouts")
+        if name == "plan":
+            p.add_argument("--no-size", action="store_true",
+                           help="do not read what a re-creation of the nodes would move (five reads a node)")
+        if name == "restore":
+            p.add_argument("--backup-dir", required=True, help="the backup folder to put back")
         if name in ("apply", "undo"):
+            how = p.add_mutually_exclusive_group()
+            how.add_argument("--recreate", action="store_true",
+                             help="set a node's groups by creating the node again, without trying to change it first")
+            how.add_argument("--no-recreate", action="store_true",
+                             help="never create a node again: report the nodes the Core refuses to change")
+            p.add_argument("--backup-dir", help="where the nodes are backed up before they are created again "
+                                                "(default: run/<tenant>/backup-<time>/ next to this tool; must be empty)")
+            p.add_argument("--resume", metavar="BACKUP_DIR",
+                           help="first finish the re-creation a stopped run left in this backup folder")
+            p.add_argument("--only-key", action="append", metavar="KEY",
+                           help="only the node with this key fact (repeatable); documents are left for the full run")
+            p.add_argument("--limit", type=int, metavar="N", help="at most N nodes; documents are left for the full run")
+            p.add_argument("--allow-retired-neighbours", action="store_true",
+                           help="create nodes again although the tenant has retired nodes, whose edges cannot be read")
             p.add_argument("--stop-after", type=int, default=3, help="stop after this many failed writes in a row")
             p.add_argument("--acting-as-admin", action="store_true",
                            help="name the administrator group as the caller's (only for a tenant whose posture is "
