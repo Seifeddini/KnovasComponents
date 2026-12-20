@@ -333,16 +333,40 @@ button.kl-part:hover { transform: translateY(-2px); box-shadow: 0 12px 26px rgba
 .bb-list { list-style: none; padding: 0; margin: 0; }
 .bb-list li { display: flex; align-items: center; gap: .5rem; padding: .35rem 0; font-size: .9rem; }
 
+/* The groups as a tree (20 Dec): a card per group, joined to its parent by a line. */
 .bb-tree { list-style: none; margin: 0; padding: 0; }
-.bb-tree .bb-tree { padding-inline-start: 1.2rem; border-inline-start: 1px solid var(--k-gray-200, #e2e8f0);
-                    margin-inline-start: .6rem; }
-.bb-tree-row { display: flex; align-items: center; gap: .3rem; padding: .15rem .2rem; border-radius: 8px; }
-.bb-tree-row:hover, .bb-tree-row.bb-on { background: var(--k-gray-100, #f1f5f9); }
-.bb-tree-row .bb-muted { margin: 0 0 0 auto; font-size: .8rem; }
-.bb-fold { width: 1.2rem; border: 0; background: none; cursor: pointer; color: var(--k-gray-500, #64748b); padding: 0; }
+.bb-tree .bb-tree { margin-inline-start: 1.15rem; padding-inline-start: 1.4rem; }
+.bb-tree li { position: relative; padding: .25rem 0; }
+.bb-tree .bb-tree > li::before { content: ""; position: absolute; inset-inline-start: -1.4rem; top: 0; bottom: 0;
+                                 border-inline-start: 2px solid var(--k-gray-200, #e2e8f0); }
+.bb-tree .bb-tree > li:last-child::before { bottom: auto; height: 2.1rem; }
+.bb-tree .bb-tree > li::after { content: ""; position: absolute; inset-inline-start: -1.4rem; top: 2.1rem; width: 1.15rem;
+                                border-top: 2px solid var(--k-gray-200, #e2e8f0); }
+.bb-tree-row { display: flex; align-items: center; gap: .6rem; padding: .55rem .75rem; border: 1px solid var(--k-gray-200, #e2e8f0);
+               border-radius: 12px; background: #fff; cursor: pointer; }
+.bb-tree-row:hover { border-color: var(--k-gray-300, #cbd5e1); background: var(--k-gray-50, #f8fafc); }
+.bb-tree-row.bb-on { border-color: #2859cd; box-shadow: 0 0 0 3px #e4ecff; }
+.bb-fold { width: 1.2rem; flex: none; border: 0; background: none; cursor: pointer; color: var(--k-gray-400, #94a3b8); padding: 0; }
 .bb-fold:disabled { cursor: default; }
-.bb-tree-name { border: 0; background: none; font: inherit; font-size: .92rem; cursor: pointer; padding: .2rem 0; text-align: start; }
-.bb-detail { margin: .2rem 0 .5rem 1.6rem; padding: .5rem .7rem; border-radius: 8px; border: 1px solid var(--k-gray-200, #e2e8f0); }
+.bb-tree-ic { width: 2rem; height: 2rem; flex: none; border-radius: 9px; display: grid; place-items: center; font-size: .78rem; font-weight: 700;
+              background: var(--k-gray-100, #f1f5f9); color: var(--k-gray-600, #475569); }
+.bb-tree-top > li > .bb-tree-row .bb-tree-ic { background: var(--k-navy, #0a1628); color: #fff; }
+.bb-tree-who { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.bb-tree-name { border: 0; background: none; font: inherit; font-size: .95rem; font-weight: 600; cursor: pointer; padding: 0; text-align: start; }
+.bb-tree-name:focus-visible { outline: 2px solid #2859cd; outline-offset: 2px; border-radius: 4px; }
+.bb-tree-sub { color: var(--k-gray-500, #64748b); font-size: .78rem; }
+.bb-tag { font-size: .7rem; font-weight: 600; color: #2859cd; background: #eef3ff; border-radius: 999px; padding: 0 .45rem; margin-inline-start: .4rem; }
+.bb-tree-folders { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .3rem; max-width: 16rem; }
+.bb-folder { font-size: .75rem; background: var(--k-gray-100, #f1f5f9); color: var(--k-gray-600, #475569); border-radius: 6px; padding: .05rem .4rem; white-space: nowrap; }
+.bb-faces { display: flex; flex: none; }
+.bb-face { width: 1.65rem; height: 1.65rem; border-radius: 50%; display: grid; place-items: center; font-size: .66rem; font-weight: 600;
+           color: #fff; background: #2859cd; border: 2px solid #fff; margin-inline-start: -.45rem; }
+.bb-face:first-child { margin-inline-start: 0; }
+.bb-face:nth-child(2) { background: #0f766e; } .bb-face:nth-child(3) { background: #b45309; } .bb-face:nth-child(4) { background: #7c3aed; }
+.bb-face.bb-face-more { background: var(--k-gray-400, #94a3b8); }
+.bb-detail { margin: .4rem 0 .2rem 2.6rem; padding: .7rem .85rem; border-radius: 10px; background: var(--k-gray-50, #f8fafc);
+             border: 1px solid var(--k-gray-200, #e2e8f0); }
+@media (max-width: 720px) { .bb-tree-folders { display: none; } }
 
 .bb-table { width: 100%; border-collapse: collapse; font-size: .9rem; }
 .bb-table th { text-align: start; font-weight: 500; color: var(--k-gray-500, #64748b); font-size: .8rem;

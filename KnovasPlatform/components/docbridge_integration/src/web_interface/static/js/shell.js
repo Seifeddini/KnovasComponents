@@ -1126,21 +1126,46 @@
         var g = (data.access.groups || []).filter(function (x) { return x.id === id; })[0];
         return g ? g.name : id;
     }
-    function drawTree(nodes, into) {
-        var ul = el('ul', null, 'bb-tree');
+    // The groups as a tree (20 Dec): each group a card on a line from its parent, with its folders and its members.
+    function membersOf(gid) {
+        return (data.access.people || []).filter(function (p) { return (p.grants || []).some(function (g) { return g.group_id === gid; }); });
+    }
+    function rulesOf(gid) {
+        return (data.access.rules || []).filter(function (r) { return (r.access_groups || []).indexOf(gid) >= 0; });
+    }
+    function initials(name) {
+        var w = String(name || '').trim().split(/\s+/);
+        return ((w[0] || '').charAt(0) + (w.length > 1 ? w[w.length - 1].charAt(0) : (w[0] || '').charAt(1))).toUpperCase();
+    }
+    function drawTree(nodes, into, top) {
+        var ul = el('ul', null, 'bb-tree' + (top ? ' bb-tree-top' : ''));
         nodes.forEach(function (n) {
             var li = el('li');
             var row = el('div', null, 'bb-tree-row' + (openGroup === n.id ? ' bb-on' : ''));
-            var kids = n.children || [];
+            var kids = n.children || [], under = below(n.id).length;
             var fold = el('button', kids.length ? (folded[n.id] ? '▸' : '▾') : '', 'bb-fold');
             fold.type = 'button'; fold.disabled = !kids.length;
             fold.setAttribute('aria-label', folded[n.id] ? 'Aufklappen' : 'Zuklappen');
-            fold.addEventListener('click', function () { folded[n.id] = !folded[n.id]; draw(); });
+            fold.addEventListener('click', function (ev) { ev.stopPropagation(); folded[n.id] = !folded[n.id]; draw(); });
             var name = el('button', n.name, 'bb-tree-name'); name.type = 'button';
-            name.addEventListener('click', function () { openGroup = openGroup === n.id ? null : n.id; draw(); });
-            var c = n.counts || {};
-            row.appendChild(fold); row.appendChild(name);
-            row.appendChild(el('span', (c.members || 0) + ' Pers.' + (c.folder_rules ? ' · ' + c.folder_rules + (c.folder_rules > 1 ? ' Regeln' : ' Regel') : ''), 'bb-muted'));
+            name.setAttribute('aria-expanded', openGroup === n.id ? 'true' : 'false');
+            if (n.is_admin) name.appendChild(el('span', 'Admin', 'bb-tag'));
+            row.addEventListener('click', function () { openGroup = openGroup === n.id ? null : n.id; draw(); });
+            var members = membersOf(n.id), c = n.counts || {};
+            var who = el('span', null, 'bb-tree-who');
+            who.appendChild(name);
+            who.appendChild(el('span', (c.members != null ? c.members : members.length) + ' Pers.' +
+                (under ? ' · ' + under + (under > 1 ? ' Untergruppen' : ' Untergruppe') : ''), 'bb-tree-sub'));
+            var folders = el('span', null, 'bb-tree-folders');
+            rulesOf(n.id).forEach(function (r) {
+                var p = r.pointer_prefix || r.prefix || '';
+                folders.appendChild(el('span', p === '__acl_default_rule__' ? 'Alles ohne eigene Regel' : p, 'bb-folder'));
+            });
+            var faces = el('span', null, 'bb-faces');
+            members.slice(0, 5).forEach(function (p) { var f = el('span', initials(p.name), 'bb-face'); f.title = p.name; faces.appendChild(f); });
+            if (members.length > 5) faces.appendChild(el('span', '+' + (members.length - 5), 'bb-face bb-face-more'));
+            row.appendChild(fold); row.appendChild(el('span', initials(n.name), 'bb-tree-ic')); row.appendChild(who);
+            row.appendChild(folders); row.appendChild(faces);
             li.appendChild(row);
             if (openGroup === n.id) li.appendChild(groupDetail(n.id));
             if (kids.length && !folded[n.id]) drawTree(kids, li);
@@ -1243,9 +1268,7 @@
     }
     function groupDetail(gid) {
         var a = data.access, d = el('div', null, 'bb-detail'), name = groupName(gid), admin = isAdminGroup(gid);
-        var members = (a.people || []).filter(function (p) {
-            return (p.grants || []).some(function (g) { return g.group_id === gid; });
-        });
+        var members = membersOf(gid);
         var mrow = el('div', null, 'bb-small bb-chips');
         mrow.appendChild(el('span', 'Mitglieder:'));
         if (!members.length) mrow.appendChild(el('span', 'niemand direkt', 'bb-muted'));
@@ -1260,11 +1283,12 @@
             mrow.appendChild(chip);
         });
         d.appendChild(mrow);
-        var rules = (a.rules || []).filter(function (r) { return (r.access_groups || []).indexOf(gid) >= 0; });
+        var rules = rulesOf(gid);
         if (rules.length) d.appendChild(el('div', 'Regeln: ' + rules.map(ruleWhat).join(', '), 'bb-small'));
         var types = (a.node_types || []).filter(function (t) { return t.groups.indexOf(gid) >= 0; });
         if (types.length) d.appendChild(el('div', 'Einträge: ' + types.map(function (t) { return t.name; }).join(', '), 'bb-small'));
-        d.appendChild(el('div', 'Sieht ausserdem alles, was die Gruppen darunter sehen.', 'bb-muted bb-small'));
+        var under = below(gid).map(groupName);
+        if (under.length) d.appendChild(el('div', 'Sieht ausserdem alles von: ' + under.join(', '), 'bb-muted bb-small'));
 
         var acts = el('div', null, 'bb-acts');
         acts.appendChild(button('Person hinzufügen', 'bb-btn', function () {
@@ -1332,7 +1356,7 @@
         if (failed('access')) return;
         var a = data.access;
         var s = section('Gruppen', 'Eine Gruppe sieht, was ihr zugeordnet ist, und alles der Gruppen darunter.');
-        drawTree(a.tree || [], s);
+        drawTree(a.tree || [], s, true);
         var r = section('Regeln', 'Was wem zugeordnet ist. Die Gruppe darüber sieht es mit.');
         var rows = (a.rules || []).map(function (x) {
             var p = x.pointer_prefix || x.prefix || '';
