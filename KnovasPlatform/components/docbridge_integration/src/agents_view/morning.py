@@ -189,7 +189,8 @@ def goal_text(definition: Definition, *, person_name: str, person_key: str, day:
             f"Person: {person_name or person_key} ({person_key})\n"
             f"Heute ist {WEEKDAYS_DE[day.weekday()]}, {day.day}. {MONTHS_DE[day.month - 1]} {day.year} "
             f"({day.isoformat()}).\n"
-            f"Ablauf im Brain: «{definition.name}» ({PROCESS_KEY}).\n\n")
+            f"Ablauf im Brain: «{definition.name}» ({PROCESS_KEY}).\n"
+            f"Zuletzt, vor finish: update_checklist aufrufen und jeden Punkt als erledigt markieren.\n\n")
     return (head + definition.auftrag)[:MAX_GOAL]
 
 
