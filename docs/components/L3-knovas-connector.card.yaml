@@ -64,9 +64,13 @@ operations:
   entrance: http
   ref: GET /sync/config @KnovasConnector/src/app.py#app
 - id: http.GET.sync.status
-  name: GET /sync/status - the scheduler's state, with removals_held
+  name: GET /sync/status - the scheduler's state, with removals_held, throughput and not_indexed
   entrance: http
   ref: GET /sync/status @KnovasConnector/src/app.py#app
+- id: http.GET.sync.document
+  name: GET /sync/document - «Datei finden», tracked documents whose path contains q
+  entrance: http
+  ref: GET /sync/document @KnovasConnector/src/app.py#app
 - id: http.POST.m365.preview
   name: POST /m365/preview
   entrance: http
@@ -190,6 +194,46 @@ contract:
         ref: KnovasConnector/tests/unit/test_deletion_guard.py
         checks:
         - test_a_person_approves_the_held_count_shown_in_the_status
+    - id: L3-KNOVAS-CONNECTOR/http.GET.sync.status/P-2
+      statement: Carries throughput (six hours of 5-minute buckets of documents accepted and failed, the rate of the
+        last 15 minutes, today's totals, the median time from a change to Knovas accepting it) and not_indexed (counts
+        by reason), counts and durations only, never a path (SS-1718 IX2).
+      risk_class: standard
+      evidence:
+      - kind: test
+        ref: KnovasConnector/tests/integration/test_sync_indexing_routes.py
+        checks:
+        - test_status_carries_throughput_and_reasons_without_a_path
+      - kind: test
+        ref: KnovasConnector/tests/unit/test_component_metrics.py
+        checks:
+        - test_outcomes_land_in_buckets_today_and_the_rate
+        - test_old_changes_are_a_backlog_not_a_change_and_six_hours_are_kept
+  http.GET.metrics:
+    promises:
+    - id: L3-KNOVAS-CONNECTOR/http.GET.metrics/P-1
+      statement: Serves the uniform component metrics knovas_component_items_total, _bytes_total,
+        _operation_duration_seconds, _backlog_items and _last_success_timestamp_seconds with component="knovas-connector";
+        labels carry short keys only, never a document's name (SS-1718 IX2, GI-DATA-02).
+      risk_class: standard
+      evidence:
+      - kind: test
+        ref: KnovasConnector/tests/unit/test_component_metrics.py
+        checks:
+        - test_metric_names_and_labels_carry_no_path
+  http.GET.sync.document:
+    promises:
+    - id: L3-KNOVAS-CONNECTOR/http.GET.sync.document/P-1
+      statement: Gated like /sync/status; answers at most 20 tracked documents whose path contains q (two characters
+        at least, wildcards taken as text) with what the state knows of each, and logs neither q nor a path.
+      risk_class: standard
+      evidence:
+      - kind: test
+        ref: KnovasConnector/tests/integration/test_sync_indexing_routes.py
+        checks:
+        - test_the_lookup_is_gated_like_the_status
+        - test_lookup_finds_by_part_of_the_path_and_says_what_is_known
+        - test_lookup_wants_two_characters_and_treats_wildcards_as_text
   cli.app:
     limits:
     - id: L3-KNOVAS-CONNECTOR/cli.app/L-1

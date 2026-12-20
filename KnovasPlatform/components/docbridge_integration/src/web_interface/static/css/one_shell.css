@@ -582,3 +582,49 @@ button.kl-part:hover { transform: translateY(-2px); box-shadow: 0 12px 26px rgba
 .chat-restart { margin-inline-start: auto; font: inherit; font-size: .78rem; color: var(--k-gray-500, #64748b); background: none;
                 border: 1px solid var(--k-gray-200, #e2e8f0); border-radius: 999px; padding: .2rem .7rem; cursor: pointer; }
 .chat-restart:hover { color: var(--k-gray-800, #1e293b); border-color: var(--k-gray-400, #94a3b8); }
+
+/* «Indexierung» (SS-1718, 20 Dec): seven tabs, one thing each. */
+.ix-tabs { display: flex; flex-wrap: wrap; gap: .2rem; margin: 0 0 1.2rem; border-bottom: 1px solid var(--k-gray-200, #e2e8f0); }
+.ix-tab { border: 0; background: none; font: inherit; font-size: .86rem; padding: .45rem .7rem; color: var(--k-gray-600, #475569);
+          cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.ix-tab:hover { color: var(--k-gray-800, #1e293b); }
+.ix-tab[aria-selected="true"] { color: var(--k-navy, #0a1628); border-bottom-color: var(--k-navy, #0a1628); font-weight: 600; }
+.ix-grow { flex: 1; min-width: 0; }
+.ix-path { font-family: ui-monospace, monospace; font-size: .84rem; overflow-wrap: anywhere; }
+.ix-folders li { border-bottom: 1px solid var(--k-gray-100, #f1f5f9); padding: .55rem 0; }
+.ix-bar { height: .5rem; border-radius: 999px; background: var(--k-gray-100, #f1f5f9); overflow: hidden; margin: .4rem 0; }
+.ix-bar span { display: block; height: 100%; background: var(--k-success, #15803d); border-radius: 999px; }
+.ix-seg-row { display: flex; align-items: center; gap: .8rem; margin: .5rem 0; flex-wrap: wrap; }
+.ix-seg-title { width: 7rem; font-size: .85rem; color: var(--k-gray-600, #475569); }
+.ix-seg { display: inline-flex; border: 1px solid var(--k-gray-300, #cbd5e1); border-radius: 999px; padding: 2px; }
+.ix-seg-btn { border: 0; background: none; font: inherit; font-size: .84rem; padding: .3rem .75rem; border-radius: 999px; cursor: pointer; }
+.ix-seg-btn[aria-checked="true"] { background: var(--k-navy, #0a1628); color: #fff; }
+.ix-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: .6rem; margin-bottom: .8rem; }
+.ix-tile { border: 1px solid var(--k-gray-200, #e2e8f0); border-radius: 12px; padding: .7rem .8rem; }
+.ix-tile-label { font-size: .78rem; color: var(--k-gray-500, #64748b); }
+.ix-tile-value { font-size: 1.4rem; font-weight: 600; margin-top: .15rem; }
+.ix-tile-note { font-size: .76rem; color: var(--k-gray-500, #64748b); }
+.ix-tile.ix-warn, .ix-step.ix-warn { border-color: var(--k-warning, #b45309); background: #fffbeb; }
+.ix-chart { width: 100%; height: auto; border: 1px solid var(--k-gray-200, #e2e8f0); border-radius: 12px; }
+.ix-area { fill: #e4ecff; } .ix-line { fill: none; stroke: #2859cd; stroke-width: 2; }
+.ix-base { stroke: var(--k-gray-300, #cbd5e1); } .ix-limit { stroke: var(--k-gray-500, #64748b); stroke-dasharray: 4 4; }
+.ix-axis { font-size: 10px; fill: var(--k-gray-500, #64748b); } .ix-end { text-anchor: end; }
+.ix-fail { fill: var(--k-danger, #b91c1c); }
+.ix-run { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+.ix-run .bb-acts { margin-top: 0; }
+.ix-steps { display: flex; align-items: stretch; gap: .5rem; flex-wrap: wrap; }
+.ix-step { flex: 1; min-width: 8rem; border: 1px solid var(--k-gray-200, #e2e8f0); border-radius: 10px; padding: .55rem .7rem; font-size: .88rem; }
+.ix-verdict { display: flex; align-items: center; gap: .3rem; padding: .7rem .9rem; border-radius: 12px; margin-bottom: .6rem;
+              background: var(--k-gray-50, #f8fafc); border: 1px solid var(--k-gray-200, #e2e8f0); }
+.ix-verdict.ix-ok { background: #f0fdf4; border-color: #bbf7d0; }
+.ix-verdict.ix-warn { background: #fffbeb; border-color: #fde68a; }
+.ix-verdict.ix-bad { background: #fef2f2; border-color: #fecaca; }
+.ix-num { text-align: end; font-variant-numeric: tabular-nums; }
+.ix-find { display: flex; gap: .5rem; margin-bottom: .8rem; }
+.ix-find input { flex: 1; font: inherit; padding: .45rem .6rem; border: 1px solid var(--k-gray-300, #cbd5e1); border-radius: 8px; }
+.ix-when { width: 7.5rem; flex: none; color: var(--k-gray-500, #64748b); font-size: .84rem; }
+.ix-click { cursor: pointer; } .ix-click:hover td { background: var(--k-gray-50, #f8fafc); }
+.ix-warn-text { color: var(--k-warning, #b45309); }
+.ix-flash { background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px; padding: .4rem .7rem; font-size: .88rem; }
+.ix-folder-row { justify-content: space-between; }
+.bb-dot-off { background: var(--k-gray-400, #94a3b8); }

@@ -421,6 +421,11 @@ def _run_once(ctx: SyncRunContext) -> SyncRunResult:
     )
     if result.document_sync is not None:
         _last_document_sync = result.document_sync.as_dict()
+        # Documents still to send, as the uniform knovas_component_backlog_items (SS-1718 IX2).
+        from sync import component_metrics
+
+        component_metrics.RECORDER.set_backlog(
+            int(_last_document_sync.get("pending") or 0) + int(_last_document_sync.get("modified") or 0))
     _remember_doc_fields(result)
     if result.subfolder_progress is not None:
         if _last_document_sync is None:

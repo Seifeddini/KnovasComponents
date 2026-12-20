@@ -646,6 +646,62 @@ class SyncStateDatabase:
         row = conn.execute("SELECT COUNT(*) FROM partial_documents").fetchone()
         return int(row[0]) if row else 0
 
+    # ----- Indexierung in the Builder (SS-1718 IX2): reasons and one file --
+
+    def count_retrying(self) -> int:
+        """Documents whose extraction failed and that wait for another try."""
+        conn = self._connect()
+        row = conn.execute("SELECT COUNT(*) FROM extract_retries WHERE retry_count > 0").fetchone()
+        return int(row[0]) if row else 0
+
+    def count_skipped(self) -> dict[str, int]:
+        """Documents parked as ``skip:<reason>`` (not sent), by reason."""
+        conn = self._connect()
+        cur = conn.execute(
+            "SELECT transmission_key_id, COUNT(*) FROM documents "
+            "WHERE transmission_key_id LIKE 'skip:%' GROUP BY transmission_key_id"
+        )
+        return {str(row[0])[5:] or "unknown": int(row[1]) for row in cur}
+
+    def find_documents(self, text: str, *, limit: int = 20) -> list[dict[str, Any]]:
+        """Tracked documents whose path contains ``text`` (case ignored), each
+        with what the state knows about it: when it was last sent, whether it
+        landed in part, its retries and its fields outcome. The answer is for
+        the person who asked; nothing here is logged."""
+        needle = str(text or "").strip().lower()
+        if not needle:
+            return []
+        escaped = needle.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        conn = self._connect()
+        cur = conn.execute(
+            "SELECT d.relative_path, d.mtime_iso, d.size_bytes, d.last_uploaded_at, d.transmission_key_id, "
+            "d.fields_outcome, d.extraction_stamp, p.note_json, r.retry_count "
+            "FROM documents d LEFT JOIN partial_documents p ON p.relative_path = d.relative_path "
+            "LEFT JOIN extract_retries r ON r.relative_path = d.relative_path "
+            "WHERE lower(d.relative_path) LIKE ? ESCAPE '\\' ORDER BY d.relative_path LIMIT ?",
+            (f"%{escaped}%", int(limit)),
+        )
+        found = []
+        for path, mtime, size, uploaded, key, fields, stamp, note, retries in cur:
+            found.append({
+                "path": path, "mtime_iso": mtime, "size_bytes": int(size or 0),
+                "last_uploaded_at": uploaded, "transmission_key_id": key,
+                "fields_outcome": fields, "extraction_stamp": stamp,
+                "partial": bool(note), "retry_count": int(retries or 0),
+            })
+        if len(found) < limit:
+            # Waiting for another try but never sent: only in extract_retries.
+            cur = conn.execute(
+                "SELECT relative_path, retry_count FROM extract_retries WHERE lower(relative_path) LIKE ? ESCAPE '\\' "
+                "AND relative_path NOT IN (SELECT relative_path FROM documents) ORDER BY relative_path LIMIT ?",
+                (f"%{escaped}%", int(limit) - len(found)),
+            )
+            for path, retries in cur:
+                found.append({"path": path, "mtime_iso": None, "size_bytes": None, "last_uploaded_at": None,
+                              "transmission_key_id": None, "fields_outcome": None, "extraction_stamp": None,
+                              "partial": False, "retry_count": int(retries or 0)})
+        return found
+
     # ----- extraction retries ----------------------------------------------
 
     def get_retry_count(self, relative_path: str) -> int:

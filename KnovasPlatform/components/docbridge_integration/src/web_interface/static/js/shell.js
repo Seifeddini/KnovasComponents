@@ -20,7 +20,7 @@
     var map = $('[data-kl-map]'), galaxy = $('[data-kl-galaxy]'), brainSrc = stage.getAttribute('data-brain-src');   // null: Cortex is off
     var LINK_MAP_API = '/builder/api/link-map', linkMap = null;   // the sites as the Brain describes them (17 Dec)
     var SIGNED_API = '/builder/api/signed-components', signed = null, signedOff = 'Signierte Komponenten sind auf dieser Plattform ausgeschaltet.';   // null: switched off
-    var data = null, loading = null, modelsList = null, step = 'zugriff', openGroup = null, folded = {};
+    var data = null, loading = null, modelsList = null, step = 'zugriff', openGroup = null, folded = {}, subTab = '';
     var side = $('[data-shell-side]'), level = '';                  // level: the type open in the star view
     var chats = $('[data-shell-chats]'), tab0 = 'zugriff';   // tab0: the Builder's step shown last
 
@@ -67,7 +67,8 @@
             b.setAttribute('aria-current', b.getAttribute('data-shell-go') === place ? 'true' : 'false');
         });
         if (onBuilder) {
-            step = tab0 = ['zugriff', 'personen'].indexOf(parts[1]) >= 0 ? parts[1] : tab0;
+            step = tab0 = ['zugriff', 'personen', 'indexierung'].indexOf(parts[1]) >= 0 ? parts[1] : tab0;
+            subTab = step === 'indexierung' ? parts[2] || '' : '';
             Array.prototype.forEach.call(view.querySelectorAll('[data-bb-tab]'), function (t) {
                 t.setAttribute('aria-selected', t.getAttribute('data-bb-tab') === step ? 'true' : 'false');
             });
@@ -285,7 +286,7 @@
         return groups;
     }
     function sideBuilder() {
-        drawSide([{ title: 'Builder', items: [['zugriff', 'Datenzugriff'], ['personen', 'Personen und Agenten']].map(function (t) {
+        drawSide([{ title: 'Builder', items: [['zugriff', 'Datenzugriff'], ['personen', 'Personen und Agenten'], ['indexierung', 'Indexierung']].map(function (t) {
             return { name: t[1], on: step === t[0], open: function () { go('#builder/' + t[0]); } };
         }) }]);
     }
@@ -435,7 +436,8 @@
     /* ---------------------------------------------------------------- the Begleiter */
     var GUIDE = {
         zugriff: 'Wer soll was sehen oder ändern dürfen?',
-        personen: 'Wen soll ich hinzufügen, in welche Gruppe, bis wann?'
+        personen: 'Wen soll ich hinzufügen, in welche Gruppe, bis wann?',
+        indexierung: 'Was soll indexiert werden, und wie schnell?'
     };
     $('[data-bb-guide]').addEventListener('click', function () { guide(step); });
     function guide(about) {
@@ -469,6 +471,14 @@
 
     function draw() {
         body.textContent = '';
+        // «Indexierung» (SS-1718) is drawn by builder_indexing.js with the shell's helpers; it reads its own API, so a
+        // person who may manage indexing but not the Builder still sees it.
+        if (step === 'indexierung' && window.KnovasIndexing) {
+            window.KnovasIndexing.draw({ body: body, el: el, get: get, post: post, ok: ok, button: button, card: card,
+                closeCard: closeCard, go: go, dot: dot, sub: subTab, overview: data && !(data.errors && data.errors.all) ? data : null,
+                signed: signed, linkMap: linkMap });
+            return;
+        }
         if (data.errors && data.errors.all) { body.appendChild(el('p', data.errors.all, 'bb-error')); return; }
         ({ zugriff: drawAccess, personen: drawPeople })[step]();
         var foot = el('p', null, 'bb-foot');

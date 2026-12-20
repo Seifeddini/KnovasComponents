@@ -1673,6 +1673,13 @@ def create_app(config_path: Optional[str] = None):
             },
         ))
 
+        # «Indexierung» in the Builder (SS-1718): the admin Ingestion tab's write path as JSON for the one shell,
+        # without a second-person confirmation (Siran, 20 Dec 2026); admin or ingestion_manager.
+        from web_interface.builder_indexing import create_indexing_blueprint
+
+        app.register_blueprint(create_indexing_blueprint(
+            identity_gate, rc_client_factory=(lambda: rc_client) if rc_client is not None else None))
+
         # The shell's own page: /styleguide, administrators only (PMVP-10).
         from web_interface.shell_routes import create_shell_blueprint
 

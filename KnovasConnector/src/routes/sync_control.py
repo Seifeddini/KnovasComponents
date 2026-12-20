@@ -90,6 +90,16 @@ def sync_status():
     from sync.deletion_guard import HeldRemovals
 
     status["removals_held"] = HeldRemovals().status()
+    # The Builder's «Indexierung» (SS-1718 IX2): six hours of throughput and why documents are not in Knovas.
+    # Counts and durations only, never a path.
+    from sync import component_metrics
+
+    status["throughput"] = component_metrics.snapshot()
+    reasons_store = SyncStateStore()
+    try:
+        status["not_indexed"] = reasons_store.not_indexed_counts()
+    finally:
+        reasons_store.close()
     if request.args.get("live") == "1":
         body = load_last_sync_body()
         if body:
@@ -127,6 +137,22 @@ def sync_status():
                     "deep_scan_required_for_full_inventory": True,
                 }
     return jsonify(status), 200
+
+
+@sync_control_bp.route("/sync/document", methods=["GET"])
+@_apply_decorators
+def sync_document():
+    """Find a file (SS-1718 IX2, «Datei finden»): tracked documents whose path contains ``q``, at most 20, with what
+    the sync state knows about each. For the asking administrator only: the text and the paths are never logged."""
+    text = str(request.args.get("q") or "").strip()
+    if len(text) < 2:
+        return jsonify({"error": "Mindestens zwei Zeichen.", "status": "error"}), 400
+    store = SyncStateStore()
+    try:
+        found = store.find_documents(text[:200], limit=20)
+    finally:
+        store.close()
+    return jsonify({"documents": found, "limited": len(found) >= 20}), 200
 
 
 @sync_control_bp.route("/sync/removals/approve", methods=["POST"])

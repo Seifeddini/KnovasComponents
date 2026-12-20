@@ -198,6 +198,21 @@ class SyncStateStore:
     def count_partial_paths(self) -> int:
         return self._db.count_partial()
 
+    # ----- Indexierung in the Builder (SS-1718 IX2) ---------------------------
+
+    def not_indexed_counts(self) -> dict[str, int]:
+        """Why documents are not (fully) in Knovas, counts only."""
+        skipped = self._db.count_skipped()
+        return {
+            "retrying": self._db.count_retrying(),
+            "partial": self._db.count_partial(),
+            "unconvertible": int(skipped.get("unconvertible", 0)),
+            "skipped_other": sum(v for k, v in skipped.items() if k != "unconvertible"),
+        }
+
+    def find_documents(self, text: str, *, limit: int = 20) -> list[dict[str, Any]]:
+        return self._db.find_documents(text, limit=limit)
+
     # ----- extraction retries ----------------------------------------------
 
     def retry_count(self, relative_path: str) -> int:

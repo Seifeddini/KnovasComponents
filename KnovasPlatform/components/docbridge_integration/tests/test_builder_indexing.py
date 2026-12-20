@@ -1,0 +1,209 @@
+"""SS-1718: «Indexierung» in the Builder. The admin Ingestion tab's write path as JSON, without a second-person
+confirmation (Siran, 20 Dec 2026), for admin and ingestion_manager only; reads that turn the connector's status into
+run, coverage, reasons, throughput, verdict and checks; a file lookup that never logs what was asked."""
+from __future__ import annotations
+
+import logging
+import uuid
+from dataclasses import replace
+from datetime import datetime, timezone
+from types import SimpleNamespace
+
+import pytest
+
+flask = pytest.importorskip("flask")
+
+from identity.ingestion_compiler import IngestionProfile, SourceFolder
+from identity.ingestion_profiles import ProfileVersion
+from web_interface import admin_ingestion, builder_indexing
+
+
+class FakeRepo:
+    rows: list = []
+
+    def __init__(self, conn) -> None:
+        pass
+
+    def current(self, name="default"):
+        return next((v for v in FakeRepo.rows if v.is_current), None)
+
+    def versions(self, name="default"):
+        return sorted(FakeRepo.rows, key=lambda v: -v.version)
+
+    def save_new_version(self, profile, *, name="default", by, approved_by=None):
+        FakeRepo.rows = [replace(v, is_current=False) for v in FakeRepo.rows]
+        row = ProfileVersion(id=uuid.uuid4(), name=name, version=len(FakeRepo.rows) + 1, profile=profile,
+                             is_current=True, created_at=datetime.now(timezone.utc), created_by=by.id,
+                             approved_by=approved_by, pushed_at=None)
+        FakeRepo.rows.append(row)
+        return row
+
+    def mark_pushed(self, vid):
+        FakeRepo.rows = [replace(v, pushed_at=datetime.now(timezone.utc)) if v.id == vid else v for v in FakeRepo.rows]
+
+
+class FakeConnector:
+    def __init__(self) -> None:
+        self.calls: list = []
+        self.pushed: list = []
+        self.answer = {
+            "scheduler_state": "running", "worker_alive": True, "last_run_at": "2026-12-20T09:00:00+00:00",
+            "document_sync": {"total": 1000, "synced": 900, "pending": 60, "modified": 40, "excluded_max_age": 5},
+            "not_indexed": {"retrying": 3, "partial": 2, "unconvertible": 1, "skipped_other": 0},
+            "extraction": {"outdated": 0},
+            "capabilities": ["source_fields_v1", "field_templates_v1", "metadata_fields_v1", "metadata_fields_v2"],
+            "removals_held": None,
+            "throughput": {"per_minute": 20.0, "buckets": [], "today": {"sent": 400, "failed": 6, "bytes": 1},
+                           "last_success_at": datetime.now(timezone.utc).isoformat()},
+        }
+
+    def status(self):
+        self.calls.append("status")
+        return self.answer
+
+    def push(self, compiled):
+        self.calls.append("push")
+        self.pushed.append(compiled)
+        return {"applied": "started"}
+
+    def capabilities(self):
+        return frozenset(self.answer.get("capabilities") or ())
+
+    def start(self):
+        self.calls.append("start")
+        return {}
+
+    def stop(self):
+        self.calls.append("stop")
+        return {}
+
+    def find_document(self, text):
+        self.calls.append("find_document")
+        return {"documents": [{"path": "Muster AG/Vertrag.pdf", "partial": False, "retry_count": 0}], "limited": False}
+
+
+class Gate:
+    def __init__(self, user) -> None:
+        self.user = user
+
+    def current_user(self):
+        return self.user
+
+    def connection(self):
+        return object()
+
+    def users(self):
+        return SimpleNamespace(get=lambda uid: SimpleNamespace(display_name="Siran", email="s@example.ch"))
+
+
+@pytest.fixture
+def world(monkeypatch):
+    FakeRepo.rows = []
+    audited: list = []
+    monkeypatch.setattr(builder_indexing, "IngestionProfileRepository", FakeRepo)
+    monkeypatch.setattr(admin_ingestion, "IngestionProfileRepository", FakeRepo)
+    record = lambda conn, **kw: audited.append(kw)                      # noqa: E731
+    monkeypatch.setattr(builder_indexing.audit, "record", record)
+    monkeypatch.setattr(builder_indexing.audit, "recent",
+                        lambda conn, action=None, limit=50: [r for r in audited if r["action"] == action][:limit] and [
+                            {"occurred_at": "2026-12-20T10:00:00", "actor_email": "s@example.ch", "action": action,
+                             "target_id": "sync", "outcome": "success", "detail": {}}])
+    rc = FakeConnector()
+    user = SimpleNamespace(id=uuid.uuid4(), roles=("ingestion_manager",), email="s@example.ch")
+    gate = Gate(user)
+    app = flask.Flask(__name__)
+    app.register_blueprint(builder_indexing.create_indexing_blueprint(gate, rc_client_factory=lambda: rc))
+    return SimpleNamespace(client=app.test_client(), rc=rc, gate=gate, audited=audited, user=user)
+
+
+def _seed(profile=None):
+    FakeRepo(None).save_new_version(profile or IngestionProfile(
+        identifier_prefix="kanzlei", sources=[SourceFolder(path="/data/Mandate", access_groups=("g1",),
+                                                           fields=(("matter", "x"),))]),
+        by=SimpleNamespace(id=uuid.uuid4()))
+    FakeRepo.rows = [replace(v, pushed_at=datetime.now(timezone.utc)) for v in FakeRepo.rows]
+
+
+def test_only_admin_and_ingestion_manager(world):
+    world.gate.user = replace_roles(world.user, ("reader",))
+    assert world.client.get("/builder/api/indexing/state").status_code == 403
+    world.gate.user = None
+    assert world.client.get("/builder/api/indexing/state").status_code == 401
+    world.gate.user = replace_roles(world.user, ("admin",))
+    assert world.client.get("/builder/api/indexing/state").status_code == 200
+
+
+def replace_roles(user, roles):
+    return SimpleNamespace(**{**vars(user), "roles": roles})
+
+
+def test_state_speaks_the_tabs(world):
+    _seed()
+    body = world.client.get("/builder/api/indexing/state").get_json()
+    assert body["version"] == 1 and body["profile"]["schedule"] == "nightly"
+    assert body["run"]["label"] == "läuft" and body["run"]["waiting"] == 100 and body["run"]["minutes_left"] == 5
+    assert body["coverage"]["share"] == 0.9
+    assert [r["key"] for r in body["reasons"]] == ["retrying", "partial", "unconvertible", "too_old"]
+    assert body["throughput"]["limit_per_minute"] == 30
+    assert body["verdict"]["level"] == "warn"
+    assert {c["name"] for c in body["checks"]} >= {"Erreichbar", "Arbeitet", "Profil übertragen"}
+    assert [p["key"] for p in body["presets"]["throughput"]] == ["gentle", "normal", "fast"]
+
+
+def test_a_broken_worker_is_bad_and_no_connector_says_so(world):
+    world.rc.answer = dict(world.rc.answer, scheduler_state="worker_stopped", last_worker_error="boom")
+    assert world.client.get("/builder/api/indexing/state").get_json()["verdict"]["level"] == "bad"
+    out = builder_indexing.summarize(None, None, connector=False, error=None, pushed=False)
+    assert out["verdict"]["level"] == "bad"
+
+
+def test_saving_pushes_at_once_without_an_approval_and_keeps_folder_fields(world):
+    _seed()
+    r = world.client.post("/builder/api/indexing/profile", json={
+        "throughput": "fast", "schedule": "continuous",
+        "folders": [{"path": "/data/Mandate"}, {"path": "/data/Allgemein", "recursive": False, "access_groups": ["g2"]}]})
+    assert r.status_code == 200, r.get_json()
+    assert world.rc.calls.count("push") == 1
+    now = FakeRepo(None).current()
+    assert now.version == 2 and now.pushed_at is not None and now.approved_by is None
+    kept, new = now.profile.sources
+    assert kept.fields == (("matter", "x"),) and kept.access_groups == ("g1",), "a kept folder keeps fields and groups"
+    assert new.recursive is False and new.access_groups == ("g2",)
+    assert now.profile.throughput == "fast" and now.profile.schedule == "continuous"
+    assert any(a["action"] == "ingestion.profile_pushed" for a in world.audited)
+
+
+def test_unknown_presets_and_empty_paths_are_refused(world):
+    _seed()
+    assert world.client.post("/builder/api/indexing/profile", json={"throughput": "warp"}).status_code == 400
+    assert world.client.post("/builder/api/indexing/profile", json={"folders": [{"path": " "}]}).status_code == 400
+    assert world.rc.calls.count("push") == 0
+
+
+def test_start_stop_and_restore_are_audited(world):
+    _seed()
+    world.client.post("/builder/api/indexing/profile", json={"throughput": "gentle"})
+    assert world.client.post("/builder/api/indexing/start").status_code == 200
+    assert world.client.post("/builder/api/indexing/stop").status_code == 200
+    actions = [a["action"] for a in world.audited]
+    assert "ingestion.started" in actions and "ingestion.stopped" in actions
+    r = world.client.post("/builder/api/indexing/restore/1")
+    assert r.status_code == 200 and FakeRepo(None).current().profile.throughput == "normal"
+    assert FakeRepo(None).current().profile.sources[0].fields == (("matter", "x"),)
+    assert world.client.post("/builder/api/indexing/restore/9").status_code == 404
+    assert world.client.get("/builder/api/indexing/log").get_json()["entries"]
+
+
+def test_the_lookup_logs_and_audits_no_path(world, caplog):
+    caplog.set_level(logging.DEBUG)
+    r = world.client.get("/builder/api/indexing/document?q=Muster")
+    assert r.status_code == 200 and r.get_json()["documents"][0]["path"] == "Muster AG/Vertrag.pdf"
+    assert "Muster" not in caplog.text and "Muster" not in str(world.audited)
+    assert world.client.get("/builder/api/indexing/document?q=M").status_code == 400
+
+
+def test_the_support_bundle_carries_no_path(world):
+    _seed()
+    world.rc.answer["document_sync"]["subfolder_progress"] = {"current": "/data/Mandate/Muster"}
+    text = world.client.get("/builder/api/indexing/support").get_data(as_text=True)
+    assert "/data" not in text and "Muster" not in text and "folder_count" in text

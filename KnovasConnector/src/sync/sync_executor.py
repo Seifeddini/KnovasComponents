@@ -26,7 +26,7 @@ from config import (
 from discover.filesystem import resolve_root
 from m365.inventory import RemoteFile
 from m365.source import M365Source, active_m365_source, m365_configured, watch_root_subpath
-from sync import doc_fields_metrics, ocr_metrics
+from sync import component_metrics, doc_fields_metrics, ocr_metrics
 from sync.doc_fields_payload import (
     EMPTY_SOURCE_SPEC,
     OUTCOME_CLEARED,
@@ -1756,6 +1756,7 @@ def run_sync_work(
                 upload_kwargs["ocr_pages_missing_at_knovas"] = ocr_pages_missing(
                     state.partial_note(rel)
                 )
+            send_started = time.monotonic()
             try:
                 with _local_file(abs_path) as local_path:
                     upload = uploader.upload_file(local_path, rel, sync_body, **upload_kwargs)
@@ -1787,6 +1788,9 @@ def run_sync_work(
                 state, rel, mtime_iso, size_bytes, upload, mode,
                 digest=digest, fields_reupload=fields_reupload, reextract=reextract, stats=stats,
             )
+            # The Builder's «Tempo» and the uniform knovas_component_* metrics (SS-1718 IX2): counts only.
+            component_metrics.record(outcome, size_bytes=size_bytes, changed_at=mtime_iso,
+                                     duration_seconds=time.monotonic() - send_started)
             if reextract:
                 if outcome == "unchanged":
                     result.reextract_unchanged += 1

@@ -11,6 +11,8 @@ source_paths:
 - KnovasPlatform/components/docbridge_integration/src/web_interface/connector_protocol.py
 - KnovasPlatform/components/docbridge_integration/src/web_interface/templates/builder
 - KnovasPlatform/components/docbridge_integration/src/web_interface/static/js/builder
+- KnovasPlatform/components/docbridge_integration/src/web_interface/builder_indexing.py
+- KnovasPlatform/components/docbridge_integration/src/web_interface/static/js/builder_indexing.js
 - KnovasPlatform/components/docbridge_integration/src/web_interface/static/css/builder
 - KnovasPlatform/components/docbridge_integration/src/identity/migrations/0011_builder.sql
 - KnovasPlatform/components/docbridge_integration/src/identity/migrations/0012_builder_change_batch.sql
@@ -99,6 +101,14 @@ responsible_for:
   - KnovasPlatform/components/docbridge_integration/src/builder/signed.py
   - KnovasPlatform/components/docbridge_integration/src/builder/signed_store.py
   - KnovasPlatform/components/docbridge_integration/src/web_interface/signed_routes.py
+- id: L2-BRAIN-BUILDER/R-9
+  statement: '«Indexierung» (SS-1718): the Knovas Connector''s folders, tempo and time window changed and pushed at once
+    (no second person, Siran 20 Dec 2026; admin or ingestion_manager, audited), start and stop, every component that
+    moves data with its state, signature and whether the Brain knows it, the run, six hours of throughput, the verdict
+    with its checks and reasons, a support bundle without paths, a file lookup and the change log.'
+  code:
+  - KnovasPlatform/components/docbridge_integration/src/web_interface/builder_indexing.py
+  - KnovasPlatform/components/docbridge_integration/src/web_interface/static/js/builder_indexing.js
 not_responsible_for:
 - Reading a company's sources at the company; components do (the sync component, behind Knovas Link).
 - Storing or showing a source's original documents; they pass through Link from the source.

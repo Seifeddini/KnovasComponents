@@ -273,6 +273,11 @@ class KnovasConnectorClient:
             requeued = 0
         return {"requeued": requeued}
 
+    def find_document(self, text: str) -> dict:
+        """«Datei finden» (SS-1718 IX2): tracked documents whose path contains ``text``. An older Connector answers
+        404: KnovasConnectorError with ``status == 404``."""
+        return self._call("GET", "/sync/document", query={"q": text})
+
     def start(self) -> dict:
         return self._call("POST", "/sync/start", body={})
 

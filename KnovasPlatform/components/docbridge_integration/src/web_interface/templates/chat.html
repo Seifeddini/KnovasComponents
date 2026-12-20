@@ -132,6 +132,7 @@
             <nav class="bb-tabs" role="tablist">
                 <button type="button" role="tab" data-bb-tab="zugriff">Datenzugriff</button>
                 <button type="button" role="tab" data-bb-tab="personen">Personen und Agenten</button>
+                <button type="button" role="tab" data-bb-tab="indexierung">Indexierung</button>
             </nav>
             <button type="button" class="bb-guide" data-bb-guide>Mit dem Begleiter besprechen</button>
         </header>
@@ -152,6 +153,7 @@
 <script src="{{ url_for('static', filename='js/ki_cards.js') }}?v={{ asset_version }}"></script>
 <script src="{{ url_for('static', filename='js/chat_echo.js') }}?v={{ asset_version }}"></script>
 <script src="{{ url_for('static', filename='js/chat.js') }}?v={{ asset_version }}"></script>
+<script src="{{ url_for('static', filename='js/builder_indexing.js') }}?v={{ asset_version }}"></script>
 <script src="{{ url_for('static', filename='js/shell.js') }}?v={{ asset_version }}"></script>
 {% endif %}
 </body>
