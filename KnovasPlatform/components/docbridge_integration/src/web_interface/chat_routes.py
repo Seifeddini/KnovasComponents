@@ -12,6 +12,8 @@ refusals, the same grant rules; nothing about a chat is stored here beyond E12's
     GET    /chat                                   the page (``PLATFORM_CHAT_ENABLED``; off: 404, no menu entry)
     GET    /chat/api/projects                      the person's own Project nodes (E2: ``created_by`` = the person)
     POST   /chat/api/projects                      «Neues Projekt»: one Project node written as the person
+    GET    /chat/api/processes                     «Abläufe»: the Brain's processes with their steps, as the person
+                                                   may see them (``agents_view.processes``; nothing is kept here)
     GET    /chat/api/threads                       the list (``?project=``); signs at once for a queued child (O13)
     POST   /chat/api/threads                       start a chat, an orchestrator chat or a task thread
     POST   /chat/api/threads/<id>/messages         a message; then the thread grant at once (review P1-9)
@@ -68,6 +70,8 @@ REASONS_DE = {
     "version_invalid": "Die Version fehlt. Bitte neu laden.",
     "status_invalid": "Diesen Status gibt es nicht.",
 }
+
+PROCESSES_UNAVAILABLE = "Die Abläufe sind gerade nicht lesbar: das Brain antwortet nicht."
 
 MAX_ARTIFACT = 200_000
 MAX_ARTIFACT_BODY = 1024 * 1024
@@ -152,6 +156,7 @@ def install_chat(app: Flask, view: Dict[str, Any], *, page_context: Callable[[],
         return None
     from agents_view.grants import child_grants_enabled, linked_parent, sign_and_put
     from agents_view.people import projects_of
+    from agents_view.processes import read_processes
     from web_interface import agents_view_routes as av
 
     relay, person_or_404, person_key = view["relay"], view["person_or_404"], view["person_key"]
@@ -240,6 +245,19 @@ def install_chat(app: Flask, view: Dict[str, Any], *, page_context: Callable[[],
             return jsonify({"reason": "project_refused",
                             "text": "Das Projekt konnte im Brain nicht angelegt werden."}), 502
         return jsonify(project), 201
+
+    @app.route("/chat/api/processes", methods=["GET"], endpoint="chat_processes")
+    def list_processes():
+        # «Abläufe» (the mini Peter, 20 Dec 2026): read from the Brain inside this request, as the signed-in person.
+        person_or_404()
+        try:
+            found = read_processes(api_client)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Chat: processes unreadable (%s)", type(exc).__name__)
+            return jsonify({"reason": "processes_unavailable", "text": PROCESSES_UNAVAILABLE}), 503
+        resp = jsonify({"processes": found})
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
 
     @app.route("/chat/api/threads", methods=["GET"], endpoint="chat_threads")
     def list_threads():
