@@ -733,7 +733,10 @@
                 return c.key && s.indexOf('STEP-' + String(c.key).replace(/^PROC-/, '') + '-') === 0;
             }).sort(function (a, b) { return b.key.length - a.key.length; })[0] || null;
         }
-        return p ? 'Ablauf «' + p.name + '»' : s.split(/[\\/]/).pop() || s;
+        if (p) return 'Ablauf «' + p.name + '»';
+        // a file shows by its name: only what ends in a file name with an extension is a path («Bianchi ./. Hartmann» is a name)
+        var file = /[\\/]([^\\/]+\.[A-Za-z][A-Za-z0-9]{0,5})$/.exec(s);
+        return file && !/\.\/\.|\s[\\/]|[\\/]\s/.test(s) ? file[1] : s;
     }
     function sourcesInto(src, list) {
         src._sources = list;

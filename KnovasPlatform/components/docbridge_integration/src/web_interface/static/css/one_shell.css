@@ -608,7 +608,7 @@ button.mp-head:hover .mp-head-hint, .mp-head[aria-current="true"] .mp-head-hint,
 .td-writing .ki-step-done::before { border-color: #15803d; background: #15803d url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 6.2l2 2 4-4.4' fill='none' stroke='%23fff' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 10px no-repeat; }
 .chat:not(.chat-on-stage) .chat-log .chat-sources { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: .7rem 2px 0; font-size: .76rem; }
 .chat:not(.chat-on-stage) .chat-log .chat-sources-label { margin: 0 4px 0 0; color: #7a869b; font: 600 .66rem var(--k-font-mono, ui-monospace, monospace); letter-spacing: .13em; text-transform: uppercase; }
-.chat:not(.chat-on-stage) .chat-log .chat-source { max-width: 18rem; padding: 3px 9px; border: 1px solid #e3e8f2; border-radius: 8px; background: rgba(255, 255, 255, .8); color: #3c4a5e; }
+.chat:not(.chat-on-stage) .chat-log .chat-source { max-width: min(100%, 27rem); padding: 3px 9px; border: 1px solid #e3e8f2; border-radius: 8px; background: rgba(255, 255, 255, .8); color: #3c4a5e; }
 .chat:not(.chat-on-stage) .chat-log .chat-source-more { color: #2859cd; font-weight: 550; text-decoration: none; }
 .chat:not(.chat-on-stage) .chat-log .chat-source-more:hover { border-color: #b9c8ec; background: #fff; }
 .chat:not(.chat-on-stage) .chat-log .chat-source-more:focus-visible { outline: 3px solid rgba(40, 89, 205, .28); outline-offset: 1px; }
