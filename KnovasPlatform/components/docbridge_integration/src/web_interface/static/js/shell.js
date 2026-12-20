@@ -1584,79 +1584,12 @@
     /* The folders as one tree with inherited access (Siran chose, 20 Dec 2026). A folder rule holds for its folder and
        everything below it, the longest one wins (Secure API, folder rules); so each folder shows who sees it, and only
        a folder with its own rule is marked. A rule with no group opens its folders to every person of the company. */
-    var folderOpen = {}, folderFind = '';
-    function drawFolders(a) {
-        var rules = (a.rules || []).filter(function (r) { return (r.pointer_prefix || r.prefix) !== '__acl_default_rule__'; });
-        var s = section('Ordner', rules.length ? 'Wer welchen Ordner sieht. Ein Ordner gilt mit allem darunter; ein eigener Ordner darunter hat Vorrang.'
-                                               : 'Noch kein Ordner zugeordnet: alles fällt unter «Alles ohne eigene Regel».');
-        if (!rules.length) return;
-        var root = { name: '', path: '', kids: {}, rule: null };
-        rules.forEach(function (r) {
-            var parts = String(r.pointer_prefix || r.prefix || '').split('/').filter(Boolean), n = root;
-            parts.forEach(function (p) {
-                n.kids[p] = n.kids[p] || { name: p, path: n.path + '/' + p, kids: {}, rule: null };
-                n = n.kids[p];
-            });
-            n.rule = r;
-        });
-        var who = function (r) {
-            if (!r) return 'Alles ohne eigene Regel';
-            var g = r.access_groups || [];
-            return g.length ? g.map(groupName).join(', ') : 'alle im Unternehmen';
-        };
-        var bar = el('div', null, 'bb-folder-find'), find = el('input');
-        find.type = 'search'; find.placeholder = 'Ordner suchen'; find.value = folderFind; find.setAttribute('aria-label', 'Ordner suchen');
-        bar.appendChild(find); s.appendChild(bar);
-        var box = el('div'); s.appendChild(box);
-        var matches = function (n) {
-            if (!folderFind) return true;
-            if (n.path.toLowerCase().indexOf(folderFind.toLowerCase()) >= 0) return true;
-            return Object.keys(n.kids).some(function (k) { return matches(n.kids[k]); });
-        };
-        var list = function (n, inherited, depth) {
-            var ul = el('ul', null, 'bb-ftree');
-            Object.keys(n.kids).sort(function (x, y) { return x.localeCompare(y, 'de'); }).forEach(function (k) {
-                var c = n.kids[k];
-                if (!matches(c)) return;
-                var here = c.rule || inherited, kids = Object.keys(c.kids).length;
-                var open = folderFind ? true : folderOpen[c.path] !== undefined ? folderOpen[c.path] : depth === 0;
-                var li = el('li'), row = el('div', null, 'bb-ftree-row' + (c.rule ? ' bb-own' : ''));
-                var fold = el('button', kids ? (open ? '▾' : '▸') : '', 'bb-fold'); fold.type = 'button'; fold.disabled = !kids;
-                fold.setAttribute('aria-label', open ? 'Zuklappen' : 'Aufklappen');
-                fold.addEventListener('click', function () { folderOpen[c.path] = !open; draw(); });
-                row.appendChild(fold);
-                row.appendChild(el('span', c.name, 'bb-ftree-name'));
-                var w = el('span', who(here), 'bb-ftree-who' + (here && !(here.access_groups || []).length ? ' bb-open' : ''));
-                if (!c.rule) { w.classList.add('bb-muted'); w.title = 'wie der Ordner darüber'; }
-                row.appendChild(w);
-                if (c.rule) {
-                    // No «eigene Regel» tag (Siran, 20 Dec 2026): a folder's own rule shows in full colour, an inherited one muted.
-                    var x = button('×', 'bb-chip-x', function () {
-                        confirmCard('Regel entfernen', ['Ordner ' + c.path + ' hat dann keine eigene Regel mehr.',
-                            'Er gilt dann wie der Ordner darüber: ' + who(inherited) + '.'],
-                            function () { return post(API + '/rules/remove', { rule: c.rule.rule_id || c.rule.id }); }, refreshAccess);
-                    });
-                    x.title = 'Regel entfernen'; x.setAttribute('aria-label', 'Regel für ' + c.path + ' entfernen');
-                    row.appendChild(x);
-                }
-                li.appendChild(row);
-                if (kids && open) li.appendChild(list(c, here, depth + 1));
-                ul.appendChild(li);
-            });
-            return ul;
-        };
-        box.appendChild(list(root, null, 0));
-        find.addEventListener('input', function () {
-            folderFind = find.value.trim();
-            box.textContent = ''; box.appendChild(list(root, null, 0));
-        });
-    }
     function drawAccess() {
         if (failed('access')) return;
         var a = data.access;
         var s = section('Gruppen', 'Eine Gruppe sieht, was ihr zugeordnet ist, und alles der Gruppen darunter.');
         drawTree(a.tree || [], s, true);
-        drawFolders(a);
+        // No «Ordner» section (Siran, 20 Dec 2026): Datenzugriff shows the groups; folder rules are not shown here.
         var m = section('Modelle', 'Welche Sprachmodelle der KI-Chat verwenden darf.');
         if (modelsList && modelsList.length) {
             m.appendChild(table(['Modell', 'Anbieter', 'Für'], modelsList.map(function (x) {
