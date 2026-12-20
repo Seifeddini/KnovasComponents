@@ -748,6 +748,7 @@
             (r.data.named || []).forEach(function (n) { var li = el('li', n.name); li.setAttribute('dir', 'auto'); ul.appendChild(li); });
             var parts = [r.data.calls + ' Abfragen'];
             if (r.data.hidden) parts.push(r.data.hidden + ' Knoten, die Sie nicht sehen dürfen oder die nicht mehr da sind');
+            if (r.data.unnamed) parts.push(r.data.unnamed + ' Knoten, deren Namen das Brain gerade nicht rechtzeitig geliefert hat');
             note.textContent = parts.join(' · ');
         });
     });

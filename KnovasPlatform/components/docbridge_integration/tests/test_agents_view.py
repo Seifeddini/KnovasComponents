@@ -278,7 +278,10 @@ class FakeApi:
         return SimpleNamespace(status_code=status, json=lambda: payload, headers={"ETag": '"e1"'} if status == 200 else {})
 
     def graph_node_name(self, node_id, timeout):
-        return self.names.get(node_id)
+        name = self.names.get(node_id)
+        if isinstance(name, Exception):
+            raise name
+        return name
 
     def __getattr__(self, name):
         return getattr(self.brain, name)
@@ -371,7 +374,17 @@ class TestRoutes:
         api = FakeApi({("GET", f"/threads/{THREAD}/reads"): (200, {"nodes": [a, b], "distinct": 2, "calls": 3,
                                                                     "cut": False})}, BRAIN, names={a: "Vertrag 2024"})
         got = make_app(api, ANNA).test_client().get(f"/ki-threads/api/threads/{THREAD}/reads").get_json()
-        assert got == {"named": [{"id": a, "name": "Vertrag 2024"}], "hidden": 1, "distinct": 2, "calls": 3, "cut": False}
+        assert got == {"named": [{"id": a, "name": "Vertrag 2024"}], "hidden": 1, "unnamed": 0, "distinct": 2, "calls": 3,
+                       "cut": False}
+
+    def test_a_name_not_read_in_time_is_unnamed_not_hidden(self):  # 20 Dec 2026: a slow Brain read as "not allowed"
+        a, b, c = (str(uuid.uuid4()) for _ in range(3))
+        api = FakeApi({("GET", f"/threads/{THREAD}/reads"): (200, {"nodes": [a, b, c], "distinct": 3, "calls": 3,
+                                                                    "cut": False})}, BRAIN,
+                      names={a: "Vertrag 2024", b: TimeoutError("read timed out")})
+        got = make_app(api, ANNA).test_client().get(f"/ki-threads/api/threads/{THREAD}/reads").get_json()
+        assert got["named"] == [{"id": a, "name": "Vertrag 2024"}]
+        assert got["hidden"] == 1 and got["unnamed"] == 1
 
     def test_answer_relays_only_answer_fields(self):
         api = FakeApi({("POST", f"/threads/{THREAD}/answer"): (200, {"state": "queued"})}, BRAIN)
@@ -406,7 +419,7 @@ class TestRoutes:
                                                                     "cut": False})}, BRAIN,
                       names={i: "N" for i in ids})
         got = make_app(api, ANNA).test_client().get(f"/ki-threads/api/threads/{THREAD}/reads").get_json()
-        assert len(got["named"]) == 20 and got["hidden"] == 10
+        assert len(got["named"]) == 20 and got["hidden"] == 0 and got["unnamed"] == 10
 
     def test_pages_render(self):
         api = FakeApi({}, BRAIN)
