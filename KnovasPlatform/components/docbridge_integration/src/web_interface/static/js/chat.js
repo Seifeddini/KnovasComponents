@@ -262,11 +262,19 @@
         // «Neu beginnen» and between Platform versions, so filtering by it hid real artifacts (Siran, 13 Dec 2026)
         return artifacts.slice();
     }
+    // The newest few stand on the left (the service lists them newest first), the one that is open among them; the
+    // rest opens in place behind «N weitere», so a month of work does not make the column a long list.
+    var ARTS_MAX = 5, artsAll = false;
     function drawSideArtifacts(nav) {
         var mine = myArtifacts();
         if (!mine.length) return;                      // no empty section: the column stays short
         nav.appendChild(sideHead('Artefakte', '', null, false));
-        mine.forEach(function (a) {
+        var shown = artsAll ? mine : mine.slice(0, ARTS_MAX);
+        if (!artsAll && cur && cur.artifact && !shown.some(function (a) { return a.id === cur.artifact; })) {
+            var open = mine.filter(function (a) { return a.id === cur.artifact; })[0];
+            if (open) shown = shown.slice(0, ARTS_MAX - 1).concat([open]);
+        }
+        shown.forEach(function (a) {
             var b = el('button', null, 'chat-item chat-art-item'); b.type = 'button';
             b.appendChild(el('span', a.title, 'chat-item-title'));
             b.appendChild(el('span', 'v' + a.version, 'chat-item-end'));
@@ -274,6 +282,12 @@
             b.addEventListener('click', function () { openArtifact(a.id); });
             nav.appendChild(b);
         });
+        if (mine.length > ARTS_MAX) {
+            var more = el('button', artsAll ? 'weniger zeigen' : (mine.length - shown.length) + ' weitere', 'mp-more'); more.type = 'button';
+            more.setAttribute('aria-expanded', artsAll ? 'true' : 'false');
+            more.addEventListener('click', function () { artsAll = !artsAll; drawSide(); });
+            nav.appendChild(more);
+        }
     }
     function pollArtifacts() {
         clearTimeout(artTimer);
@@ -1122,6 +1136,11 @@
         show($('[data-chat-send]'), true);
         text.placeholder = t.kind === 'orch' ? 'Nachricht an Knovas …' : 'Nachricht zu dieser Arbeit …';
     }
+    // An agent often opens its answer with the word «Ergebnis:» or a heading «Ergebnis»; the label above says it already.
+    function withoutResultWord(value) {
+        var rest = String(value || '').replace(/^\s*(?:#{1,6}[ \t]*)?(\*\*|__)?[ \t]*Ergebnis[ \t]*(?:\1)?[ \t]*(?::[ \t]*(?:\1)?[ \t]*|\n+)/, '');
+        return rest === value ? value : rest.charAt(0).toUpperCase() + rest.slice(1);
+    }
     // What a page put before the person's words (a process, a finished job) shows as a quiet line under them.
     function said(value) {
         var b = /^Zu «(Morgenbrief[^»]*)», den ich auf «Heute» vor mir habe[^\n]*\n<<<\n[\s\S]*?\n>>>\n\n([\s\S]*)$/.exec(String(value || ''));
@@ -1249,7 +1268,7 @@
             var res = mine.kind === 'task' && mine.thread && mine.thread.result;
             var answer = null;
             if (res && res.text) {
-                answer = bubble('model', res.text);
+                answer = bubble('model', withoutResultWord(res.text));
                 answer.classList.add('chat-result');
                 answer.insertBefore(el('div', 'Ergebnis', 'tov-label chat-result-label'), answer.firstChild);
                 log.appendChild(answer);
