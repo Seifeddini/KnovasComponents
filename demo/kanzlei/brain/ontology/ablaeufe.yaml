@@ -35,11 +35,8 @@ ablaeufe:
     6. Schliesse mit «Vorschlag für heute»: ein bis drei Dinge, die Knovas vorbereiten kann, je mit dem Namen des
        Ablaufs (Typ Process), der dafür gilt.
     Nenne Akten mit Aktenzeichen und Bezeichnung. Wenn ein Abschnitt leer ist, schreibe «Nichts».
-    Hast du Werkzeuge für Kalender oder Posteingang der Person, beginne mit «Termine heute» und «Über Nacht
-    eingegangen» und verbinde jede E-Mail mit dem, was das Brain dazu weiss.
-    Arbeite zügig: der Brief soll in zwei Minuten stehen. Lies Listen mit einem Aufruf und einem Filter
-    (list_nodes, related), nicht Knoten für Knoten, und höchstens 15 Mal aus dem Brain. Was du so nicht
-    findest, lässt du weg. Jede Tabelle hat höchstens fünf Zeilen; was darüber hinausgeht, nennst du als Zahl.
+    Arbeite zügig: lies Listen mit einem Aufruf und Filter (list_nodes, related), nicht Knoten für Knoten,
+    höchstens 15 Mal aus dem Brain. Jede Tabelle hat höchstens fünf Zeilen, den Rest nennst du als Zahl.
     Speichere den Brief mit save_artifact unter dem Titel «Morgenbrief <Datum>» mit dem Datum aus der ersten
     Zeile dieses Auftrags. Hake alle Punkte der Checkliste ab. Gib danach denselben Brief vollständig als
     Ergebnis zurück, ohne weiteren Text davor oder danach.

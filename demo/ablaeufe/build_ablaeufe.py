@@ -69,6 +69,8 @@ def build(brain: Path) -> dict:
                                                  or not set(trigger.get("tage") or []) <= set(DAYS)
                                                  or not trigger.get("tage")):
                 sys.exit(f"{key}: a zeitplan needs tage (Mo..So) and zeit (HH:MM)")
+        if len(str(p.get("auftrag") or "").strip()) > 1900:
+            sys.exit(f"{key}: auftrag has more than 1900 characters (the Brain holds a fact of at most 2000)")
         out.append({"key": key, "name": p["name"], "description": " ".join(str(p["description"]).split()),
                     "owner_role": p["owner_role"], "runnable": bool(p.get("runnable", True)),
                     "weisung": p.get("weisung") or "",
