@@ -1630,12 +1630,14 @@
                 if (!c.rule) { w.classList.add('bb-muted'); w.title = 'wie der Ordner darüber'; }
                 row.appendChild(w);
                 if (c.rule) {
-                    row.appendChild(el('span', 'eigene Regel', 'bb-tag'));
-                    row.appendChild(button('×', 'bb-chip-x', function () {
+                    // No «eigene Regel» tag (Siran, 20 Dec 2026): a folder's own rule shows in full colour, an inherited one muted.
+                    var x = button('×', 'bb-chip-x', function () {
                         confirmCard('Regel entfernen', ['Ordner ' + c.path + ' hat dann keine eigene Regel mehr.',
                             'Er gilt dann wie der Ordner darüber: ' + who(inherited) + '.'],
                             function () { return post(API + '/rules/remove', { rule: c.rule.rule_id || c.rule.id }); }, refreshAccess);
-                    }));
+                    });
+                    x.title = 'Regel entfernen'; x.setAttribute('aria-label', 'Regel für ' + c.path + ' entfernen');
+                    row.appendChild(x);
                 }
                 li.appendChild(row);
                 if (kids && open) li.appendChild(list(c, here, depth + 1));
