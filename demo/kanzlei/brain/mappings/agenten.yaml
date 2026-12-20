@@ -1,0 +1,21 @@
+id: agenten
+version: 1
+description: ontology/agenten.json -> Agent, mit der Persona, die der Agents-Dienst vor seine Regeln stellt (wie Knovas in dieser Firma auftritt).
+edit_policy: source_owned
+freshness:
+  window: 30 d
+deletion_guard:
+  max_retire_share: 0.5
+source:
+  extractor: json_file
+  path: ontology/agenten.json
+  select: data.agenten[?key]
+  as: x
+emits:
+- type: Agent
+  identify: [key]
+  key: x.key
+  name: str(x.name)
+  facts:
+    persona: {value: str(x.persona), priority: 10}
+    source: {value: "'ontology/agenten.json'", priority: 10}

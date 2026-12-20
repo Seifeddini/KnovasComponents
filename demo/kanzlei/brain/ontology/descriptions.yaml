@@ -13,3 +13,4 @@ types:
   Process: {de: Weisung, en: Rule, text: "Eine Weisung der Kanzlei als Ablauf."}
   ProcessStep: {de: Schritt, en: Step, text: "Ein Schritt einer Weisung."}
   Person: {de: Person, en: Person, text: "Login einer Mitarbeiterin oder eines Mitarbeiters."}
+  Agent: {de: Agent, en: Agent, text: "Knovas im Chat oder in einem Auftrag, mit seiner Persona."}

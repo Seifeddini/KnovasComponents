@@ -10,6 +10,11 @@ common_attributes:
 - {name: source_version, datatype: text}
 - {name: provenance, datatype: text}
 node_types:
+- name: Agent
+  description: Ein Agent von Knovas (Chat oder Auftrag) mit seiner Persona, wie er in dieser Firma auftritt.
+  id_prefixes: ['^AGENT-[a-z0-9-]+$']
+  attributes:
+  - {name: persona, datatype: text, description: "Ton, Anrede und Gewohnheiten des Agenten, höchstens 2000 Zeichen."}
 - name: Person
   description: Eine Person mit Login (E-Mail), die Platform und KI-Chat nutzt; verweist auf ihren Mitarbeiter-Eintrag.
   id_prefixes: ['^PERS-']

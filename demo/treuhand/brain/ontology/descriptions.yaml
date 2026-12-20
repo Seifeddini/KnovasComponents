@@ -1,5 +1,6 @@
 types:
   Person: {de: Person, en: Person, text: "Login einer Mitarbeiterin oder eines Mitarbeiters."}
+  Agent: {de: Agent, en: Agent, text: "Knovas im Chat oder in einem Auftrag, mit seiner Persona."}
   Firma: {de: Firma, en: Firm, text: "Arvenhof Treuhand AG, Winterthur."}
   Mitarbeiter: {de: Mitarbeiterin/Mitarbeiter, en: Staff member, text: "Mit Kürzel und Rolle."}
   Weisung: {de: Weisung, en: Rule, text: "Interne Regel der Firma."}
