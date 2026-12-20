@@ -648,6 +648,7 @@ button.kl-part:hover { transform: translateY(-2px); box-shadow: 0 12px 26px rgba
 .kl-world .kl-col { max-height: none; }
 .kl-world .kl-list { overflow: visible; }
 .kl-behind > .kl-part { position: absolute; width: var(--kl-col, 230px); }
+.kl-siteslot { display: flex; flex-direction: column; justify-content: center; flex: none; padding-top: 26px; box-sizing: border-box; margin: 8px 0; }
 .kl-site-frame { fill: rgba(255, 255, 255, .55); stroke: rgba(40, 89, 205, .35); stroke-width: 1.2; stroke-dasharray: 5 5; }
 .kl-site-name { font-size: 12px; font-weight: 650; fill: #16233b; }
 .kl-zoom { position: absolute; right: 34px; bottom: 96px; display: flex; flex-direction: column; gap: 6px; }
