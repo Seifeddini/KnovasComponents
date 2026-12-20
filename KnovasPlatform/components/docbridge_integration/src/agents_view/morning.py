@@ -7,7 +7,7 @@ its ``trigger`` fact says when it starts (``{"art": "zeitplan", "tage": ["Mo", â
 thread's checklist. No such process, not ``runnable``, or no schedule in it: nothing starts. Change the process in
 the Brain and the next morning follows it.
 
-One round (``run_round``), for every active account:
+One round (``run_round``), for every active account that has signed in (``signed_in``):
 
 1. read as that person (``asserting_for``): their Person key by e-mail and the process. Someone who may not see
    the process gets no brief;
@@ -49,6 +49,7 @@ LEADER_LOCK = "knovas.agents.morning_brief.job"
 INTERVAL_SECONDS = 60.0
 MAX_GOAL = 4000                     # the Agents service's limit for a goal
 MAX_ITEM = 300                      # and for one checklist item
+MAX_STEPS = 20                      # and for the checklist
 DEFAULT_ZONE = "Europe/Zurich"
 DAYS = {"Mo": 0, "Di": 1, "Mi": 2, "Do": 3, "Fr": 4, "Sa": 5, "So": 6}
 WEEKDAYS_DE = ("Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag")
@@ -132,25 +133,34 @@ def read_definition(client: Any) -> Optional[Definition]:
     if f.get("runnable") != "yes" or not auftrag:
         return None
     return Definition(name=str(node.get("name") or TITLE), auftrag=auftrag, schedule=schedule_from(f.get("trigger")),
-                      steps=_agent_steps(client, f.get("transitions")))
+                      steps=_agent_steps(client, _id(node)))
 
 
-def _agent_steps(client: Any, transitions: Any) -> Tuple[str, ...]:
-    """The names of the brief's steps the assistant does (``performer`` agent or agent_confirmed), in order.
-    Best effort: unreadable steps give no checklist, the brief still starts."""
+def _agent_steps(client: Any, process_id: str) -> Tuple[str, ...]:
+    """The names of the brief's steps the assistant does (``performer`` agent or agent_confirmed), in order: the
+    nodes behind the process's ``has_step`` edges, nothing else (the Core admits a facts read per node id, so a
+    read of every step in the Brain is refused). Best effort: unreadable steps give no checklist, the brief still
+    starts."""
     try:
-        type_id = _type_id(client, "ProcessStep")
-        if type_id is None:
+        ids = []
+        for edge in client.graph_edges(node_id=process_id, relation="has_step") or []:
+            for end in ("node_lo", "node_hi"):
+                other = str(edge.get(end) or "") if isinstance(edge, dict) else ""
+                if other and other != process_id and other not in ids:
+                    ids.append(other)
+        ids = ids[:MAX_STEPS]
+        if not ids:
             return ()
-        prefix = "STEP-" + PROCESS_KEY[len("PROC-"):] + "-"
-        nodes = [n for n in client.graph_nodes(node_type_id=type_id) or [] if isinstance(n, dict) and _id(n)]
-        facts = _facts(client, [_id(n) for n in nodes], type_id)
+        type_id = _type_id(client, "ProcessStep")
+        facts = _facts(client, ids, type_id)
+        names = {_id(n): str(n.get("name") or "") for n in client.graph_nodes(node_type_id=type_id) or []
+                 if isinstance(n, dict)}
         steps = []
-        for n in nodes:
-            f = facts.get(_id(n), {})
-            if not f.get("key", "").startswith(prefix) or f.get("performer") not in ("agent", "agent_confirmed"):
+        for nid in ids:
+            f = facts.get(nid, {})
+            if f.get("performer") not in ("agent", "agent_confirmed"):
                 continue
-            name = str(n.get("name") or "")
+            name = names.get(nid, "")
             name = name.split(": ", 1)[1] if ": " in name else name
             if name:
                 steps.append((int(f["order"]) if str(f.get("order", "")).isdigit() else 99, name[:MAX_ITEM]))
@@ -158,6 +168,12 @@ def _agent_steps(client: Any, transitions: Any) -> Tuple[str, ...]:
     except Exception as exc:  # noqa: BLE001
         logger.warning("Morning brief: steps unreadable (%s)", type(exc).__name__)
         return ()
+
+
+def signed_in(conn: Any) -> frozenset:
+    """The ids of the accounts that have signed in and whose session row still exists (expired rows are purged):
+    only they get a brief by themselves, so an account nobody uses costs nothing."""
+    return frozenset(str(row[0]) for row in conn.execute("SELECT DISTINCT user_id FROM sessions").fetchall())
 
 
 def title_for(day: date) -> str:

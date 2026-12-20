@@ -30,7 +30,7 @@ class Brain:
         self.types = {"Person": "t-person", "Project": "t-project", "Process": "t-process",
                       "ProcessStep": "t-step"}
         self.nodes = {name: [] for name in self.types}
-        self.facts, self.created, self.readers, self.reader = {}, [], [], None
+        self.facts, self.created, self.readers, self.reader, self.edges, self.batches = {}, [], [], None, [], []
         self._add("Person", "PERS-anna", [fact("email", "anna@firma.ch"), fact("key", "PERS-anna")])
         for key, owner, status, name in projects:
             self._add("Project", name, [fact("key", key), fact("created_by", owner), fact("status", status)])
@@ -53,7 +53,12 @@ class Brain:
         nid = f"n{len(self.facts)}"
         self.nodes[type_name].append({"id": nid, "name": name})
         self.facts[nid] = facts
+        if type_name == "ProcessStep" and name.startswith("Morgenbrief: "):
+            self.edges.append({"node_lo": self.nodes["Process"][0]["id"], "node_hi": nid, "relation": "has_step"})
         return nid
+
+    def graph_edges(self, node_id=None, relation=None):
+        return [e for e in self.edges if node_id in (e["node_lo"], e["node_hi"]) and e["relation"] == relation]
 
     def graph_node_types(self):
         return [{"id": i, "name": n} for n, i in self.types.items()]
@@ -63,6 +68,7 @@ class Brain:
         return list(self.nodes[{i: n for n, i in self.types.items()}[node_type_id]])
 
     def graph_facts_batch(self, ids):
+        self.batches.append(list(ids))
         return 200, {"data": {"facts_by_node": {i: self.facts.get(i) for i in ids}}}
 
     def graph_schema(self, type_id):
@@ -145,6 +151,12 @@ class TestDefinition:
         assert d.name == "Morgenbrief" and d.auftrag == "Lies die Fristen der Person."
         assert d.schedule.hour == 7
         assert d.steps == ("Brain lesen", "Fälliges prüfen", "Brief schreiben")       # not the person's step
+
+    def test_only_the_briefs_own_steps_are_read(self):       # the Core admits a facts read per node id
+        brain = Brain()
+        morning.read_definition(brain)
+        other = next(n["id"] for n in brain.nodes["ProcessStep"] if n["name"].startswith("Mahnen"))
+        assert all(other not in batch for batch in brain.batches)
 
     def test_no_process_not_runnable_or_no_instruction_is_none(self):
         assert morning.read_definition(Brain(process=False)) is None
@@ -264,8 +276,12 @@ ON = {"PLATFORM_CHAT_ENABLED": "true", "PLATFORM_MORNING_BRIEF_ENABLED": "true"}
 
 
 class Api(FakeApi):
+    @contextmanager
     def asserting_for(self, user):
-        return self.brain.asserting_for(user)
+        from flask import current_app
+        current_app.name                 # as the real client: signing for a person needs the application context
+        with self.brain.asserting_for(user):
+            yield
 
 
 def app_with(brain, answers=None, user=ANNA, env=ON, monkeypatch=None):
@@ -307,3 +323,26 @@ class TestRoutes:
     def test_only_administrators_start_everyones(self, monkeypatch):
         app, _ = app_with(Brain(), monkeypatch=monkeypatch)
         assert app.test_client().post("/chat/api/morgenbrief/alle", json={}).status_code == 404
+
+    def test_the_jobs_round_runs_without_a_request(self, monkeypatch):     # 20 Dec 2026: every round failed outside one
+        from identity import users
+        brain = Brain(projects=[("PROJ-mb", "PERS-anna", "active", "Morgenbrief")])
+        api = Api({("GET", "/threads"): (200, {"threads": []}), ("POST", "/threads"): (201, {"id": "thread-7"})}, brain)
+        monkeypatch.setattr(morning.MorningJob, "start", lambda self: None)
+        monkeypatch.setattr(users.UserRepository, "list_all", lambda self: [ANNA, SimpleNamespace(
+            id="acc-2", email="nie@firma.ch", is_active=True)])
+        monkeypatch.setattr(morning, "signed_in", lambda conn: frozenset({"acc-1"}))
+        monkeypatch.setattr(morning, "utc_now", lambda: at(9))
+        captured = {}
+        import web_interface.morning_routes as routes
+        real = routes.install_morning
+        monkeypatch.setattr(routes, "install_morning",
+                            lambda app, view, environ=None: captured.setdefault("state", real(app, view, environ=environ)))
+        make_app(api, ANNA, env=ON)
+        counts = captured["state"]["round"]()
+        assert counts["started"] == 1 and counts["failed"] == 0 and counts["no_person"] == 0   # acc-2 never signed in
+
+
+def test_only_accounts_with_a_session_have_signed_in():
+    conn = SimpleNamespace(execute=lambda sql: SimpleNamespace(fetchall=lambda: [("u1",), ("u2",)]))
+    assert morning.signed_in(conn) == frozenset({"u1", "u2"})

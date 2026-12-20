@@ -2,7 +2,7 @@
 
     POST /chat/api/morgenbrief          the signed-in person's brief of today, now: started, or the one that exists
                                         (``{"again": true}`` writes a new one)
-    POST /chat/api/morgenbrief/alle     administrators: today's brief for every account, now
+    POST /chat/api/morgenbrief/alle     administrators: today's brief for every account that has signed in, now
     GET  /chat/api/morgenbrief          when the brief starts by itself, as the person reads it from the Brain
 
 Installed on top of the chat (``install_morning``); None while ``PLATFORM_MORNING_BRIEF_ENABLED`` is off. What a
@@ -67,11 +67,17 @@ def install_morning(app: Flask, view: Dict[str, Any], *, environ=None) -> Option
     def all_users():
         conn = connect()
         try:
-            return UserRepository(conn).list_all()
+            used = morning.signed_in(conn)
+            return [u for u in UserRepository(conn).list_all() if str(u.id) in used]
         finally:
             conn.close()
 
     def one_round(force: bool = False):
+        # The job's thread has no request: the client signs each read for the person inside an application context.
+        with app.app_context():
+            return _round(force)
+
+    def _round(force: bool):
         return morning.run_round(users=all_users, now=morning.utc_now(), done=done, start=start,
                                  schedule_for=schedule_for, force=force)
 
