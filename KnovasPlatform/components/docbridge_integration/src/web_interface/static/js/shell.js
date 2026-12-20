@@ -462,7 +462,10 @@
         if (data) return Promise.resolve(data);
         if (loading) return loading;
         body.textContent = ''; body.appendChild(el('p', 'Wird aus dem Brain gelesen …', 'bb-muted'));
-        loading = Promise.all([get(root.getAttribute('data-overview-api')), get(root.getAttribute('data-models-api')), get(SIGNED_API), get(LINK_MAP_API)])
+        // The sites' set-up from the Brain is read beside, not before (SS-1718, 20 Dec 2026): the Builder does not
+        // wait for it, and the Link page draws again once it is in.
+        loadMap();
+        loading = Promise.all([get(root.getAttribute('data-overview-api')), get(root.getAttribute('data-models-api')), get(SIGNED_API)])
             .then(function (r) {
                 loading = null;
                 if (r[0].status !== 200) {
@@ -471,13 +474,22 @@
                 } else data = r[0].data;
                 modelsList = r[1].status === 200 ? (r[1].data.models || []) : null;
                 signed = r[2].status === 200 ? r[2].data.components : null;
-                linkMap = r[3].status === 200 ? r[3].data : null;
                 return data;
             });
         return loading;
     }
+    var mapAgain = false, mapLoading = null;
+    function loadMap() {
+        if (mapLoading) return mapLoading;
+        mapLoading = get(LINK_MAP_API + (mapAgain ? '?neu=1' : '')).then(function (r) {
+            mapLoading = null; mapAgain = false;
+            linkMap = r.status === 200 ? r.data : null;
+            if (data && onMap()) drawLink();
+        });
+        return mapLoading;
+    }
     function onMap() { return !stage.hidden && stage.classList.contains('is-link'); }
-    function refresh() { data = null; load().then(function () { (onMap() ? drawLink : draw)(); }); }
+    function refresh() { data = null; mapAgain = true; load().then(function () { (onMap() ? drawLink : draw)(); }); }
 
     function draw() {
         body.textContent = '';

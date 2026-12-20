@@ -157,3 +157,22 @@ class TestTheRoute:
     def test_a_person_without_a_builder_role_is_refused(self):
         app = make_app(StandInUser({"member"}), access=_Backend(FakeGraph()))
         assert app.test_client().get("/builder/api/link-map").status_code == 403
+
+    def test_a_second_open_does_not_ask_the_brain_again_unless_read_anew(self):
+        graph = _Backend(FakeGraph())
+        app = make_app(StandInUser({"admin"}), access=graph)
+        c = app.test_client()
+        first = c.get("/builder/api/link-map").get_data(as_text=True)
+        asked = len(graph.client.calls)
+        assert c.get("/builder/api/link-map").get_data(as_text=True) == first
+        assert len(graph.client.calls) == asked
+        c.get("/builder/api/link-map?neu=1")
+        assert len(graph.client.calls) == 2 * asked
+
+    def test_a_failed_read_is_not_kept(self):
+        down = FakeGraph(fail="neighbors")
+        app = make_app(StandInUser({"admin"}), access=_Backend(down))
+        c = app.test_client()
+        assert "error" in json.loads(c.get("/builder/api/link-map").get_data(as_text=True))
+        down.fail = None
+        assert "error" not in json.loads(c.get("/builder/api/link-map").get_data(as_text=True))

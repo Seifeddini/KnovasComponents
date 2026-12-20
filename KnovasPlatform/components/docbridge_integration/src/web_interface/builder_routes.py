@@ -25,6 +25,7 @@ import copy
 import hashlib
 import logging
 import re
+import time
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Callable, Mapping, Optional
@@ -56,6 +57,8 @@ BUILDER_ROLES = team.BUILDER_ROLES
 #: The permission each endpoint needs (builder.team). Not listed: ``manage``.
 #: Where components call. The page adds the address its browser reached: behind nginx the server's Host has no port.
 PROTOCOL_PATH = "/api/connectors/v1"
+#: How long the «Link» page keeps one person's read of the sites (see link_map).
+LINK_MAP_KEEP_SECONDS = 120
 ENDPOINT_PERMISSIONS = {
     "home": "view", "stage": "view", "workspace": "view", "pack_update": "view", "export": "view",
     "mapping_page": "view", "published_bundle": "view", "styleguide": "view", "views_preview": "view",
@@ -2406,6 +2409,8 @@ def create_builder_blueprint(
             out["errors"]["components"] = "Die Komponenten konnten nicht gelesen werden."
         return current_app.response_class(_json.dumps(out, default=str), mimetype="application/json")
 
+    _link_map_kept: dict = {}
+
     @bp.route("/api/link-map")
     def link_map():
         """The «Link» page's sites as the Brain describes them (Siran, 17 Dec 2026): each site's Knovas Link, the
@@ -2419,11 +2424,20 @@ def create_builder_blueprint(
         if client is None:
             out: dict = {"brain": False, "sites": []}
         else:
-            try:
-                out = {"brain": True, **read_link_map(client)}
-            except LinkMapUnavailable as exc:
-                logger.warning("link map: Brain not readable (%s)", exc)
-                out = {"brain": True, "sites": [], "error": "Der Aufbau der Standorte konnte nicht aus dem Brain gelesen werden."}
+            # The map takes about 3 + 2 x components Brain reads one after the other, and a site's set-up changes
+            # rarely: a read is kept LINK_MAP_KEEP_SECONDS per person (each reads as themselves), «Neu lesen» sends
+            # ?neu=1. A failed read is never kept (SS-1718, 20 Dec 2026: opening Link waited on a slow Brain).
+            who = str(getattr(gate.current_user(), "id", ""))
+            kept = _link_map_kept.get(who)
+            if kept and not request.args.get("neu") and time.monotonic() - kept[0] < LINK_MAP_KEEP_SECONDS:
+                out = kept[1]
+            else:
+                try:
+                    out = {"brain": True, **read_link_map(client)}
+                    _link_map_kept[who] = (time.monotonic(), out)
+                except LinkMapUnavailable as exc:
+                    logger.warning("link map: Brain not readable (%s)", exc)
+                    out = {"brain": True, "sites": [], "error": "Der Aufbau der Standorte konnte nicht aus dem Brain gelesen werden."}
         return current_app.response_class(_json.dumps(out), mimetype="application/json")
 
     # -- «Verbindung anmelden» (local, 12 Dec 2026): what is registered, and what the Brain knows but nobody registered.
