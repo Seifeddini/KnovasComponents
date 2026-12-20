@@ -26,11 +26,11 @@ ablaeufe:
     2. Lies ihre Aufträge (Typ Auftrag, Beziehung verantwortlich) und die Mandate, die sie leitet oder bearbeitet
        (Beziehungen mandatsleitung, sachbearbeitung). Für Partner: die ganze Firma.
     3. «Heute und diese Woche»: Aufträge mit zieltermin in den nächsten 7 Tagen oder überfällig, nach Datum.
-    4. «Wartet auf Sie»: Aufträge im Schritt «Unterlagen angefordert», bei denen unterlagen_eingegangen_am gesetzt
-       ist (die Unterlagen sind da, der Auftrag steht noch), und Aufträge im Schritt «Review Mandatsleitung».
+    4. «Wartet auf Sie»: Aufträge im Schritt «Unterlagen eingegangen» (die Unterlagen sind da, die Arbeit kann
+       beginnen), die ältesten zuerst, und Aufträge im Schritt «Review Mandatsleitung».
     5. «Fällt auf»: höchstens drei Punkte nach den Weisungen (Typ Weisung): MWST-Unterlagen, die nach Weisung 03
-       gemahnt werden müssten; nicht fakturierter Aufwand älter als 60 Tage (Weisung 04); Mandate, in denen eine
-       ausgetretene Person noch eingetragen ist (Weisung 05).
+       gemahnt werden müssten; Mandate mit nicht_fakturiert_ueber_60_tage_chf über 0 (Weisung 04); Mandate, in
+       denen eine ausgetretene Person (aktiv = nein) noch eingetragen ist, mit ihrem Namen (Weisung 05).
     6. Schliesse mit «Vorschlag für heute»: ein bis drei Dinge, die Knovas vorbereiten kann, je mit dem Namen des
        Ablaufs (Typ Process), der dafür gilt.
     Nenne Kunden mit Namen und Mandatsnummer. Wenn ein Abschnitt leer ist, schreibe «Nichts».

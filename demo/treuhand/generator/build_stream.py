@@ -230,6 +230,7 @@ def build(today: dt.date):
                 else today - dt.timedelta(days=R.randint(20, 45))
             if art.startswith("MWST"):
                 angefordert = dt.date(qy, q_last * 3, 1) + dt.timedelta(days=50)
+            angefordert = min(angefordert, today - dt.timedelta(days=14))      # never asked for in the future
             s.rec("auftrag", ok, {"name": f"{art} {jahr} {m['firma']}", "art": art.split(" ")[0], "jahr": jahr,
                                   "periode": art.split(" ")[1] if art.startswith("MWST") else None,
                                   "schritt": stp, "zieltermin": d(ziel),
