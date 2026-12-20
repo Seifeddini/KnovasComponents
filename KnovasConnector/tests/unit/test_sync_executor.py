@@ -353,3 +353,25 @@ def test_run_sync_work_records_partial_and_retry_counters(tmp_watch_root, tmp_pa
         assert store.status_for("hung.md", mtime_iso, stat.st_size) == "pending", "retried next cycle"
     finally:
         store.close()
+
+
+def test_inventory_counts_coverage_per_source_folder(tmp_watch_root):
+    """SS-1718: the Builder shows coverage per folder; each file counts under its source, by index only."""
+    a = tmp_watch_root / "Mandate"
+    b = tmp_watch_root / "Allgemein"
+    a.mkdir()
+    b.mkdir()
+    (a / "one.md").write_text("1", encoding="utf-8")
+    (a / "two.md").write_text("2", encoding="utf-8")
+    (b / "three.md").write_text("3", encoding="utf-8")
+    body = {
+        "mode": "incremental",
+        "sources": [{"path": str(a), "recursive": True}, {"path": str(b), "recursive": True}],
+        "filters": {},
+        "ingestion": {"identifier_prefix": "rc"},
+    }
+    out = scan_document_inventory(body, now=NOW).as_dict()
+    by = {s["index"]: s for s in out["sources"]}
+    assert by[0]["total"] == 2 and by[0]["pending"] == 2
+    assert by[1]["total"] == 1
+    assert "Mandate" not in str(out["sources"])

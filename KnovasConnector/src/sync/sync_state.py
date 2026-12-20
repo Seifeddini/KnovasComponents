@@ -46,6 +46,14 @@ class DocumentSyncSummary:
     excluded_max_age: int = 0
     fields_changed: int = 0
     documents: list[DocumentSyncRecord] = field(default_factory=list)
+    #: Counts per sync_body source (its index), for the Builder's coverage per folder (SS-1718).
+    by_source: dict[int, dict[str, int]] = field(default_factory=dict)
+
+    def count_source(self, index: int, status: str) -> None:
+        row = self.by_source.setdefault(int(index), {"total": 0, "synced": 0, "pending": 0, "modified": 0,
+                                                     "fields_changed": 0, "excluded_max_age": 0})
+        row["total"] += 1
+        row[status if status in row else "excluded_max_age"] += 1
 
     def as_dict(self, *, include_documents: bool = False) -> dict[str, Any]:
         out: dict[str, Any] = {
@@ -56,6 +64,8 @@ class DocumentSyncSummary:
             "excluded_max_age": self.excluded_max_age,
             "fields_changed": self.fields_changed,
         }
+        if self.by_source:
+            out["sources"] = [{"index": i, **row} for i, row in sorted(self.by_source.items())]
         if include_documents:
             out["documents"] = [
                 {

@@ -1678,7 +1678,11 @@ def create_app(config_path: Optional[str] = None):
         from web_interface.builder_indexing import create_indexing_blueprint
 
         app.register_blueprint(create_indexing_blueprint(
-            identity_gate, rc_client_factory=(lambda: rc_client) if rc_client is not None else None))
+            identity_gate, rc_client_factory=(lambda: rc_client) if rc_client is not None else None,
+            # The components into the Brain (SS-1718): the Builder's Brain client and the signed components.
+            brain_client_factory=lambda: _builder_access_backend().client,
+            signed_store=lambda: _signed_store(),
+            tenant_provider=lambda: api_client.customer_id))
 
         # The shell's own page: /styleguide, administrators only (PMVP-10).
         from web_interface.shell_routes import create_shell_blueprint
@@ -1938,6 +1942,11 @@ def create_app(config_path: Optional[str] = None):
             may_manage=_may_manage_components,
         ))
         identity_gate.allow_bearer_endpoints(_PROTOCOL_ENDPOINTS)
+
+        # SS-1718: the signed components for the customer's Prometheus (PLATFORM_METRICS_TOKEN, else 404).
+        from web_interface.component_metrics_routes import install_component_metrics
+
+        install_component_metrics(app, identity_gate, _signed_store, lambda: api_client.customer_id)
 
         from identity.node_grants import NodeGrantStore
         from web_interface.graph_routes import create_graph_blueprint

@@ -21,7 +21,7 @@ from sync.default_sync_body import build_default_sync_body
 from sync.extraction_stamp import current_extraction_stamp
 from sync.sync_executor import DocFieldsCycle, SyncRunResult, run_sync_work
 from sync.knovas_uploader import SemantixUploader
-from sync.window import is_in_window
+from sync.window import is_in_any_window
 
 logger = logging.getLogger(__name__)
 
@@ -60,6 +60,8 @@ RC_CAPABILITIES = (
     "fields_requeue_v1",
     # The file-property items ``keywords`` and ``document_status`` (spec L1).
     "metadata_fields_v2",
+    # Several time windows in the sync config (``windows``, SS-1718).
+    "sync_windows_v1",
 )
 # Set when a new folder list is stored, so the worker stops waiting and looks
 # now. Without it, saving a profile took effect at the top of the next cycle --
@@ -332,7 +334,6 @@ def _run_once(ctx: SyncRunContext) -> SyncRunResult:
         return SyncRunResult()
 
     tz = _timezone()
-    window = cfg_doc.get("window") or {}
     rl = cfg_doc.get("rate_limit") or {}
     configure_ingest(
         int(rl.get("max_ingestion_requests_per_minute", 30)),
@@ -342,7 +343,7 @@ def _run_once(ctx: SyncRunContext) -> SyncRunResult:
     )
 
     now = datetime.now(timezone.utc)
-    if not is_in_window(now, window.get("start_local", "08:00"), window.get("end_local", "20:00"), tz):
+    if not is_in_any_window(now, cfg_doc, tz):
         _set_status("paused_outside_window")
         return SyncRunResult(paused_reason="outside_window")
 
@@ -375,12 +376,7 @@ def _run_once(ctx: SyncRunContext) -> SyncRunResult:
         return False
 
     def in_window() -> bool:
-        return is_in_window(
-            datetime.now(timezone.utc),
-            window.get("start_local", "08:00"),
-            window.get("end_local", "20:00"),
-            tz,
-        )
+        return is_in_any_window(datetime.now(timezone.utc), cfg_doc, tz)
 
     uploader = SemantixUploader(rate_metrics=IngestRateMetrics())
     logger.info(

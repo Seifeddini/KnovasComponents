@@ -288,6 +288,8 @@ class _WalkTarget:
     # The source's Knovas document-fields configuration (and the same
     # access groups), handed to the uploader with each of its files.
     spec: SourceSpec = EMPTY_SOURCE_SPEC
+    # Which sync_body["sources"] entry this target walks (SS-1718: coverage per folder in the Builder).
+    source_index: int = 0
 
 
 def is_within_max_document_age(
@@ -1169,6 +1171,7 @@ def build_walk_targets(
                     recursive=bool(source.get("recursive", True)),
                     access_groups=spec.access_groups,
                     spec=spec,
+                    source_index=index,
                 )
             )
         return targets, None
@@ -1310,8 +1313,11 @@ def plan_sync_cycle(
     links: list[dict[str, str]] = []
 
     scanned = 0
+    # Coverage per folder (SS-1718): each file counted under the first source whose root holds it. Counts only.
+    roots = [(str(t.walk_root).rstrip("/") + "/", t.source_index) for t in walk_targets]
     for abs_path, rel, mtime_iso, size_bytes, spec in candidates:
         scanned += 1
+        where = next((i for r, i in roots if str(abs_path).startswith(r)), 0) if roots else 0
         scanned_paths.add(rel)
         digest: Optional[str] = None
         if fields_on:
@@ -1355,6 +1361,7 @@ def plan_sync_cycle(
             summary.fields_changed += 1
         else:
             summary.excluded_max_age += 1
+        summary.count_source(where, status)
         # Only files that still need work count toward the per-cycle file cap,
         # so a folder whose leading files are already synced keeps advancing.
         # A fields re-upload is no such work: it never truncates a scan.

@@ -2377,7 +2377,7 @@ def create_builder_blueprint(
         ``components`` (what sends data to this tenant). Writes stay on the existing endpoints, behind a card."""
         import json as _json
 
-        out: dict = {"errors": {}}
+        out: dict = {"errors": {}, "local": _local_flags()}
         try:
             out["access"] = _shell_access()
         except access_rules.AccessError as exc:

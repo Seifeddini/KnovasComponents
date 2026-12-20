@@ -42,6 +42,7 @@ Plan: docs/superpowers/plans/2026-08-14-section-b-buildout.md (KC-IN-6, KC-IN-4)
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from pathlib import Path
@@ -187,6 +188,9 @@ class IngestionProfile:
     exclude_globs: list[str] = field(default_factory=list)
     delete_on_remove: bool = True
     description: str = ""
+    #: Own time windows (SS-1718, Siran 20 Dec 2026): several ``(start, end)`` pairs, local "HH:MM". Set, they
+    #: replace the window of a continuous schedule; Knovas Connector must advertise ``sync_windows_v1``.
+    windows: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -259,6 +263,29 @@ def _choose(table: dict[str, dict], key: str, what: str) -> dict:
         ) from None
 
 
+MAX_WINDOWS = 6
+_HHMM = re.compile(r"^([01]?[0-9]|2[0-3]):[0-5][0-9]$")
+
+
+def check_windows(windows: Any) -> list[dict[str, str]]:
+    """Own time windows as the sync config's ``windows``: 1 to MAX_WINDOWS pairs of "HH:MM", start and end apart.
+    A window may run over midnight (19:00-06:00)."""
+    out: list[dict[str, str]] = []
+    for w in windows or ():
+        start, end = (w.get("start_local"), w.get("end_local")) if isinstance(w, Mapping) else tuple(w)[:2]
+        start, end = str(start or "").strip(), str(end or "").strip()
+        if not (_HHMM.match(start) and _HHMM.match(end)):
+            raise ProfileError("Ein Zeitfenster braucht Beginn und Ende als Uhrzeit, zum Beispiel 19:00 und 06:00.")
+        if start == end:
+            raise ProfileError("Ein Zeitfenster braucht verschiedene Zeiten für Beginn und Ende.")
+        out.append({"start_local": start, "end_local": end})
+    if not out:
+        raise ProfileError("Mindestens ein Zeitfenster angeben.")
+    if len(out) > MAX_WINDOWS:
+        raise ProfileError(f"Höchstens {MAX_WINDOWS} Zeitfenster.")
+    return out
+
+
 def _compile_sync_config(profile: IngestionProfile) -> dict[str, Any]:
     schedule = _choose(SCHEDULE_PRESETS, profile.schedule, "schedule")
     throughput = _choose(THROUGHPUT_PRESETS, profile.throughput, "speed")
@@ -283,6 +310,10 @@ def _compile_sync_config(profile: IngestionProfile) -> dict[str, Any]:
     }
     if schedule["scan_interval_seconds"] is not None:
         document["scan_interval_seconds"] = schedule["scan_interval_seconds"]
+    if profile.windows and schedule["mode"] == "continuous":
+        windows = check_windows(profile.windows)
+        document["window"] = dict(windows[0])
+        document["windows"] = windows
     # Deliberately absent: max_document_age_seconds. It belongs to the sync
     # body alone — see the module docstring.
     return document

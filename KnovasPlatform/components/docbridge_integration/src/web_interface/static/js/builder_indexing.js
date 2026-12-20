@@ -1,18 +1,21 @@
 /* «Indexierung» in the Builder (SS-1718, Siran 20 Dec 2026): manage document indexing and see its speed and health.
  *
- * shell.js draws the step and hands this file its helpers (window.KnovasIndexing.draw(ctx)). Seven tabs, one thing
- * each: «Alle Komponenten» (every component that moves data, signed or enrolled, and whether the Brain knows it),
- * «Quellen» (folders, tempo, time window), «Lauf» (start, stop, progress), «Tempo» (documents per minute over six
- * hours), «Zustand» (verdict, checks, why documents are missing, support bundle), «Datei finden», «Verlauf».
+ * shell.js draws the step and hands this file its helpers (window.KnovasIndexing.draw(ctx)). One component at a time
+ * (Siran, 20 Dec 2026: the components are on the Link map; a click there opens their windows here), chosen in the row
+ * on top; the Knovas Connector has six windows, one thing each: «Quellen» (folders, tempo, time windows), «Lauf»
+ * (start, stop, progress), «Tempo» (documents per minute over six hours), «Zustand» (verdict, checks, why documents
+ * are missing, support bundle), «Datei finden», «Verlauf». A signed component (BB-01) and an enrolled one (Link,
+ * Jira, sync) get the windows their numbers fill. Route: #builder/indexierung/<window>[/<sig-id|reg-id>].
  * Reads GET /builder/api/indexing/state; writes go to the same API at once (no second person, Siran 20 Dec 2026),
  * each after a card that says what happens.
  */
 (function () {
     'use strict';
     var API = '/builder/api/indexing';
-    var TABS = [['komponenten', 'Alle Komponenten'], ['quellen', 'Quellen'], ['lauf', 'Lauf'], ['tempo', 'Tempo'],
-                ['zustand', 'Zustand'], ['datei', 'Datei finden'], ['verlauf', 'Verlauf']];
-    var state = null, loading = null, sub = 'komponenten', lastQuery = '', found = null, logRows = null;
+    var LABEL = { quellen: 'Quellen', lauf: 'Lauf', tempo: 'Tempo', zustand: 'Zustand', datei: 'Datei finden', verlauf: 'Verlauf' };
+    var WINDOWS = { connector: ['quellen', 'lauf', 'tempo', 'zustand', 'datei', 'verlauf'],
+                    signed: ['quellen', 'lauf', 'tempo', 'zustand', 'verlauf'], registry: ['quellen', 'zustand', 'verlauf'] };
+    var state = null, loading = null, sub = 'lauf', who = '', lastQuery = '', found = null, logRows = null;
 
     function num(v) { return v === null || v === undefined ? '–' : String(Math.round(v)).replace(/\B(?=(\d{3})+(?!\d))/g, ' '); }
     function when(iso) {
@@ -48,27 +51,61 @@
         return loading;
     }
 
+    // Every component that moves data, as the Link map shows it: the connector, the enrolled ones, the signed ones.
+    function components(ctx) {
+        var out = [];
+        if (state && state.connector) out.push({ key: 'connector', name: 'Knovas Connector', kind: 'connector', level: (state.verdict || {}).level || 'off' });
+        ((ctx.overview && ctx.overview.components) || []).forEach(function (k) {
+            out.push({ key: 'reg-' + k.id, name: k.name, kind: 'registry', row: k,
+                       level: { online: 'ok', degraded: 'warn', offline: 'bad', paused: 'off', pending: 'warn', revoked: 'off' }[k.state] || 'off' });
+        });
+        (ctx.signed || []).forEach(function (k) {
+            out.push({ key: 'sig-' + k.id, name: k.name, kind: 'signed', row: k,
+                       level: { live: 'ok', quiet: 'warn', registered: 'warn', pending: 'warn', revoked: 'off' }[k.state] || 'off' });
+        });
+        return out;
+    }
+    function hashOf(tab, key) { return '#builder/indexierung/' + tab + (key && key !== 'connector' ? '/' + key : ''); }
+
     function draw(ctx) {
-        sub = ctx.sub && TABS.some(function (t) { return t[0] === ctx.sub; }) ? ctx.sub : sub;
         var el = ctx.el, body = ctx.body;
         body.textContent = '';
+        if (!state) { body.appendChild(el('p', 'Wird gelesen …', 'bb-muted')); load(ctx).then(function () { draw(ctx); }); return; }
+        if (state.error) { body.appendChild(el('p', state.error, 'bb-error')); return; }
+        var all = components(ctx);
+        who = ctx.who || who || (all[0] && all[0].key) || '';
+        var me = all.filter(function (x) { return x.key === who; })[0] || all[0];
+        if (!me) { body.appendChild(el('p', 'Noch keine Komponente angemeldet. Neue kommen über die Link-Karte dazu.', 'bb-muted')); return; }
+        who = me.key;
+        var tabs = WINDOWS[me.kind];
+        sub = ctx.sub && tabs.indexOf(ctx.sub) >= 0 ? ctx.sub : tabs.indexOf(sub) >= 0 ? sub : tabs[0];
+        // Which component: one chip each, the map one click away.
+        var pick = el('nav', null, 'ix-who'); pick.setAttribute('aria-label', 'Komponente');
+        all.forEach(function (x) {
+            var b = ctx.button('', 'ix-who-chip', function () { ctx.go(hashOf(WINDOWS[x.kind].indexOf(sub) >= 0 ? sub : WINDOWS[x.kind][0], x.key)); });
+            b.appendChild(ctx.dot(x.level)); b.appendChild(document.createTextNode(' ' + x.name));
+            b.setAttribute('aria-current', x.key === who ? 'true' : 'false');
+            pick.appendChild(b);
+        });
+        pick.appendChild(ctx.button('Auf der Link-Karte', 'bb-link ix-who-map', function () { ctx.go('#link'); }));
+        body.appendChild(pick);
         var nav = el('nav', null, 'ix-tabs'); nav.setAttribute('role', 'tablist');
-        TABS.forEach(function (t) {
-            if (state && !state.connector && (t[0] === 'quellen' || t[0] === 'datei')) return;
-            var b = ctx.button(t[1], 'ix-tab', function () { ctx.go('#builder/indexierung/' + t[0]); });
-            b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', t[0] === sub ? 'true' : 'false');
+        tabs.forEach(function (t) {
+            var b = ctx.button(LABEL[t], 'ix-tab', function () { ctx.go(hashOf(t, who)); });
+            b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', t === sub ? 'true' : 'false');
             nav.appendChild(b);
         });
         body.appendChild(nav);
         var pane = el('div', null, 'ix-pane'); body.appendChild(pane);
-        if (!state) { pane.appendChild(el('p', 'Wird gelesen …', 'bb-muted')); load(ctx).then(function () { draw(ctx); }); return; }
-        if (state.error) { pane.appendChild(el('p', state.error, 'bb-error')); return; }
-        var c = Object.create(ctx); c.pane = pane;
-        ({ komponenten: drawComponents, quellen: drawSources, lauf: drawRun, tempo: drawTempo, zustand: drawHealth,
-           datei: drawFind, verlauf: drawLog })[sub](c);
+        var c = Object.create(ctx); c.pane = pane; c.me = me;
+        if (me.kind === 'connector')
+            ({ quellen: drawSources, lauf: drawRun, tempo: drawTempo, zustand: drawHealth, datei: drawFind, verlauf: drawLog })[sub](c);
+        else if (me.kind === 'signed')
+            ({ quellen: signedSources, lauf: signedRun, tempo: signedTempo, zustand: partHealth, verlauf: signedLog })[sub](c);
+        else ({ quellen: regSources, zustand: partHealth, verlauf: regLog })[sub](c);
         var foot = el('p', null, 'bb-foot');
-        foot.appendChild(el('span', 'Live vom Knovas Connector. '));
-        foot.appendChild(ctx.button('Neu lesen', 'bb-link', function () { state = null; logRows = null; draw(ctx); }));
+        foot.appendChild(el('span', me.kind === 'connector' ? 'Live vom Knovas Connector. ' : 'Aus dem Register der Plattform. '));
+        foot.appendChild(ctx.button('Neu lesen', 'bb-link', function () { state = null; logRows = null; brainNames = null; draw(ctx); }));
         body.appendChild(foot);
     }
     function head(c, title, note) {
@@ -94,7 +131,7 @@
         var yes = c.button('Ausführen', 'bb-btn bb-btn-main', function () {
             yes.disabled = true; k.fail('');
             c.post(url, payload || {}).then(function (r) {
-                if (c.ok(r)) { c.closeCard(); state = null; logRows = null; flash(c, r.data.text); load(c, true).then(function () { draw(c); }); return; }
+                if (c.ok(r)) { c.closeCard(); state = null; logRows = null; brainNames = null; flash(c, r.data.text); load(c, true).then(function () { draw(c); }); return; }
                 yes.disabled = false; k.fail(r.data.error || ('Nicht ausgeführt (' + r.status + ').'));
             });
         });
@@ -104,58 +141,148 @@
     function flash(c, text) { flashText = text || ''; }
 
     /* ---------------------------------------------------------------- Alle Komponenten */
+    // «Im Brain»: a Service the Platform wrote (GET /brain), or a component the Link map draws from the Brain.
+    var brainNames = null;
+    function loadBrain(c) {
+        if (brainNames !== null) return;
+        brainNames = 'loading';
+        c.get(API + '/brain').then(function (r) {
+            brainNames = r.status === 200 && r.data.brain ? (r.data.names || []).map(function (n) { return String(n).toLowerCase(); }) : [];
+            if (sub === 'zustand') draw(c);
+        });
+    }
     function inBrain(c, comp) {
-        var sites = (c.linkMap && c.linkMap.sites) || [];
-        if (!c.linkMap || !c.linkMap.brain) return null;
         var name = String(comp.name || '').toLowerCase();
+        if (Array.isArray(brainNames) && brainNames.indexOf(name) >= 0) return true;
+        var sites = (c.linkMap && c.linkMap.sites) || [];
+        if (!c.linkMap || !c.linkMap.brain) return Array.isArray(brainNames) && brainNames.length ? false : null;
         return sites.some(function (s) {
-            return (s.components || []).concat(s.link ? [s.link] : []).some(function (b) {
+            return (s.behind || []).concat(s.link ? [s.link] : []).some(function (b) {
                 return (comp.kind && b.kind === comp.kind) || String(b.name || '').toLowerCase() === name;
             });
         });
     }
-    function drawComponents(c) {
-        var s = head(c, 'Alle Komponenten', 'Was Daten ins Brain bringt oder herausholt: angemeldete und signierte Komponenten, mit ihrem Zustand.');
-        var rows = [];
-        if (state.connector) {
-            var run = state.run || {}, tp = state.throughput || {};
-            rows.push({ name: 'Knovas Connector', how: 'Dateiablage', dir: 'hinein', kind: 'knovas_connector',
-                        level: (state.verdict || {}).level, stateText: run.label || 'nicht erreichbar',
-                        rate: tp.per_minute, last: tp.last_success_at, signed: null, open: 'lauf' });
+    // «Im Brain» and the write, for every component (builder/component_brain.py).
+    function brainSection(c) {
+        loadBrain(c);
+        var s = head(c, 'Im Brain', 'Jede Komponente ist ein Service im Brain, jede Quelle und jedes Ziel ein Datenfluss.');
+        var known = inBrain(c, c.me.kind === 'registry' ? c.me.row : { name: c.me.name, kind: c.me.kind === 'connector' ? 'knovas_connector' : '' });
+        s.appendChild(c.el('p', known === null ? 'Das Brain ist nicht lesbar.' : known ? 'Im Brain beschrieben.' : 'Noch nicht im Brain.',
+                           known === false ? 'ix-warn-text' : 'bb-small'));
+        var bar = c.el('div', null, 'bb-acts');
+        bar.appendChild(c.button('Ins Brain schreiben', 'bb-btn', function () {
+            act(c, 'Komponenten ins Brain schreiben', [
+                'Jede signierte Komponente und der Knovas Connector werden ein Service im Brain.',
+                'Jede Quelle und jedes Ziel wird ein Datenfluss, mit Zustand, zuletzt gesehen und Zahlen.',
+                'Ein zweites Mal schreibt nur, was sich geändert hat.'], API + '/brain');
+        }));
+        s.appendChild(bar);
+    }
+    function partHealth(c) {
+        var r = c.me.row, s = head(c, 'Zustand');
+        if (flashText) { s.appendChild(c.el('p', flashText, 'ix-flash')); flashText = ''; }
+        var tiles = c.el('div', null, 'ix-tiles');
+        if (c.me.kind === 'signed') {
+            var share = r.requests ? r.errors / r.requests : 0;
+            tile(c, tiles, 'Zustand', r.state_label || r.state, null, c.me.level === 'ok' ? null : 'warn');
+            tile(c, tiles, 'Signiert', r.state === 'pending' ? 'wartet auf Schlüssel' : r.state === 'revoked' ? 'widerrufen' : 'ja', r.signature);
+            tile(c, tiles, 'Fehler', num(r.errors), r.requests ? String(Math.round(share * 1000) / 10).replace('.', ',') + ' % der Aufrufe' : null, share > 0.05 ? 'warn' : null);
+            tile(c, tiles, 'Zuletzt gesehen', r.last_seen_at ? ago(r.last_seen_at) || when(r.last_seen_at) : 'noch nie');
+        } else {
+            tile(c, tiles, 'Zustand', r.state_label || r.state, null, c.me.level === 'ok' ? null : 'warn');
+            tile(c, tiles, 'Zuletzt gemeldet', r.last_heartbeat_at ? ago(r.last_heartbeat_at) || when(r.last_heartbeat_at) : 'noch nie');
+            tile(c, tiles, 'Offene Fehler', num(r.open_errors || 0), null, r.open_errors ? 'warn' : null);
+            tile(c, tiles, 'Version', r.version || '–', r.schedule_text || null);
         }
-        (c.overview && c.overview.components || []).forEach(function (k) {
-            var lvl = { online: 'ok', degraded: 'warn', offline: 'bad', paused: 'off', pending: 'warn', revoked: 'off' }[k.state] || 'off';
-            rows.push({ name: k.name, how: k.kind_label || k.kind, dir: k.kind === 'knovas_link' ? 'Tür' : 'hinein', kind: k.kind,
-                        level: lvl, stateText: k.state_label || k.state, rate: null,
-                        last: k.last_run && (k.last_run.finished_at || k.last_run.started_at) || k.last_heartbeat_at, signed: null });
-        });
-        (c.signed || []).forEach(function (k) {
-            var lvl = { live: 'ok', quiet: 'warn', registered: 'warn', pending: 'warn', revoked: 'off' }[k.state] || 'off';
-            var calls = (k.calls || []).filter(function (x) { return x && x.at && Date.now() - new Date(x.at).getTime() < 15 * 60000; }).length;
-            rows.push({ name: k.name, how: 'signiert', dir: k.flow === 'out' ? 'heraus' : 'hinein', kind: '',
-                        level: lvl, stateText: k.state_label || k.state, rate: k.calls ? calls / 15 : null,
-                        last: k.last_seen_at, signed: k.state !== 'revoked' && k.state !== 'pending' });
-        });
-        if (!rows.length) { s.appendChild(c.el('p', 'Noch keine Komponente angemeldet.', 'bb-muted')); return; }
+        s.appendChild(tiles);
+        if (c.me.kind === 'signed' && c.signedCard) {
+            var bar = c.el('div', null, 'bb-acts');
+            bar.appendChild(c.button('Schlüssel verwalten', 'bb-btn', function () { c.signedCard(r.id); }));
+            s.appendChild(bar);
+        }
+        brainSection(c);
+    }
+    function signedSources(c) {
+        var r = c.me.row, s = head(c, 'Quellen und Ziele', 'Was die Komponente bei jedem signierten Aufruf als Quelle und Ziel angibt.');
+        if (r.purpose) s.appendChild(c.el('p', r.purpose, 'bb-small'));
+        if (!(r.hops || []).length) { s.appendChild(c.el('p', 'Noch kein Aufruf gemeldet.', 'bb-muted')); return; }
+        s.appendChild(table(c, ['Richtung', 'Quelle oder Ziel', 'Aufrufe', 'Volumen', 'Zuletzt'], r.hops.map(function (h) {
+            return [h.direction === 'in' ? 'liest aus' : 'schreibt nach', h.peer, num(h.requests), size(h.bytes), h.last_seen_at ? ago(h.last_seen_at) || when(h.last_seen_at) : '–'];
+        })));
+    }
+    function signedRun(c) {
+        var r = c.me.row, s = head(c, 'Lauf'), tiles = c.el('div', null, 'ix-tiles');
+        tile(c, tiles, 'Aufrufe', num(r.requests), 'seit ' + (r.first_seen_at ? when(r.first_seen_at) : '–'));
+        tile(c, tiles, 'Volumen', size(r.bytes));
+        tile(c, tiles, 'Zuletzt', r.last_seen_at ? ago(r.last_seen_at) || when(r.last_seen_at) : 'noch nie');
+        tile(c, tiles, 'Art', (r.layer === 'frontend' ? 'Frontend' : 'Backend') + ', ' + (r.flow === 'out' ? 'liest aus dem Brain' : 'bringt ins Brain'));
+        s.appendChild(tiles);
+        s.appendChild(c.el('p', 'Gestartet und angehalten wird sie dort, wo ihr Code läuft.', 'bb-muted'));
+    }
+    function signedTempo(c) {
+        var r = c.me.row, s = head(c, 'Tempo', 'Aus den letzten ' + (r.calls || []).length + ' gemeldeten Aufrufen.');
+        var calls = r.calls || [], recent = calls.filter(function (x) { return Date.now() - new Date(x.at).getTime() < 15 * 60000; });
+        var tiles = c.el('div', null, 'ix-tiles');
+        tile(c, tiles, 'pro Minute', String(Math.round(recent.length / 15 * 10) / 10).replace('.', ','), 'letzte 15 Minuten');
+        var ms = calls.map(function (x) { return x.duration_ms; }).sort(function (a, b) { return a - b; });
+        tile(c, tiles, 'Dauer (Median)', ms.length ? ms[Math.floor(ms.length / 2)] + ' ms' : '–');
+        tile(c, tiles, 'Pro Aufruf', calls.length ? size(calls.reduce(function (a, x) { return a + x.bytes; }, 0) / calls.length) : '–');
+        s.appendChild(tiles);
+        s.appendChild(c.el('p', 'Für Prometheus: /metrics/components (knovas_component_*).', 'bb-muted bb-small'));
+    }
+    function signedLog(c) {
+        var r = c.me.row, s = head(c, 'Verlauf', 'Die letzten gemeldeten Aufrufe, neueste zuerst.');
+        if (!(r.calls || []).length) { s.appendChild(c.el('p', 'Noch kein Aufruf.', 'bb-muted')); return; }
+        s.appendChild(table(c, ['Wann', 'Weg', 'Volumen', 'Dauer', ''], r.calls.map(function (x) {
+            return [when(x.at), [x.source, r.name, x.target].filter(Boolean).join(' → '), size(x.bytes), x.duration_ms + ' ms', x.ok ? 'ok' : 'fehlgeschlagen'];
+        })));
+    }
+    // An enrolled component (Link, Jira, sync): its data flows as the Brain describes them (the Link map's sites).
+    function siteOf(c, row) {
+        var sites = (c.linkMap && c.linkMap.sites) || [];
+        for (var i = 0; i < sites.length; i++) {
+            var site = sites[i];
+            if (row.kind === 'knovas_link' && (row.site === site.site || String(row.name).indexOf(site.site) >= 0)) return { site: site };
+            var b = (site.behind || []).filter(function (x) { return x.kind === row.kind; })[0];
+            if (b && (row.site === site.site || String(row.name).indexOf(site.site) >= 0)) return { site: site, behind: b };
+        }
+        return null;
+    }
+    var FLOW = { live: 'aktiv', planned: 'geplant', retired: 'stillgelegt', unknown: 'Status offen' };
+    function regSources(c) {
+        var r = c.me.row, s = head(c, 'Quellen und Ziele', 'Wie das Brain die Datenflüsse dieser Komponente beschreibt.');
+        var at = siteOf(c, r), rows = [];
+        if (at && at.behind) {
+            at.behind.reads.forEach(function (f) { rows.push(['liest aus', f.peer, FLOW[f.status] || f.status, f.notes || '']); });
+            at.behind.to_link.forEach(function (f) { rows.push(['sendet an', f.peer, FLOW[f.status] || f.status, f.notes || '']); });
+        } else if (at) {
+            (at.site.behind || []).forEach(function (b) { rows.push(['dahinter', b.name, '', '']); });
+            (at.site.sends || []).forEach(function (f) { rows.push(['sendet an', f.peer, FLOW[f.status] || f.status, f.notes || '']); });
+        }
+        if (rows.length) s.appendChild(table(c, ['Richtung', 'Quelle oder Ziel', 'Status', 'Notiz'], rows));
+        else s.appendChild(c.el('p', at ? 'Keine Datenflüsse im Brain.' : 'Diese Komponente ist im Brain noch nicht beschrieben.', 'bb-muted'));
+    }
+    function regLog(c) {
+        var r = c.me.row, run = r.last_run, s = head(c, 'Verlauf', 'Der letzte Lauf, wie die Komponente ihn gemeldet hat.');
+        if (!run) { s.appendChild(c.el('p', 'Noch kein Lauf gemeldet.', 'bb-muted')); return; }
+        var tiles = c.el('div', null, 'ix-tiles');
+        tile(c, tiles, 'Begonnen', when(run.started_at));
+        tile(c, tiles, 'Beendet', run.finished_at ? when(run.finished_at) : 'läuft');
+        tile(c, tiles, 'Ergebnis', run.outcome || run.status || '–', null, (run.outcome || run.status) && /fail|error/.test(run.outcome || run.status) ? 'warn' : null);
+        s.appendChild(tiles);
+    }
+    function table(c, heads, rows) {
         var t = c.el('table', null, 'bb-table'), hr = c.el('tr');
-        ['Komponente', 'Richtung', 'Zustand', 'pro min', 'Zuletzt erfolgreich', 'Signiert', 'Im Brain'].forEach(function (h) { hr.appendChild(c.el('th', h)); });
+        heads.forEach(function (h) { hr.appendChild(c.el('th', h)); });
         var th = c.el('thead'); th.appendChild(hr); t.appendChild(th);
         var tb = c.el('tbody');
-        rows.forEach(function (r) {
-            var tr = c.el('tr'), name = c.el('td'), st = c.el('td');
-            name.appendChild(c.el('strong', r.name)); name.appendChild(c.el('div', r.how, 'bb-tree-sub'));
-            if (r.open) { tr.className = 'ix-click'; tr.addEventListener('click', function () { c.go('#builder/indexierung/' + r.open); }); }
-            st.appendChild(c.dot(r.level || 'off')); st.appendChild(document.createTextNode(' ' + r.stateText));
-            var brain = inBrain(c, r);
-            [name, c.el('td', r.dir), st, c.el('td', r.rate === null || r.rate === undefined ? '–' : String(Math.round(r.rate * 10) / 10).replace('.', ',')),
-             c.el('td', r.last ? (ago(r.last) || when(r.last)) : '–'),
-             c.el('td', r.signed === null ? '–' : r.signed ? 'ja' : 'nein'),
-             c.el('td', brain === null ? 'nicht lesbar' : brain ? 'ja' : 'noch nicht', brain === false ? 'ix-warn-text' : '')
-            ].forEach(function (td) { tr.appendChild(td); });
-            tb.appendChild(tr);
-        });
-        t.appendChild(tb); s.appendChild(t);
-        if (c.signed === null) s.appendChild(c.el('p', 'Signierte Komponenten sind auf dieser Plattform ausgeschaltet.', 'bb-muted'));
+        rows.forEach(function (r) { var tr = c.el('tr'); r.forEach(function (v) { tr.appendChild(c.el('td', String(v))); }); tb.appendChild(tr); });
+        t.appendChild(tb);
+        return t;
+    }
+    function size(b) {
+        b = Number(b) || 0;
+        return b < 1024 ? Math.round(b) + ' B' : b < 1048576 ? Math.round(b / 1024) + ' KB' : (b / 1048576).toFixed(1).replace('.', ',') + ' MB';
     }
 
     /* ---------------------------------------------------------------- Quellen */
@@ -171,7 +298,12 @@
     }
     function drawSources(c) {
         var p = profileOrNew(), cov = state.coverage || {};
-        var s = head(c, 'Ordner', 'Was indexiert wird. Wer ein Dokument sieht, bestimmen die Gruppen des Ordners.');
+        var s = head(c, 'Ordner', 'Was indexiert wird.');
+        var who0 = c.el('p', null, 'bb-small');
+        who0.appendChild(document.createTextNode('Wer ein Dokument sieht, regeln die Ordner in '));
+        who0.appendChild(c.button('Datenzugriff', 'bb-link', function () { c.go('#builder/zugriff'); }));
+        who0.appendChild(document.createTextNode('. Hier wird das nicht noch einmal eingestellt.'));
+        s.appendChild(who0);
         if (cov.total) {
             var bar = c.el('div', null, 'ix-bar'), fill = c.el('span'); fill.style.width = Math.round((cov.share || 0) * 100) + '%';
             bar.appendChild(fill); s.appendChild(bar);
@@ -184,8 +316,24 @@
             var li = c.el('li'), who = c.el('div', null, 'ix-grow');
             who.appendChild(c.el('div', src.path, 'ix-path'));
             var g = (src.access_groups || []).map(function (id) { return groupName(c, id); });
-            who.appendChild(c.el('div', (src.recursive ? 'mit Unterordnern' : 'nur dieser Ordner') + ' · ' +
-                (g.length ? 'sichtbar für ' + g.join(', ') : 'ohne Gruppe: sichtbar nach Standardregel'), 'bb-tree-sub'));
+            var per = (cov.sources || []).filter(function (x) { return x.index === i; })[0];
+            if (per && per.total) {
+                var pb = c.el('div', null, 'ix-bar ix-bar-small'), pf = c.el('span'); pf.style.width = Math.round(per.synced / per.total * 100) + '%';
+                pb.appendChild(pf); who.appendChild(pb);
+                who.appendChild(c.el('div', num(per.synced) + ' von ' + num(per.total) + ' in Knovas' + (per.waiting ? ', ' + num(per.waiting) + ' warten' : ''), 'bb-tree-sub'));
+            } else if (cov.total) who.appendChild(c.el('div', 'Abdeckung dieses Ordners nach dem nächsten vollständigen Durchgang.', 'bb-tree-sub'));
+            who.appendChild(c.el('div', src.recursive ? 'mit Unterordnern' : 'nur dieser Ordner', 'bb-tree-sub'));
+            if (g.length) {
+                // An older setting: groups sent with the files take them out of their Datenzugriff rule.
+                var old = c.el('div', 'Setzt noch eigene Gruppen (' + g.join(', ') + '); sie gehen den Regeln aus Datenzugriff vor. ', 'bb-tree-sub ix-warn-text');
+                old.appendChild(c.button('Datenzugriff gelten lassen', 'bb-link', function () {
+                    var all = folderBody(p); all[i].access_groups = [];
+                    act(c, 'Datenzugriff gelten lassen', ['«' + src.path + '» schickt keine eigenen Gruppen mehr mit.',
+                        'Neue und geänderte Dateien bekommen ihre Rechte aus Datenzugriff.',
+                        'Schon indexierte Dateien behalten ihre Rechte, bis sie in Datenzugriff geändert werden.'], API + '/profile', { folders: all });
+                }));
+                who.appendChild(old);
+            }
             li.appendChild(who);
             li.appendChild(c.button('Entfernen', 'bb-btn bb-btn-danger', function () {
                 var rest = folderBody(p); rest.splice(i, 1);
@@ -203,9 +351,46 @@
         t.appendChild(segment(c, 'Tempo', state.presets.throughput.map(function (x) {
             return [x.key, x.label + ' (~' + num(x.per_hour) + '/h)']; }), p.throughput, function (v) {
             act(c, 'Tempo ändern', ['Tempo wird «' + label(state.presets.throughput, v) + '».'], API + '/profile', { throughput: v }); }));
-        t.appendChild(segment(c, 'Zeitfenster', state.presets.schedule.map(function (x) { return [x.key, x.label]; }), p.schedule, function (v) {
-            act(c, 'Zeitfenster ändern', ['Es wird «' + label(state.presets.schedule, v) + '» gelesen.'], API + '/profile', { schedule: v }); }));
+        var own = (p.windows || []).map(function (w) { return { start_local: w[0], end_local: w[1] }; });
+        t.appendChild(segment(c, 'Zeitfenster', state.presets.schedule.map(function (x) { return [x.key, x.label]; })
+            .concat([['eigene', 'Eigene Zeitfenster']]), own.length ? 'eigene' : p.schedule, function (v) {
+            if (v === 'eigene') { addWindow(c, own); return; }
+            act(c, 'Zeitfenster ändern', ['Es wird «' + label(state.presets.schedule, v) + '» gelesen.'], API + '/profile', { schedule: v, windows: [] }); }));
+        if (own.length) {
+            var wl = c.el('ul', null, 'bb-list ix-windows');
+            own.forEach(function (w, i) {
+                var li = c.el('li', null, 'ix-window');
+                li.appendChild(c.el('span', w.start_local + ' – ' + w.end_local + ' Uhr', 'ix-grow'));
+                li.appendChild(c.button('Entfernen', 'bb-link', function () {
+                    var rest = own.slice(); rest.splice(i, 1);
+                    act(c, 'Zeitfenster entfernen', rest.length ? ['Es wird nur noch in ' + rest.map(function (x) { return x.start_local + '–' + x.end_local; }).join(', ') + ' gelesen.']
+                                                               : ['Ohne eigenes Zeitfenster gilt wieder «Nachts (19–06 Uhr)».'],
+                        API + '/profile', rest.length ? { schedule: 'continuous', windows: rest } : { schedule: 'nightly', windows: [] });
+                }));
+                wl.appendChild(li);
+            });
+            t.appendChild(wl);
+            var wa = c.el('div', null, 'bb-acts');
+            wa.appendChild(c.button('Zeitfenster hinzufügen', 'bb-btn', function () { addWindow(c, own); }));
+            t.appendChild(wa);
+        }
         if (state.version) t.appendChild(c.el('p', 'Aktuell Version ' + state.version + '.', 'bb-muted'));
+    }
+    // Another time window: start and end; one may run over midnight (19:00 – 06:00). Gelesen wird in jedem davon.
+    function addWindow(c, own) {
+        var k = c.card('Zeitfenster hinzufügen'), row = c.el('div', null, 'ix-seg-row');
+        var from = c.el('input'), to = c.el('input'); from.type = to.type = 'time'; from.value = '19:00'; to.value = '06:00';
+        from.setAttribute('aria-label', 'Beginn'); to.setAttribute('aria-label', 'Ende');
+        row.appendChild(c.el('span', 'Von', 'ix-seg-title')); row.appendChild(from); row.appendChild(c.el('span', 'bis')); row.appendChild(to);
+        k.content.appendChild(row);
+        k.content.appendChild(c.el('p', 'Gelesen wird, solange eines der Zeitfenster offen ist. Über Mitternacht geht auch.', 'bb-muted'));
+        k.bar.appendChild(c.button('Abbrechen', 'bb-btn', c.closeCard));
+        k.bar.appendChild(c.button('Weiter', 'bb-btn bb-btn-main', function () {
+            if (!from.value || !to.value || from.value === to.value) { k.fail('Beginn und Ende angeben, verschieden.'); return; }
+            var all = own.concat([{ start_local: from.value, end_local: to.value }]);
+            act(c, 'Zeitfenster hinzufügen', ['Gelesen wird in: ' + all.map(function (x) { return x.start_local + '–' + x.end_local; }).join(', ') + '.'],
+                API + '/profile', { schedule: 'continuous', windows: all });
+        }));
     }
     function label(list, key) { var x = list.filter(function (y) { return y.key === key; })[0]; return x ? x.label : key; }
     function segment(c, title, options, on, pick) {
@@ -228,17 +413,7 @@
         k.content.appendChild(c.el('p', 'Gewählt:', 'bb-small')); k.content.appendChild(path);
         var rec = c.el('label', null, 'bb-pick-row'), box = c.el('input'); box.type = 'checkbox'; box.checked = true;
         rec.appendChild(box); rec.appendChild(document.createTextNode('mit Unterordnern')); k.content.appendChild(rec);
-        var groups = (c.overview && c.overview.access && c.overview.access.groups) || [], picks = {};
-        if (groups.length) {
-            k.content.appendChild(c.el('p', 'Sichtbar für (Gruppen aus Datenzugriff):', 'bb-small'));
-            var gl = c.el('div', null, 'bb-pick');
-            groups.forEach(function (g) {
-                var r = c.el('label', null, 'bb-pick-row'), i = c.el('input'); i.type = 'checkbox';
-                i.addEventListener('change', function () { picks[g.id] = i.checked; });
-                r.appendChild(i); r.appendChild(document.createTextNode(g.name)); gl.appendChild(r);
-            });
-            k.content.appendChild(gl);
-        }
+        k.content.appendChild(c.el('p', 'Wer die Dateien sieht, regelt Datenzugriff.', 'bb-muted'));
         function open(at) {
             list.textContent = ''; list.appendChild(c.el('p', 'Wird gelesen …', 'bb-muted'));
             c.get(API + '/folders' + (at ? '?root=' + encodeURIComponent(at) : '')).then(function (r) {
@@ -259,11 +434,9 @@
         k.bar.appendChild(c.button('Hinzufügen', 'bb-btn bb-btn-main', function () {
             if (!chosen) { k.fail('Zuerst einen Ordner wählen.'); return; }
             if (p.sources.some(function (s) { return s.path === chosen; })) { k.fail('Dieser Ordner ist schon dabei.'); return; }
-            var ids = Object.keys(picks).filter(function (id) { return picks[id]; });
-            var all = folderBody(p).concat([{ path: chosen, recursive: box.checked, access_groups: ids }]);
+            var all = folderBody(p).concat([{ path: chosen, recursive: box.checked, access_groups: [] }]);
             act(c, 'Ordner hinzufügen', ['«' + chosen + '» wird indexiert' + (box.checked ? ', mit Unterordnern' : '') + '.',
-                ids.length ? 'Sichtbar für: ' + ids.map(function (id) { return groupName(c, id); }).join(', ') + '.'
-                           : 'Ohne Gruppe: sichtbar nach der Standardregel aus Datenzugriff.'], API + '/profile', { folders: all });
+                'Wer die Dateien sieht, regelt Datenzugriff.'], API + '/profile', { folders: all });
         }));
     }
 
@@ -385,6 +558,7 @@
         }));
         acts.appendChild(note);
         h.appendChild(acts);
+        brainSection(c);
     }
 
     /* ---------------------------------------------------------------- Datei finden */

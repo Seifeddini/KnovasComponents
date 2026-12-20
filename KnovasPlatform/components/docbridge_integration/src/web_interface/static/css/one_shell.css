@@ -628,3 +628,15 @@ button.kl-part:hover { transform: translateY(-2px); box-shadow: 0 12px 26px rgba
 .ix-flash { background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px; padding: .4rem .7rem; font-size: .88rem; }
 .ix-folder-row { justify-content: space-between; }
 .bb-dot-off { background: var(--k-gray-400, #94a3b8); }
+.ix-bar-small { height: .35rem; max-width: 22rem; margin: .3rem 0 .1rem; }
+/* Datenzugriff: folders whose rule names no group (open to the whole company), under the tree (20 Dec 2026). */
+.bb-open-rules { display: flex; align-items: center; gap: .8rem; flex-wrap: wrap; margin: .6rem 0 0 2.2rem; padding: .5rem .7rem;
+                 border: 1px dashed var(--k-gray-300, #cbd5e1); border-radius: 10px; }
+.bb-folder-type { background: #eef2ff; }
+.ix-window { display: flex; align-items: center; gap: .6rem; padding: .3rem 0; }
+/* Indexierung: one component at a time, chosen here; the Link map opens the same windows (20 Dec 2026). */
+.ix-who { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin: 0 0 .9rem; }
+.ix-who-chip { border: 1px solid var(--k-gray-200, #e2e8f0); background: #fff; border-radius: 999px; padding: .3rem .7rem; font: inherit;
+               font-size: .84rem; cursor: pointer; color: var(--k-gray-700, #334155); }
+.ix-who-chip[aria-current="true"] { border-color: var(--k-navy, #0a1628); color: var(--k-navy, #0a1628); font-weight: 600; }
+.ix-who-map { margin-left: auto; font-size: .84rem; }

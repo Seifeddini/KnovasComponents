@@ -58,12 +58,18 @@ def profile_to_json(profile: IngestionProfile) -> dict[str, Any]:
     # key would crash an older Platform reading this row back through
     # IngestionProfile(**fields) (spec 2.5, "Platform downgrade").
     data["sources"] = [_source_to_json(s) for s in profile.sources]
+    # Own time windows only when set: a profile without them stores exactly as before.
+    windows = data.pop("windows", ())
+    if windows:
+        data["windows"] = [list(w) for w in windows]
     return data
 
 
 def profile_from_json(data: Mapping[str, Any]) -> IngestionProfile:
     fields = dict(data)
     fields["sources"] = [_source_from_json(s) for s in fields.get("sources") or []]
+    fields["windows"] = tuple((str(w[0]), str(w[1])) for w in fields.get("windows") or ()
+                              if isinstance(w, (list, tuple)) and len(w) == 2)
     return IngestionProfile(**fields)
 
 

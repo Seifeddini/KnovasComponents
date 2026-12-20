@@ -13,6 +13,7 @@ source_paths:
 - KnovasPlatform/components/docbridge_integration/src/web_interface/static/js/builder
 - KnovasPlatform/components/docbridge_integration/src/web_interface/builder_indexing.py
 - KnovasPlatform/components/docbridge_integration/src/web_interface/static/js/builder_indexing.js
+- KnovasPlatform/components/docbridge_integration/src/web_interface/component_metrics_routes.py
 - KnovasPlatform/components/docbridge_integration/src/web_interface/static/css/builder
 - KnovasPlatform/components/docbridge_integration/src/identity/migrations/0011_builder.sql
 - KnovasPlatform/components/docbridge_integration/src/identity/migrations/0012_builder_change_batch.sql
@@ -109,6 +110,25 @@ responsible_for:
   code:
   - KnovasPlatform/components/docbridge_integration/src/web_interface/builder_indexing.py
   - KnovasPlatform/components/docbridge_integration/src/web_interface/static/js/builder_indexing.js
+- id: L2-BRAIN-BUILDER/R-10
+  statement: 'The components on the Link map (only what exists; the Knovas Connector among them), each opening its own
+    windows in «Indexierung»; several time windows; folder access only from Datenzugriff (no second setting); folder
+    rules without a group shown under the group tree as open to the whole company (SS-1718, Siran 20 Dec 2026).'
+  code:
+  - KnovasPlatform/components/docbridge_integration/src/web_interface/static/js/shell.js
+  - KnovasPlatform/components/docbridge_integration/src/identity/ingestion_compiler.py
+- id: L2-BRAIN-BUILDER/R-11
+  statement: 'Components into the Brain (SS-1718, Brain first): each signed component and the Knovas Connector a Service,
+    each source or target a DataFlow hop with status, last_seen and counts; self-map types and relations only, written
+    only when a value changed, never over a node another key owns. DEC-0092: source-owned (source platform:components).'
+  code:
+  - KnovasPlatform/components/docbridge_integration/src/builder/component_brain.py
+- id: L2-BRAIN-BUILDER/R-12
+  statement: 'GET /metrics/components: the signed components as knovas_component_* for the customer''s Prometheus,
+    behind PLATFORM_METRICS_TOKEN (404 without it, 401 for a wrong one); labels are short keys only (GI-DATA-02).'
+  code:
+  - KnovasPlatform/components/docbridge_integration/src/builder/signed_metrics.py
+  - KnovasPlatform/components/docbridge_integration/src/web_interface/component_metrics_routes.py
 not_responsible_for:
 - Reading a company's sources at the company; components do (the sync component, behind Knovas Link).
 - Storing or showing a source's original documents; they pass through Link from the source.

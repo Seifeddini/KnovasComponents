@@ -48,7 +48,8 @@ class FakeConnector:
         self.pushed: list = []
         self.answer = {
             "scheduler_state": "running", "worker_alive": True, "last_run_at": "2026-12-20T09:00:00+00:00",
-            "document_sync": {"total": 1000, "synced": 900, "pending": 60, "modified": 40, "excluded_max_age": 5},
+            "document_sync": {"total": 1000, "synced": 900, "pending": 60, "modified": 40, "excluded_max_age": 5,
+                              "sources": [{"index": 0, "total": 1000, "synced": 900, "pending": 60, "modified": 40}]},
             "not_indexed": {"retrying": 3, "partial": 2, "unconvertible": 1, "skipped_other": 0},
             "extraction": {"outdated": 0},
             "capabilities": ["source_fields_v1", "field_templates_v1", "metadata_fields_v1", "metadata_fields_v2"],
@@ -143,6 +144,7 @@ def test_state_speaks_the_tabs(world):
     assert body["version"] == 1 and body["profile"]["schedule"] == "nightly"
     assert body["run"]["label"] == "läuft" and body["run"]["waiting"] == 100 and body["run"]["minutes_left"] == 5
     assert body["coverage"]["share"] == 0.9
+    assert body["coverage"]["sources"] == [{"index": 0, "total": 1000, "synced": 900, "waiting": 100}]
     assert [r["key"] for r in body["reasons"]] == ["retrying", "partial", "unconvertible", "too_old"]
     assert body["throughput"]["limit_per_minute"] == 30
     assert body["verdict"]["level"] == "warn"
@@ -207,3 +209,64 @@ def test_the_support_bundle_carries_no_path(world):
     world.rc.answer["document_sync"]["subfolder_progress"] = {"current": "/data/Mandate/Muster"}
     text = world.client.get("/builder/api/indexing/support").get_data(as_text=True)
     assert "/data" not in text and "Muster" not in text and "folder_count" in text
+
+
+def test_components_are_written_into_the_brain(world, monkeypatch):
+    """«Ins Brain schreiben»: signed components and the connector, through builder.component_brain; audited."""
+    import sys
+    import os
+    sys.path.insert(0, os.path.dirname(__file__))
+    from test_component_brain import FakeBrain
+
+    brain = FakeBrain()
+    monkeypatch.setenv("BUILDER_SIGNED_COMPONENTS", "true")
+    rows = [{"name": "bexio-invoice-sync", "state": "active", "flow": "in", "requests": 3, "errors": 0, "bytes": 9,
+             "last_seen_at": datetime.now(timezone.utc).isoformat(), "hops": [
+                 {"direction": "in", "peer": "bexio", "requests": 3, "bytes": 9, "last_seen_at": None}], "calls": []}]
+    store = SimpleNamespace(list=lambda tenant: rows)
+    app = flask.Flask(__name__)
+    app.register_blueprint(builder_indexing.create_indexing_blueprint(
+        world.gate, rc_client_factory=lambda: world.rc, brain_client_factory=lambda: brain,
+        signed_store=lambda: store, tenant_provider=lambda: "tenant-1"))
+    client = app.test_client()
+    r = client.post("/builder/api/indexing/brain")
+    assert r.status_code == 200, r.get_json()
+    assert r.get_json()["components"] == 2
+    assert world.audited[-1]["action"] == "components.brain_written"
+    assert client.get("/builder/api/indexing/brain").get_json()["names"] == ["Knovas Connector", "bexio-invoice-sync"]
+    assert "900 von 1000" in brain.latest(brain.by_name("Ordner 1 → Knovas Connector"))["notes"]
+
+
+def test_without_a_brain_the_write_says_so(world):
+    r = world.client.post("/builder/api/indexing/brain")
+    assert r.status_code == 409
+    assert world.client.get("/builder/api/indexing/brain").get_json()["brain"] is False
+
+
+def test_several_time_windows_reach_the_connector(world):
+    """Siran, 20 Dec 2026: more than one time window; the connector must advertise sync_windows_v1."""
+    _seed()
+    windows = [{"start_local": "07:00", "end_local": "08:00"}, {"start_local": "19:00", "end_local": "06:00"}]
+    r = world.client.post("/builder/api/indexing/profile", json={"schedule": "continuous", "windows": windows})
+    assert r.status_code == 409 and "zu alt" in r.get_json()["error"]
+    world.rc.answer["capabilities"].append("sync_windows_v1")
+    r = world.client.post("/builder/api/indexing/profile", json={"schedule": "continuous", "windows": windows})
+    assert r.status_code == 200, r.get_json()
+    config = world.rc.pushed[-1].sync_config
+    assert config["windows"] == windows and config["window"] == windows[0]
+    state = world.client.get("/builder/api/indexing/state").get_json()
+    assert state["profile"]["windows"] == [["07:00", "08:00"], ["19:00", "06:00"]]
+    # Back to a preset: no own windows any more, and the stored profile looks as before.
+    r = world.client.post("/builder/api/indexing/profile", json={"schedule": "nightly", "windows": []})
+    assert r.status_code == 200 and "windows" not in world.rc.pushed[-1].sync_config
+    assert "windows" not in world.client.get("/builder/api/indexing/state").get_json()["profile"]
+
+
+def test_bad_windows_are_refused(world):
+    _seed()
+    for bad in ([{"start_local": "07:00", "end_local": "07:00"}], [{"start_local": "7h", "end_local": "08:00"}],
+                [{"start_local": "01:00", "end_local": "02:00"}] * 7):
+        assert world.client.post("/builder/api/indexing/profile",
+                                 json={"schedule": "continuous", "windows": bad}).status_code == 400
+    assert world.client.post("/builder/api/indexing/profile", json={
+        "schedule": "manual", "windows": [{"start_local": "01:00", "end_local": "02:00"}]}).status_code == 400

@@ -20,7 +20,7 @@
     var map = $('[data-kl-map]'), galaxy = $('[data-kl-galaxy]'), brainSrc = stage.getAttribute('data-brain-src');   // null: Cortex is off
     var LINK_MAP_API = '/builder/api/link-map', linkMap = null;   // the sites as the Brain describes them (17 Dec)
     var SIGNED_API = '/builder/api/signed-components', signed = null, signedOff = 'Signierte Komponenten sind auf dieser Plattform ausgeschaltet.';   // null: switched off
-    var data = null, loading = null, modelsList = null, step = 'zugriff', openGroup = null, folded = {}, subTab = '';
+    var data = null, loading = null, modelsList = null, step = 'zugriff', openGroup = null, folded = {}, subTab = '', subWho = '';
     var side = $('[data-shell-side]'), level = '';                  // level: the type open in the star view
     var chats = $('[data-shell-chats]'), tab0 = 'zugriff';   // tab0: the Builder's step shown last
 
@@ -69,6 +69,7 @@
         if (onBuilder) {
             step = tab0 = ['zugriff', 'personen', 'indexierung'].indexOf(parts[1]) >= 0 ? parts[1] : tab0;
             subTab = step === 'indexierung' ? parts[2] || '' : '';
+            subWho = step === 'indexierung' ? parts[3] || '' : '';
             Array.prototype.forEach.call(view.querySelectorAll('[data-bb-tab]'), function (t) {
                 t.setAttribute('aria-selected', t.getAttribute('data-bb-tab') === step ? 'true' : 'false');
             });
@@ -475,7 +476,7 @@
         // person who may manage indexing but not the Builder still sees it.
         if (step === 'indexierung' && window.KnovasIndexing) {
             window.KnovasIndexing.draw({ body: body, el: el, get: get, post: post, ok: ok, button: button, card: card,
-                closeCard: closeCard, go: go, dot: dot, sub: subTab, overview: data && !(data.errors && data.errors.all) ? data : null,
+                closeCard: closeCard, go: go, dot: dot, sub: subTab, who: subWho, signedCard: signedCard, overview: data && !(data.errors && data.errors.all) ? data : null,
                 signed: signed, linkMap: linkMap });
             return;
         }
@@ -642,7 +643,7 @@
         return { name: 'Knovas Link · ' + site.site, kind: 'backend', state: row ? STATE[row.state] || 'off' : 'wait', joined: true,
                  sub: site.behind.length ? 'dahinter: ' + site.behind.map(function (b) { return KIND_NAME[b.kind] || b.name; }).join(', ')
                                          : 'einzige Verbindung des Standorts nach aussen',
-                 open: function () { siteCard(site); } };
+                 open: function () { if (row) go('#builder/indexierung/quellen/reg-' + row.id); else siteCard(site); } };
     }
     function flowLines(ul, flows, lead) {
         flows.forEach(function (f) {
@@ -681,7 +682,11 @@
     // One entry per card: {name, sub, kind: frontend|backend, state: ok|warn|bad|off|live|wait, sealed, joined, open}
     function parts() {
         var comps = data.components || [], sources = data.sources || [], into = [], out = [], used = {};
-        OWN.forEach(function (m) { if (!m.brain || brainSrc) (m.way === 'in' ? into : out).push(ownPart(m)); });
+        // Only what really exists (Siran, 20 Dec 2026): planned parts stay off the map.
+        OWN.forEach(function (m) { if (!m.planned && (!m.brain || brainSrc)) (m.way === 'in' ? into : out).push(ownPart(m)); });
+        // The Knovas Connector of this Platform (it reads the file shares); a click opens its windows (SS-1718).
+        if (data.local && data.local.knovas_connector) into.push({ name: 'Knovas Connector', kind: 'backend', state: 'ok', joined: true,
+            sub: 'Dateiablagen · Indexierung', open: function () { go('#builder/indexierung/lauf'); } });
         ((linkMap && linkMap.sites) || []).forEach(function (site) { into.push(sitePart(site)); });
         comps.forEach(function (c) {
             if (inBrain(c)) { sources.forEach(function (s) { if (s.component === c.id) used[s.key] = true; }); return; }
@@ -689,9 +694,10 @@
             // Registered, but not described in the Brain yet: shown on its own, and the card says so.
             into.push({ name: c.kind === 'knovas_link' ? 'Knovas Link' + (c.site ? ' · ' + c.site : '') : compName(c),
                         sub: linkMap && linkMap.brain ? compWhat(c, sources) + ' · noch nicht im Brain' : compWhat(c, sources),
-                        kind: 'backend', state: STATE[c.state] || 'off', joined: true, open: function () { partCard(c, sources); } });
+                        kind: 'backend', state: STATE[c.state] || 'off', joined: true, open: function () { go('#builder/indexierung/zustand/reg-' + c.id); } });
         });
-        sources.forEach(function (s) { if (!used[s.key]) into.push({ name: s.name || s.key, sub: s.kind + ' · noch nicht verbunden', kind: 'backend', state: 'wait', joined: false }); });
+        // A source no component serves yet is not on the map: it does not run (only what really exists).
+
         (signed || []).forEach(function (c) {
             if (c.state === 'revoked') return;
             var feeds = c.hops.some(function (h) { return h.direction === 'out' && h.peer === 'knovas'; });
@@ -704,7 +710,7 @@
                     name: c.name, kind: c.layer, sealed: c.state !== 'pending', joined: !apart,
                     state: c.state === 'live' ? 'live' : c.state === 'pending' ? 'wait' : 'off',
                     sub: !c.hops.length ? c.state_label : apart ? 'nicht mit dem Brain verbunden' : peers.length ? (way === 'in' ? 'aus ' : 'für ') + peers.join(', ') : size(c.bytes) + ' · ' + c.requests + ' Requests',
-                    open: function () { signedCard(c.id); }
+                    open: function () { go('#builder/indexierung/zustand/sig-' + c.id); }
                 });
             });
         });
@@ -1171,6 +1177,10 @@
                 var p = r.pointer_prefix || r.prefix || '';
                 folders.appendChild(el('span', p === '__acl_default_rule__' ? 'Alles ohne eigene Regel' : p, 'bb-folder'));
             });
+            // Brain entries of a type this group reads (they were a row of the old «Regeln» list).
+            (data.access.node_types || []).filter(function (t) { return (t.groups || []).indexOf(n.id) >= 0; }).forEach(function (t) {
+                folders.appendChild(el('span', 'Einträge «' + t.name + '»', 'bb-folder bb-folder-type'));
+            });
             var faces = el('span', null, 'bb-faces');
             members.slice(0, 5).forEach(function (p) { var f = el('span', initials(p.name), 'bb-face'); f.title = p.name; faces.appendChild(f); });
             if (members.length > 5) faces.appendChild(el('span', '+' + (members.length - 5), 'bb-face bb-face-more'));
@@ -1414,20 +1424,29 @@
         var a = data.access;
         var s = section('Gruppen', 'Eine Gruppe sieht, was ihr zugeordnet ist, und alles der Gruppen darunter.');
         drawTree(a.tree || [], s, true);
-        var r = section('Regeln', 'Was wem zugeordnet ist. Die Gruppe darüber sieht es mit.');
-        var rows = (a.rules || []).map(function (x) {
-            var p = x.pointer_prefix || x.prefix || '';
-            var end = p === '__acl_default_rule__' ? el('span', 'fest', 'bb-muted bb-small') : button('Entfernen', 'bb-link', function () {
-                confirmCard('Regel entfernen', [ruleWhat(x) + ' gehört dann keiner Gruppe mehr.',
-                    'Er fällt unter «Alles ohne eigene Regel».'],
-                    function () { return post(API + '/rules/remove', { rule: x.rule_id || x.id }); }, refreshAccess);
+        // Folders with a rule that names no group (20 Dec): every person of the company reads them (Secure API,
+        // folder rules). Shown under the tree, so nothing is hidden; the «Regeln» list itself is gone.
+        var open = (a.rules || []).filter(function (x) {
+            return !(x.access_groups || []).length && (x.pointer_prefix || x.prefix) !== '__acl_default_rule__';
+        });
+        if (open.length) {
+            var o = el('div', null, 'bb-open-rules'), head = el('div', null, 'bb-tree-who');
+            head.appendChild(el('strong', 'Ohne Gruppe'));
+            head.appendChild(el('span', open.length + (open.length === 1 ? ' Ordner' : ' Ordner') + ', für alle im Unternehmen sichtbar', 'bb-tree-sub'));
+            o.appendChild(head);
+            var chips = el('span', null, 'bb-tree-folders');
+            open.forEach(function (x) {
+                var chip = el('span', x.pointer_prefix || x.prefix || '', 'bb-folder');
+                chip.appendChild(button('×', 'bb-chip-x', function () {
+                    confirmCard('Regel entfernen', [ruleWhat(x) + ' ist dann nicht mehr für alle offen.',
+                        'Er fällt unter «Alles ohne eigene Regel».'],
+                        function () { return post(API + '/rules/remove', { rule: x.rule_id || x.id }); }, refreshAccess);
+                }));
+                chips.appendChild(chip);
             });
-            return [ruleWhat(x), (x.access_groups || []).map(groupName).join(', '), end];
-        }).concat((a.node_types || []).map(function (t) {
-            return ['Einträge «' + t.name + '»', t.groups.map(groupName).join(', '), el('span', 'im Brain', 'bb-muted bb-small')];
-        }));
-        if (rows.length) r.appendChild(table(['Was', 'Wer sieht es', ''], rows));
-        else r.appendChild(el('p', 'Keine Regeln: alles ist für alle Gruppen sichtbar, die es lesen dürfen.', 'bb-muted'));
+            o.appendChild(chips);
+            s.appendChild(o);
+        }
         var m = section('Modelle', 'Welche Sprachmodelle der KI-Chat verwenden darf.');
         if (modelsList && modelsList.length) {
             m.appendChild(table(['Modell', 'Anbieter', 'Für'], modelsList.map(function (x) {

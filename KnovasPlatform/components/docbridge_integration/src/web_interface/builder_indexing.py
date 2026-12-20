@@ -30,15 +30,18 @@ from flask import Blueprint, current_app, jsonify, request
 
 from identity import audit
 from identity import ingestion_presets as presets
-from identity.ingestion_compiler import IngestionProfile, ProfileError, SourceFolder, compile_profile, redact_for_support
+from identity.ingestion_compiler import (IngestionProfile, ProfileError, SourceFolder, check_windows, compile_profile,
+                                         redact_for_support)
 from identity.ingestion_profiles import IngestionProfileRepository, profile_to_json
-from knovas_connector_client import KnovasConnectorError
+from knovas_connector_client import KnovasConnectorError, advertised_capabilities
 from web_interface.admin_ingestion import apply_profile, child_folders, execute_stop
 
 logger = logging.getLogger(__name__)
 
 ROLES = frozenset({"admin", "ingestion_manager"})
 
+#: What a Knovas Connector advertises when it reads several time windows (``windows`` in the sync config).
+WINDOWS_CAPABILITY = "sync_windows_v1"
 SCHEDULE_LABELS = {"continuous": "Immer", "nightly": "Nachts (19–06 Uhr)", "manual": "Nur von Hand"}
 THROUGHPUT_LABELS = {"gentle": "Schonend", "normal": "Normal", "fast": "Schnell"}
 
@@ -120,6 +123,12 @@ def summarize(status: Optional[Mapping[str, Any]], profile: Optional[IngestionPr
         "total": total, "synced": synced, "pending": int(ds.get("pending") or 0),
         "modified": int(ds.get("modified") or 0), "excluded_max_age": int(ds.get("excluded_max_age") or 0),
         "share": round(synced / total, 4) if total else None,
+        # Per folder, by the profile's order (the connector reports the sync body's source index); None from an older
+        # connector or before a first full pass.
+        "sources": ([{"index": int(r.get("index") or 0), "total": int(r.get("total") or 0),
+                      "synced": int(r.get("synced") or 0),
+                      "waiting": int(r.get("pending") or 0) + int(r.get("modified") or 0)}
+                     for r in ds.get("sources") or [] if isinstance(r, Mapping)] or None),
     }
     counts = dict(status.get("not_indexed") or {})
     reasons = [{"key": k, "label": label, "count": int(counts.get(k) or 0), "action": action}
@@ -193,13 +202,22 @@ def merge_profile(current: Optional[IngestionProfile], body: Mapping[str, Any]) 
                                             field_templates=old.field_templates, metadata_fields=old.metadata_fields))
             else:
                 sources.append(SourceFolder(path=path, recursive=recursive, access_groups=groups))
+    windows = base.windows
+    if "windows" in body:
+        given = body.get("windows") or []
+        windows = tuple((w["start_local"], w["end_local"]) for w in check_windows(given)) if given else ()
+    if windows and presets.SCHEDULE_PRESETS[schedule]["mode"] != "continuous":
+        raise ProfileError("Eigene Zeitfenster gibt es nur für einen laufenden Zeitplan, nicht für «Nur von Hand».")
     data = {k: getattr(base, k) for k in base.__dataclass_fields__}
-    data.update(schedule=schedule, throughput=throughput, sources=sources,
+    data.update(schedule=schedule, throughput=throughput, sources=sources, windows=windows,
                 paused=bool(body.get("paused", base.paused)))
     return IngestionProfile(**data)
 
 
-def create_indexing_blueprint(gate, *, rc_client_factory: Optional[Callable[[], Any]]):
+def create_indexing_blueprint(gate, *, rc_client_factory: Optional[Callable[[], Any]],
+                              brain_client_factory: Optional[Callable[[], Any]] = None,
+                              signed_store: Optional[Callable[[], Any]] = None,
+                              tenant_provider: Optional[Callable[[], Any]] = None):
     bp = Blueprint("builder_indexing", __name__, url_prefix="/builder/api/indexing")
 
     def _refuse(text: str, status: int):
@@ -262,7 +280,9 @@ def create_indexing_blueprint(gate, *, rc_client_factory: Optional[Callable[[], 
         if rc is None:
             return _no_connector()
         try:
-            compile_profile(profile)
+            compiled = compile_profile(profile)
+            if compiled.sync_config.get("windows") and WINDOWS_CAPABILITY not in (advertised_capabilities(rc) or ()):
+                return _refuse("Der Knovas Connector ist zu alt für mehrere Zeitfenster: zuerst ihn aktualisieren.", 409)
             result = apply_profile({"profile": profile_to_json(profile)}, gate.current_user(),
                                    conn=gate.connection(), rc_client=rc)
         except ProfileError as exc:
@@ -324,6 +344,61 @@ def create_indexing_blueprint(gate, *, rc_client_factory: Optional[Callable[[], 
             return _refuse(f"Anhalten fehlgeschlagen: {exc}", 502)
         return jsonify({"success": True, "text": "Indexierung angehalten."})
 
+    # -- the components into the Brain (Brain first, Siran 17 Dec 2026; builder/component_brain.py) ----------------
+
+    def _brain():
+        return brain_client_factory() if brain_client_factory is not None else None
+
+    @bp.route("/brain")
+    def brain_state():
+        """The Services the Platform wrote into the Brain, for «Im Brain»; ``brain: false`` without a Brain."""
+        from builder.component_brain import brain_names
+
+        client = _brain()
+        if client is None:
+            return jsonify({"success": True, "brain": False, "names": []})
+        try:
+            names = brain_names(client)
+        except Exception as exc:  # noqa: BLE001 - one plain line on the page, no content
+            logger.warning("indexing: Brain not readable (%s)", type(exc).__name__)
+            return _refuse("Das Brain konnte nicht gelesen werden.", 502)
+        return jsonify({"success": True, "brain": True, "names": names})
+
+    @bp.route("/brain", methods=["POST"])
+    def brain_write():
+        """Write every signed component and the connector into the Brain: a Service each, one DataFlow per source
+        or target, health on them. Repeating it writes only what changed."""
+        from builder import signed
+        from builder.component_brain import BrainWriteRefused, write_components
+
+        client = _brain()
+        if client is None:
+            return _refuse("An dieser Plattform ist kein Brain angeschlossen.", 409)
+        now = datetime.now(timezone.utc)
+        rows = []
+        if signed_store is not None and signed.enabled():
+            rows = signed.overview(signed_store(), str((tenant_provider or (lambda: ""))() or ""), now)
+        connector = None
+        rc = _rc()
+        if rc is not None:
+            try:
+                connector = summarize(rc.status(), None, connector=True, error=None, pushed=True)
+            except (KnovasConnectorError, PermissionError):
+                connector = None
+        try:
+            done = write_components(client, rows, connector=connector, today=now.date().isoformat())
+        except BrainWriteRefused as exc:
+            logger.warning("indexing: Brain write refused (%s)", exc)
+            return _refuse("Das Brain hat das Schreiben abgelehnt (" + str(exc) + ").", 502)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("indexing: Brain write failed (%s)", type(exc).__name__)
+            return _refuse("Das Brain hat nicht geantwortet.", 502)
+        audit.record(gate.connection(), action="components.brain_written", actor=gate.current_user(),
+                     target_type="brain", target_id="components", detail=done)
+        return jsonify({"success": True, **done,
+                        "text": f"{done['components']} Komponenten im Brain: {done['created']} Knoten neu, "
+                                f"{done['facts']} Werte und {done['edges']} Verbindungen geschrieben."})
+
     @bp.route("/folders")
     def folders():
         rc = _rc()
@@ -360,7 +435,7 @@ def create_indexing_blueprint(gate, *, rc_client_factory: Optional[Callable[[], 
     def log():
         rows = []
         conn = gate.connection()
-        for action in ("ingestion.profile_pushed", "ingestion.started", "ingestion.stopped"):
+        for action in ("ingestion.profile_pushed", "ingestion.started", "ingestion.stopped", "components.brain_written"):
             rows.extend(audit.recent(conn, action=action, limit=30))
         rows.sort(key=lambda r: str(r.get("occurred_at")), reverse=True)
         out = [{"at": _iso(r.get("occurred_at")), "who": r.get("actor_email") or "", "action": r.get("action"),

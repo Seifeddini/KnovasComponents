@@ -209,6 +209,19 @@ contract:
         checks:
         - test_outcomes_land_in_buckets_today_and_the_rate
         - test_old_changes_are_a_backlog_not_a_change_and_six_hours_are_kept
+    - id: L3-KNOVAS-CONNECTOR/http.GET.sync.status/P-3
+      statement: document_sync.sources counts each configured folder (by its index, never its path) and the scheduler
+        runs while any of the sync config's windows is open (windows, several; capability sync_windows_v1; SS-1718).
+      risk_class: standard
+      evidence:
+      - kind: test
+        ref: KnovasConnector/tests/unit/test_sync_executor.py
+        checks:
+        - test_inventory_counts_coverage_per_source_folder
+      - kind: test
+        ref: KnovasConnector/tests/unit/test_window.py
+        checks:
+        - test_any_of_several_windows_opens_the_sync
   http.GET.metrics:
     promises:
     - id: L3-KNOVAS-CONNECTOR/http.GET.metrics/P-1
