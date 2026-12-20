@@ -532,6 +532,18 @@ class SyncStateDatabase:
         ).fetchone()
         return int(row[0]) if row else 0
 
+    def uploads_by_minute(self, since_iso: str) -> list[tuple[str, int, int]]:
+        """Documents last uploaded at or after ``since_iso``, per UTC minute: (``YYYY-MM-DDTHH:MM``, count, bytes).
+        For «Tempo», so its counts survive a restart (20 Dec 2026). A document sent twice counts once, at its last
+        upload. Counts only."""
+        conn = self._connect()
+        rows = conn.execute(
+            "SELECT substr(last_uploaded_at, 1, 16) AS m, COUNT(*), COALESCE(SUM(size_bytes), 0) FROM documents "
+            "WHERE last_uploaded_at >= ? GROUP BY m",
+            (since_iso,),
+        ).fetchall()
+        return [(str(m), int(n), int(b)) for m, n, b in rows if m]
+
     def count_extraction_outdated(self, stamp: str) -> int:
         """Tracked rows an older extraction produced: another stamp, or none
         (synced before stamps existed). Counts only, for ``/sync/status``."""

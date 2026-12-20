@@ -317,6 +317,9 @@ class SyncStateStore:
     def count_reextract_kept(self) -> int:
         return self._db.count_reextract_kept()
 
+    def uploads_by_minute(self, since_iso: str) -> list[tuple[str, int, int]]:
+        return self._db.uploads_by_minute(since_iso)
+
     def count_extraction_outdated(self, stamp: str) -> int:
         return self._db.count_extraction_outdated(stamp)
 

@@ -98,7 +98,7 @@ def sync_status():
     # Counts and durations only, never a path.
     from sync import component_metrics
 
-    status["throughput"] = component_metrics.snapshot()
+    status["throughput"] = component_metrics.snapshot(_stored_uploads())
     # Read-only and with a short lock wait: a cycle that is writing never makes the status wait (20 Dec 2026: the
     # Builder saw «antwortet nicht» right after a push, while the new cycle held the state file).
     reasons_store = SyncStateStore(read_only=True)
@@ -165,6 +165,27 @@ def sync_document():
     finally:
         store.close()
     return jsonify({"documents": found, "limited": len(found) >= 20}), 200
+
+
+def _stored_uploads():
+    """The uploads of today and the last six hours from the state file, so «Tempo» survives a restart; None when
+    the file is busy or missing (memory alone then)."""
+    from datetime import datetime, timedelta, timezone
+
+    from sync.component_metrics import WINDOW_MINUTES
+
+    now = datetime.now(timezone.utc)
+    since = min(now - timedelta(minutes=WINDOW_MINUTES), now.replace(hour=0, minute=0, second=0, microsecond=0))
+    try:
+        store = SyncStateStore(read_only=True)
+    except sqlite3.OperationalError:
+        return None
+    try:
+        return store.uploads_by_minute(since.isoformat().replace("+00:00", "Z"))
+    except sqlite3.OperationalError:
+        return None
+    finally:
+        store.close()
 
 
 @sync_control_bp.route("/sync/removals/approve", methods=["POST"])

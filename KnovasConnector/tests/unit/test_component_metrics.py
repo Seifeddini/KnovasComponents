@@ -63,3 +63,27 @@ def test_metric_names_and_labels_carry_no_path():
                  "knovas_component_last_success_timestamp_seconds"):
         assert name in text, name
     assert 'knovas_component_items_total{component="knovas-connector",direction="in",outcome="ok",reason="none"}' in text
+
+
+def test_tempo_survives_a_restart_from_the_state_file():
+    """20 Dec 2026: Grafana showed 600 documents sent, «Tempo» 237 after a redeploy (memory starts empty)."""
+    clock = Clock(START + 3600)
+    r = Recorder(clock)                      # just restarted
+    r.record("synced", size_bytes=10)        # one sent since
+    stored = [("2026-12-20T08:30", 300, 3000), ("2026-12-20T09:50", 299, 2990), ("2026-12-20T10:00", 1, 10)]
+    snap = r.snapshot(stored)
+    assert snap["today"]["sent"] == 600 and snap["today"]["failed"] == 0
+    assert sum(b["sent"] for b in snap["buckets"]) == 600
+    assert snap["since"] <= "2026-12-20T04:05"
+    assert r.snapshot()["today"]["sent"] == 1          # memory alone, as before
+
+
+def test_stored_uploads_come_from_the_state_file(tmp_path):
+    from sync.sync_state import SyncStateStore
+
+    store = SyncStateStore(str(tmp_path / "state.db"))
+    store.record_upload("a.pdf", "2026-12-01T00:00:00Z", 10, "k1")
+    store.record_upload("b.pdf", "2026-12-01T00:00:00Z", 20, "k2")
+    rows = store.uploads_by_minute("2000-01-01T00:00:00Z")
+    store.close()
+    assert sum(n for _, n, _ in rows) == 2 and sum(b for _, _, b in rows) == 30

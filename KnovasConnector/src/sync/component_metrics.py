@@ -126,35 +126,55 @@ class Recorder:
         while self._delays and self._delays[0][0] < now - WINDOW_MINUTES * 60:
             self._delays.popleft()
 
-    def snapshot(self) -> dict[str, Any]:
+    def snapshot(self, stored: Optional[list] = None) -> dict[str, Any]:
         """What «Tempo» draws: 5-minute buckets over six hours, the rate of the last 15 minutes, today's totals and
-        the time from a change to Knovas accepting it. Counts and durations only."""
+        the time from a change to Knovas accepting it. Counts and durations only.
+
+        ``stored``: the sync state's uploads per minute (``uploads_by_minute``). Memory starts empty after a restart,
+        the state file does not (20 Dec 2026: Grafana showed 600 sent, «Tempo» 237 after a redeploy); per minute
+        the larger count wins, failures come from memory only."""
         now = self._clock()
+        disk: dict[int, tuple[int, int]] = {}
+        for m, n, b in stored or ():
+            at = _parse_iso(m + ":00Z")
+            if at is not None:
+                disk[int(at // 60)] = (n, b)
         with self._lock:
             self._trim(now)
             last = int(now // 60)
             first = last - WINDOW_MINUTES + 1
             start = first - first % BUCKET_MINUTES
             buckets = []
-            by_minute = {m[0]: m for m in self._minutes}
+            by_minute = {m[0]: list(m) for m in self._minutes}
+            for minute, (n, b) in disk.items():
+                row = by_minute.setdefault(minute, [minute, 0, 0, 0])
+                if n > row[1]:
+                    row[1], row[3] = n, max(row[3], b)
             for b in range(start, last + 1, BUCKET_MINUTES):
                 rows = [by_minute[m] for m in range(b, b + BUCKET_MINUTES) if m in by_minute]
                 buckets.append({"start": _iso(b * 60), "sent": sum(r[1] for r in rows),
                                 "failed": sum(r[2] for r in rows), "bytes": sum(r[3] for r in rows)})
-            recent = sum(m[1] for m in self._minutes if m[0] > last - 15)
+            recent = sum(m[1] for m in by_minute.values() if m[0] > last - 15)
             delays = [d for _, d in self._delays if _ > now - 3600]
             day = datetime.fromtimestamp(now, tz=timezone.utc).date().isoformat()
             today = dict(self._today) if day == self._day else {"sent": 0, "failed": 0, "bytes": 0}
+            day_start = int(datetime.fromisoformat(day + "T00:00:00+00:00").timestamp() // 60)
+            on_disk = [v for k, v in disk.items() if k >= day_start]
+            if on_disk and sum(n for n, _ in on_disk) > today["sent"]:
+                today["sent"], today["bytes"] = sum(n for n, _ in on_disk), sum(b for _, b in on_disk)
+            last_success = self._last_success
+            if disk:
+                last_success = max(last_success or 0, max(disk) * 60 + 59)
             return {
                 "component": COMPONENT,
-                "since": _iso(self._since),
+                "since": _iso(self._since if not disk else min(self._since, start * 60)),
                 "bucket_minutes": BUCKET_MINUTES,
                 "buckets": buckets,
                 "per_minute": round(recent / 15.0, 2),
                 "today": today,
                 "change_to_accepted_seconds": {"p50": round(median(delays), 1) if delays else None,
                                                 "count": len(delays)},
-                "last_success_at": _iso(self._last_success),
+                "last_success_at": _iso(last_success),
             }
 
 
@@ -165,5 +185,5 @@ def record(outcome: str, **kwargs: Any) -> None:
     RECORDER.record(outcome, **kwargs)
 
 
-def snapshot() -> dict[str, Any]:
-    return RECORDER.snapshot()
+def snapshot(stored: Optional[list] = None) -> dict[str, Any]:
+    return RECORDER.snapshot(stored)
