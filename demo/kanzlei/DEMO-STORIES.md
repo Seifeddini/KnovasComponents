@@ -1,10 +1,28 @@
 # Demo stories: Kanzlei Quarzfels
 
-Six stories for live demos on the demo tenant (Quarzfels Advokatur, https://demo.knovas.ch), each with the question
+Six stories for live demos (plus story 7 and the vision walk) on the demo tenant (Quarzfels Advokatur, https://demo.knovas.ch), each with the question
 to type, what comes back and what to say. Every answer below was checked against the live demo data on 30.11. and
 01.12.2026 (Platform on `feat/platform-mvp-demo`, assistant mode «Wissensgraph», Claude Opus 5.5 in fast mode).
 A copy to read and comment on lives in Claude Docs ("Demo-Geschichten: Kanzlei Quarzfels"); this file is the one to
 keep current.
+
+## The vision walk (12 min, mockup + local Platform)
+
+Shows the new Platform as one story: the firm asks the chat, Link brings the sources, the Brain holds the firm, the
+Builder decides who sees what. Clickable mockup «Quarzfels im neuen Knovas»
+(https://claude.ai/artifact/2Dx6kfG3Z5YhfDjafGCrHc): five screens, the stickies under them say what is live.
+
+1. **Chat** (live, story 7): «Guten Morgen. Was muss ich heute wissen?». Threads split the work; the contradiction
+   in 2024-017 comes first; a Brain change waits for «Bestätigen».
+2. **Link**: where the knowledge comes from. File server and practice software behind one outbound door; originals
+   stay at the firm.
+3. **Quelle hinzufügen**: the connector library. Available, pilot and planned are marked.
+4. **Brain**: matter 2024-017 as a network, every fact with its source; the second Meierhans record is shown, not
+   merged.
+5. **Builder**: groups, the information barrier, and agents that never see more than their person.
+
+Do not promise: Outlook/Exchange or directory as a source, a live sync, enforced rights on the demo tenant,
+agent ∩ person rights (SS-699), models with access groups, a Swiss LLM.
 
 ## Before you start
 
