@@ -547,7 +547,7 @@
             if (k.name === 'Extraktor aktuell' && !k.ok) {
                 var held = (state.reasons || []).some(function (x) { return x.key === 'removals_held'; });
                 if (held) li.appendChild(c.el('span', ' · erst unter «Lauf» das Entfernen freigeben', 'bb-muted'));
-                else li.appendChild(c.button('Neu extrahieren', 'bb-link', function () {
+                else li.appendChild(c.button('Neu extrahieren', 'bb-btn bb-btn-main ix-fix', function () {
                     act(c, 'Neu extrahieren', ['Der Knovas Connector liest diese Dokumente mit dem aktuellen Extraktor neu.',
                         'Er arbeitet sie nach und nach ab, neben den neuen Dokumenten.'], API + '/reextract'); }));
             }

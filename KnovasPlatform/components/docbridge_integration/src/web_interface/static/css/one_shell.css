@@ -419,6 +419,7 @@ button.kl-part:hover { transform: translateY(-2px); box-shadow: 0 12px 26px rgba
 .bb-btn:disabled { opacity: .5; cursor: default; }
 .bb-btn-main { background: var(--k-navy, #0a1628); border-color: var(--k-navy, #0a1628); color: #fff; }
 .bb-btn-main:hover { background: var(--k-gray-800, #1e293b); }
+.ix-fix { margin-left: 14px; padding: 5px 14px; font-size: 13px; white-space: nowrap; }
 .bb-btn-danger { color: var(--k-danger, #b91c1c); }
 .bb-acts { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .6rem; }
 .bb-chips { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
