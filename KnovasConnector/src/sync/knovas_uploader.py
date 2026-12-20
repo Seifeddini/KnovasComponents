@@ -12,7 +12,7 @@ import requests
 
 from config import doc_fields_enabled, get_config
 from sync import doc_fields_metrics, extract_metrics, ocr_metrics
-from sync.ingest_rate_limit import acquire_chars, acquire_request
+from sync.ingest_rate_limit import acquire_chars, acquire_delete, acquire_request
 from sync.rate_metrics import IngestRateMetrics
 from sync.chunking import PART_MAX_CHARS, build_transmission_parts
 from sync.context_sidecar import context_store_dir_from_env, write_context_sidecar
@@ -189,6 +189,7 @@ class SemantixUploader:
         json_body: Optional[dict] = None,
         max_retries: int = 5,
         retry_status: Optional[Callable[[requests.Response], bool]] = None,
+        removal: bool = False,
     ) -> requests.Response:
         """One API call with backoff. ``retry_status`` decides whether an
         answer is retried; default: its status is in ``RETRY_STATUS``."""
@@ -197,8 +198,11 @@ class SemantixUploader:
         backoff = 1.0
         last_exc: Optional[Exception] = None
         for attempt in range(max_retries):
-            cost = self._ingest_char_cost(json_body)
-            if not acquire_chars(cost) or not acquire_request():
+            cost = 0 if removal else self._ingest_char_cost(json_body)
+            if removal:
+                if not acquire_delete():
+                    raise requests.RequestException("removal rate limit exceeded")
+            elif not acquire_chars(cost) or not acquire_request():
                 raise requests.RequestException("ingest rate limit exceeded")
             self._on_ingest()
             started = time.monotonic()
@@ -529,6 +533,7 @@ class SemantixUploader:
             "DELETE",
             "/secured/delete_information_object",
             json_body={"pointer": pointer},
+            removal=True,
         )
         if resp.status_code in (200, 404):
             return True, None

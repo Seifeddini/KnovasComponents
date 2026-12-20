@@ -1047,18 +1047,34 @@ def remove_documents(
     removals: list[str],
     result: SyncRunResult,
 ) -> int:
-    """Remove these tracked documents from Knovas; how many went. Callers pass the guard first."""
+    """Remove these tracked documents from Knovas; how many went. Callers pass the guard first.
+
+    ``RC_DELETE_WORKERS`` (default 4) deletes at once (SS-1718: one by one, 9000 approved removals took hours); the
+    state file is written here, on the caller's thread, as each answer comes in."""
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+
     prefix = (sync_body.get("ingestion") or {}).get("identifier_prefix", "rc-sync")
+    try:
+        workers = min(16, max(1, int(os.environ.get("RC_DELETE_WORKERS") or 4)))
+    except ValueError:
+        workers = 4
+
+    def one(tracked: str):
+        try:
+            return tracked, uploader.delete_by_pointer(_pointer_for_relative(prefix, tracked))
+        except Exception as exc:  # noqa: BLE001 - one failed removal is an error line, the rest go on
+            return tracked, (False, type(exc).__name__)
+
     removed = 0
-    for tracked in removals:
-        pointer = _pointer_for_relative(prefix, tracked)
-        ok, err = uploader.delete_by_pointer(pointer)
-        if ok:
-            state.remove_tracked(tracked)
-            removed += 1
-            logger.info("Pruned removed document from Knovas: %s", pointer)
-        elif err:
-            result.errors.append({"path": tracked, "error": err})
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        for done in as_completed([pool.submit(one, t) for t in removals]):
+            tracked, (ok, err) = done.result()
+            if ok:
+                state.remove_tracked(tracked)
+                removed += 1
+                logger.info("Pruned removed document from Knovas: %s", _pointer_for_relative(prefix, tracked))
+            elif err:
+                result.errors.append({"path": tracked, "error": err})
     return removed
 
 
