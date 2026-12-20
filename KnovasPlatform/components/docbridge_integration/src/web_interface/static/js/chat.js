@@ -65,6 +65,7 @@
 
     var MAIN_NAME = 'Knovas-Chat';
     var projects = [], threads = [], listTag = null, models = [];
+    var listKnown = false, projectsKnown = false, projectsBusy = null;     // read once: before that nothing is claimed
     function mainProject() {
         return projects.filter(function (p) { return p.name === MAIN_NAME && p.status !== 'archived'; })[0] || null;
     }
@@ -102,7 +103,11 @@
     // ... except a card only the person may answer (a form, a Brain change, a page, a widget, more budget): the chat is told
     // and the card waits for the person (15 Dec 2026, KB answer_thread refuses these person_only).
     var PERSON_ONLY = { form: 1, confirm_write: 1, widget_preview: 1, page_review: 1, budget: 1 };
-    function asksChat(t) { var q = cardOf(t); return !!t.started_by && t.kind !== 'orch' && !(q && PERSON_ONLY[q.kind]); }
+    // Once the chat that started a job has ended, nobody there answers: then the question is the person's.
+    function asksChat(t) {
+        var q = cardOf(t), by = t.started_by ? threads.filter(function (x) { return x.id === t.started_by; })[0] : null;
+        return !!t.started_by && t.kind !== 'orch' && !(q && PERSON_ONLY[q.kind]) && !(by && ENDED[by.state]);
+    }
     function needsYou(t) { var q = cardOf(t); return !!q && !ENDED[t.state] && !asksChat(t); }
     // The chat itself asks the person something with a card of its own. Its idle wait for the next message is none.
     function chatAsks() {
@@ -158,6 +163,7 @@
         if (!list.length) return null;
         var done = list.filter(function (c) { return c.state === 'done'; }).length;
         var now = list.filter(function (c) { return c.state === 'current'; })[0];
+        if (!done && !now) return null;                    // a plan nobody ticked yet says nothing about where the job is
         return { at: Math.min(done + 1, list.length), of: list.length, text: now ? now.text : '' };
     }
     function onChat() {
@@ -225,7 +231,7 @@
         nav.appendChild(sideHead('Arbeit', jobs.length ? 'alle ansehen' : '', jobs.length ? openOverview : null,
                                  cur && cur.overview));
         var open = due.concat(running);
-        if (!open.length) nav.appendChild(el('p', jobs.length ? 'Nichts offen.' : 'Noch nichts. Sagen Sie Knovas, was zu tun ist.', 'mp-none'));
+        if (!open.length) nav.appendChild(el('p', !listKnown ? 'wird gelesen …' : jobs.length ? 'Nichts offen.' : 'Noch nichts. Sagen Sie Knovas, was zu tun ist.', 'mp-none'));
         open.slice(0, SIDE_MAX).forEach(function (t) {
             var b = el('button', null, 'mp-job'); b.type = 'button';
             var n = el('span', title(t), 'mp-job-title'); n.setAttribute('dir', 'auto'); n.title = title(t);
@@ -246,7 +252,11 @@
     }
     // -- artifacts (E17, cherry-picked 12 Dec): Markdown files the threads saved; preview, edit as a new version, download
     var artifactsApi = root.getAttribute('data-artifacts-api'), artifacts = [], artTag = null, artTimer = null;
-    function mdInto(node, value) { node.innerHTML = window.KnovasMarkdown.render(value || ''); node.classList.add('chat-md'); }
+    // A short cell of a table (a date, a time, a name) stays on one line; the long ones take the room that is left.
+    function tidyTables(node) {
+        Array.prototype.forEach.call(node.querySelectorAll('th, td'), function (c) { if (c.textContent.length <= 18) c.classList.add('md-keep'); });
+    }
+    function mdInto(node, value) { node.innerHTML = window.KnovasMarkdown.render(value || ''); node.classList.add('chat-md'); tidyTables(node); }
     function myArtifacts() {
         // all of the person's artifacts (the service lists only theirs); the chat project's key changes with
         // «Neu beginnen» and between Platform versions, so filtering by it hid real artifacts (Siran, 13 Dec 2026)
@@ -313,8 +323,12 @@
             var wrap = el('li', null, 'art-view');
             var bar = el('div', null, 'art-bar');
             // The title is the page's head, and it can be changed there.
-            var tIn = el('input', null, 'art-title'); tIn.value = a.title; tIn.maxLength = 200; tIn.setAttribute('aria-label', 'Titel');
-            var meta = el('p', 'Version ' + a.version + (from ? ' · aus «' + title(from) + '»' : ''), 'art-meta');
+            // a long title stands on two lines (a text area of one line that grows; Enter does not break it)
+            var tIn = el('textarea', null, 'art-title'); tIn.rows = 1; tIn.value = a.title; tIn.maxLength = 200; tIn.setAttribute('aria-label', 'Titel');
+            function fitTitle() { tIn.style.height = 'auto'; tIn.style.height = tIn.scrollHeight + 'px'; }
+            tIn.addEventListener('input', function () { tIn.value = tIn.value.replace(/[\r\n]+/g, ' '); fitTitle(); });
+            tIn.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') ev.preventDefault(); });
+            var meta = el('p', 'Version ' + a.version + (from && title(from) !== a.title ? ' · aus «' + title(from) + '»' : ''), 'art-meta');
             wrap.appendChild(tIn); wrap.appendChild(meta);
             var bPrev = el('button', 'Vorschau', 'art-tab'), bEdit = el('button', 'Bearbeiten', 'art-tab');
             var bSave = el('button', 'Speichern', 'art-save'), dl = el('a', 'Herunterladen', 'art-link');
@@ -360,6 +374,7 @@
                 });
             });
             mode(false);
+            fitTitle();
             drawSide();
         });
     }
@@ -496,6 +511,7 @@
             if (r.status === 200) { processes = r.data.processes || []; processesNote = ''; }
             else { processesNote = r.data.text || 'Die Abläufe sind gerade nicht lesbar.'; }
             drawSide();
+            nameSources();
             if (cur && cur.processes) drawProcesses();
             if (cur && cur.process) {
                 var open = processOf(cur.process);
@@ -690,22 +706,100 @@
         var days = (sc.tage || []).join(', ');
         return 'Er kommt von selbst ' + (days === 'Mo, Di, Mi, Do, Fr' ? 'an jedem Arbeitstag' : 'am ' + days) + ' um ' + sc.zeit + ' Uhr.';
     }
+    // What an answer names as its sources: a file shows by its name, a node of the Brain by its key, a process by its
+    // name. Six stand, the rest behind «+ N weitere».
+    var SOURCES_MAX = 6;
+    var BARE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    function sourceName(x) {
+        var s = String(x), p = null;
+        if (BARE_ID.test(s)) return '';                                    // an id says nothing to a person
+        if (/^PROC-/.test(s)) p = processOf(s);
+        else if (/^STEP-/.test(s)) {                                       // a step stands for its process
+            p = (processes || []).filter(function (c) {
+                return c.key && s.indexOf('STEP-' + String(c.key).replace(/^PROC-/, '') + '-') === 0;
+            }).sort(function (a, b) { return b.key.length - a.key.length; })[0] || null;
+        }
+        return p ? 'Ablauf «' + p.name + '»' : s.split(/[\\/]/).pop() || s;
+    }
+    function sourcesInto(src, list) {
+        src._sources = list;
+        src.textContent = '';
+        src.appendChild(el('div', 'Quellen', 'chat-sources-label'));
+        var seen = {}, all = (list || []).map(sourceName).filter(function (n) { if (!n || seen[n]) return false; seen[n] = 1; return true; });
+        all.forEach(function (n, i) {
+            var chip = el('div', n, 'chat-source');
+            chip.title = n;
+            chip.hidden = i >= SOURCES_MAX;
+            src.appendChild(chip);
+        });
+        if (all.length > SOURCES_MAX) {
+            var more = el('button', '+ ' + (all.length - SOURCES_MAX) + ' weitere', 'chat-source chat-source-more'); more.type = 'button';
+            more.addEventListener('click', function () {
+                Array.prototype.forEach.call(src.querySelectorAll('.chat-source[hidden]'), function (n) { n.hidden = false; });
+                more.remove();
+            });
+            src.appendChild(more);
+        }
+        return src;
+    }
+    // The processes are read after the page is drawn: a process named by its key gets its name once they are there.
+    function nameSources() {
+        Array.prototype.forEach.call(log.querySelectorAll('.chat-sources'), function (n) { if (n._sources) sourcesInto(n, n._sources); });
+    }
     function sourcesOf(res) {
         if (!res || !(res.sources || []).length) return null;
-        var src = el('div', null, 'chat-sources');
-        src.appendChild(el('div', 'Quellen', 'chat-sources-label'));
-        res.sources.forEach(function (x) { src.appendChild(el('div', String(x).split('/').pop(), 'chat-source')); });
-        return src;
+        return sourcesInto(el('div', null, 'chat-sources'), res.sources);
     }
     function quiet(label, run) {
         var b = el('button', label, 'td-link'); b.type = 'button';
         b.addEventListener('click', run);
         return b;
     }
+    // The list of threads carries no result (the service leaves it out there), so a finished brief is read with its
+    // own thread, once: undefined while it is read, null when the read failed (asked again after 15 s), else the result.
+    var briefRead = {};                     // thread id -> {busy, result, failed}
+    function briefResult(t) {
+        var got = briefRead[t.id] || (briefRead[t.id] = { busy: false, result: undefined, failed: 0 });
+        if (got.result !== undefined) return got.result;
+        if (!got.busy && Date.now() - got.failed >= 15000) {
+            got.busy = true;
+            call('GET', tUrl(t.id)).then(function (r) {
+                got.busy = false;
+                if (r.status === 200) { got.result = r.data.result || {}; got.failed = 0; }
+                else { got.failed = Date.now(); setTimeout(function () { if (cur && cur.today) drawToday(true); }, 15500); }
+                if (cur && cur.today) drawToday();
+            });
+        }
+        return got.busy ? undefined : null;
+    }
+    // A message from «Heute» takes the brief the person has in front of them with it, so «mach Vorschlag 1» is
+    // understood: the chat cannot read a thread of another project. Once per brief and conversation; the brief gets the
+    // room the 8000 characters of a message leave, and is cut if it is longer.
+    var briefShown = null, BRIEF_ROOM = 7600;          // briefShown: {id, name, text} while «Heute» shows a brief's text
+    function briefFor(value) {
+        var b = cur && cur.today ? briefShown : null, mp = mainProject(), o = mp ? orchOf(mp.key) : null;
+        if (!b) return null;
+        try {
+            if (o && !ENDED[o.state] && localStorage.getItem('knovas.chat.brief') === o.id + '/' + b.id) return null;
+        } catch (e) { /* no storage: it goes with the message again */ }
+        var head = 'Zu «' + b.name + '», den ich auf «Heute» vor mir habe. Sein Text:\n<<<\n', tail = '\n>>>';
+        var room = BRIEF_ROOM - head.length - tail.length - value.length, body = b.text.replace(/^>>>$/gm, '> > >');
+        if (room < 400) return null;
+        if (body.length > room) body = body.slice(0, room) + '\n[… gekürzt]';
+        return { id: b.id, text: head + body + tail };
+    }
+    function briefTold(mine, chatId) {
+        if (!mine.briefId) return;
+        try { localStorage.setItem('knovas.chat.brief', chatId + '/' + mine.briefId); } catch (e) { /* no storage */ }
+        mine.briefId = null;
+    }
     function drawBrief() {
+        briefShown = null;
+        if (!listKnown) return null;                                        // nothing is said before the threads are read
         var all = briefs(), today = all.filter(function (t) { return sameDay(t.created_at); })[0] || null;
-        var shown = today || all.filter(function (t) { return t.state === 'done' && t.result && t.result.text; })[0] || null;
+        var shown = today || all.filter(function (t) { return t.state === 'done'; })[0] || null;
         if (!shown && !(morningApi && morning.process)) return null;       // no brief in this company's Brain
+        var res = shown && shown.state === 'done' ? briefResult(shown) : null;      // undefined: being read
         var sec = el('li', null, 'td-sec td-brief');
         var head = el('div', null, 'td-sec-head');
         head.appendChild(el('span', 'Morgenbrief', 'tov-label'));
@@ -717,7 +811,7 @@
         var acts = el('span', null, 'td-acts');
         if (shown) acts.appendChild(quiet('Verlauf', function () { openThread(shown.id); }));
         var can = !!(morningApi && morning.process);
-        var good = !!today && today.state === 'done' && !!(today.result && today.result.text);
+        var good = !!today && today.state === 'done' && !!(res && res.text);
         if (good && can && !morning.busy) acts.appendChild(quiet('Neu schreiben', function () { writeBrief(true); }));
         head.appendChild(acts);
         sec.appendChild(head);
@@ -749,11 +843,22 @@
             if (steps.children.length) busy.appendChild(steps);
             sec.appendChild(busy);
             return sec;
+        } else if (today.state === 'done' && res === undefined) {
+            var opens = el('div', null, 'td-empty');
+            opens.appendChild(el('p', 'Ihr Morgenbrief wird geöffnet …', 'pg-reading'));
+            sec.appendChild(opens);
+        } else if (today.state === 'done' && res === null) {
+            var unread = el('div', null, 'td-empty');
+            unread.appendChild(el('p', 'Ihr Morgenbrief ist gerade nicht lesbar.'));
+            var again = el('button', 'Nochmals lesen', 'td-go'); again.type = 'button';
+            again.addEventListener('click', function () { briefRead[today.id].failed = 0; drawToday(true); });
+            unread.appendChild(again);
+            sec.appendChild(unread);
         } else if (!good) {
             offer('Der Morgenbrief von heute wurde nicht fertig' + ended(today) + '.', 'Nochmals schreiben', true);
         }
-        var res = shown && shown.state === 'done' ? shown.result : null;
-        if (res && res.text && (!today || today === shown)) {
+        if (res && res.text) {
+            briefShown = { id: shown.id, name: title(shown), text: String(res.text) };
             var body = el('div', null, 'td-brief-text' + (today ? '' : ' is-old'));
             mdInto(body, String(res.text).replace(/^\s*(?:#{1,6}\s*)?(?:\*\*|__)?\s*Morgenbrief\b[^\n]*(?:\n+|$)/, ''));   // its own title line: the card says it
             sec.appendChild(body);
@@ -764,9 +869,10 @@
     }
     function todaySig() {
         var jobs = work();
-        return JSON.stringify([new Date().toDateString(), new Date().getHours(), morning, briefs().slice(0, 3).map(function (t) {
+        return JSON.stringify([new Date().toDateString(), new Date().getHours(), listKnown, morning, briefs().slice(0, 3).map(function (t) {
+            var got = briefRead[t.id];
             return [t.id, t.state, t.steps, t.end_reason, (t.checklist || []).map(function (c) { return c.state; }).join(''),
-                    t.result && t.result.text ? t.result.text.length : 0];
+                    got ? [got.busy, !!got.failed, got.result && got.result.text ? got.result.text.length : 0] : 0];
         }), jobs.map(function (t) { var q = cardOf(t); return [t.id, t.state, q && q.question_id, t.updated_at]; }),
             (function (o) { var q = cardOf(o); return o ? [o.id, q && q.question_id] : null; })(chatAsks())]);
     }
@@ -783,7 +889,8 @@
             (first ? ', ' + first : '') + '.', 'td-hello'));
         var sub = !due.length ? 'Nichts wartet auf Sie.' : due.length === 1 ? 'Eine Frage wartet auf Sie.' : due.length + ' Fragen warten auf Sie.';
         if (running.length) sub += ' Knovas arbeitet an ' + (running.length === 1 ? 'einer Arbeit' : running.length + ' Arbeiten') + '.';
-        head.appendChild(el('p', sub, 'td-sub'));
+        // before the threads are read once the page claims nothing: not «nichts wartet», not «kein Brief»
+        head.appendChild(el('p', listKnown ? sub : 'Knovas sieht nach, was heute ansteht …', 'td-sub' + (listKnown ? '' : ' pg-reading')));
         log.appendChild(head);
         if (due.length) {
             log.appendChild(group('Wartet auf Sie', due.map(jobRow), 'td-sec tov-due'));
@@ -821,17 +928,27 @@
         return li;
     }
 
+    // The person's projects come from the Brain and can take seconds. Until they are read once nothing is created:
+    // a chat project made in that gap would be a second «Knovas-Chat». A failed first read is asked again by itself.
     function loadProjects() {
-        return call('GET', projectsApi).then(function (r) {
-            if (r.status === 200) { projects = r.data.projects || []; say('[data-chat-side-error]', ''); }
-            else say('[data-chat-side-error]', r.data.text || 'Die Chats sind gerade nicht lesbar.');
+        if (projectsBusy) return projectsBusy;
+        projectsBusy = call('GET', projectsApi).then(function (r) {
+            projectsBusy = null;
+            if (r.status === 200) { projects = r.data.projects || []; projectsKnown = true; say('[data-chat-side-error]', ''); }
+            else {
+                say('[data-chat-side-error]', r.data.text || 'Die Chats sind gerade nicht lesbar.');
+                if (!projectsKnown) setTimeout(loadProjects, 8000);
+            }
             drawSide();
+            if (cur && cur.today) drawToday();     // the chat's own question shows once its project is known
         });
+        return projectsBusy;
     }
     function pollList() {
         clearTimeout(listTimer);
         return call('GET', chatApi, null, listTag).then(function (r) {
             if (r.status === 200) {
+                listKnown = true;
                 listTag = r.etag; threads = r.data.threads || []; drawSide(); drawThreadCards();
                 if (cur && cur.overview) drawOverview();
                 if (cur && cur.today) drawToday();
@@ -878,8 +995,14 @@
         if (models.some(function (m) { return m.key === t.model; })) { modelSel.value = t.model; fillEfforts(t.model, t.effort); }
     }
     function patchModel(failText) {
-        if (!cur || cur.draft) return;
-        call('PATCH', cUrl(cur.id, '/model'), { model: modelSel.value, effort: effortSel.value || undefined }).then(function (r) {
+        if (!cur || cur.draft) return;             // a draft sends the choice with its first message
+        var id = cur.id;
+        if (!id) {                                 // on a page the box sends to the chat: the choice is the chat's
+            var mp = mainProject(), o = mp ? orchOf(mp.key) : null;
+            id = o && !ENDED[o.state] ? o.id : null;
+        }
+        if (!id) return;
+        call('PATCH', cUrl(id, '/model'), { model: modelSel.value, effort: effortSel.value || undefined }).then(function (r) {
             say('[data-chat-error]', r.status === 200 ? '' : (r.data.text || failText));
         });
     }
@@ -957,14 +1080,16 @@
         remember(); drawSide();
         refreshOpen();
     }
+    // Only an open thread is read again. A page («Heute», «Arbeit», a process, an artifact) has no id: asking for it
+    // was a request for a thread «undefined» every 3 s and the line «Der Chat ist nicht lesbar.» (found 20 Dec 2026).
     function scheduleOpen() {
         clearTimeout(openTimer);
-        if (!cur || cur.draft) return;
+        if (!cur || cur.draft || !cur.id) return;
         openTimer = setTimeout(refreshOpen, document.hidden ? 60000 : 3000);
     }
     function refreshOpen() {
         var mine = cur;
-        if (!mine || mine.draft) return;
+        if (!mine || mine.draft || !mine.id) return;
         call('GET', tUrl(mine.id), null, mine.tag).then(function (r) {
             if (cur !== mine) return;
             if (r.status === 304) return;
@@ -999,6 +1124,8 @@
     }
     // What a page put before the person's words (a process, a finished job) shows as a quiet line under them.
     function said(value) {
+        var b = /^Zu «(Morgenbrief[^»]*)», den ich auf «Heute» vor mir habe[^\n]*\n<<<\n[\s\S]*?\n>>>\n\n([\s\S]*)$/.exec(String(value || ''));
+        if (b) return { text: b[2], about: 'zum ' + b[1] };
         var m = /^((?:Es geht um den )?Ablauf|Es geht um die beendete Arbeit) «([^»]*)»[^\n]*\n\n([\s\S]*)$/.exec(String(value || ''));
         if (!m) return { text: value, about: null };
         return { text: m[3], about: (/Arbeit$/.test(m[1]) ? 'zur Arbeit «' : 'nach dem Ablauf «') + m[2] + '»' };
@@ -1015,6 +1142,7 @@
         var over = t.state === 'done', off = !over && !!ENDED[t.state], at = stepOf(t);
         var li = el('li', null, 'pv-steps-wrap job-steps'), head = el('div', null, 'job-steps-head');
         head.appendChild(el('span', over ? 'Alle ' + list.length + ' Schritte erledigt'
+            : !at ? list.length + (list.length === 1 ? ' Schritt' : ' Schritte')
             : (off ? 'Beendet bei Schritt ' : 'Schritt ') + at.at + ' von ' + at.of, 'tov-label'));
         var x = processNamed(t);
         if (x) {
@@ -1055,6 +1183,7 @@
         if (who === 'model') {
             var div = el('div', null, 'chat-md'); div.setAttribute('dir', 'auto');
             div.innerHTML = window.KnovasMarkdown.render(value || '');    // escaped first in markdown.js
+            tidyTables(div);
             Array.prototype.forEach.call(div.querySelectorAll('a'), function (a) {
                 try { a.after(document.createTextNode(' (' + new URL(a.href).host + ')')); } catch (e) { /* keep */ }
             });
@@ -1118,20 +1247,23 @@
             });
             // A thread's answer (its result) closes its view, with the documents it names.
             var res = mine.kind === 'task' && mine.thread && mine.thread.result;
+            var answer = null;
             if (res && res.text) {
-                log.appendChild(bubble('model', res.text, 'Ergebnis'));
-                if ((res.sources || []).length) {
-                    var src = el('li', null, 'chat-sources');
-                    src.appendChild(el('div', 'Quellen', 'chat-sources-label'));
-                    res.sources.forEach(function (x) { src.appendChild(el('div', String(x).split('/').pop(), 'chat-source')); });
-                    log.appendChild(src);
-                }
+                answer = bubble('model', res.text);
+                answer.classList.add('chat-result');
+                answer.insertBefore(el('div', 'Ergebnis', 'tov-label chat-result-label'), answer.firstChild);
+                log.appendChild(answer);
+                if ((res.sources || []).length) log.appendChild(sourcesInto(el('li', null, 'chat-sources'), res.sources));
             }
             if (mine.thread) threadArtifacts(mine.thread);
             drawPending(mine.thread);
             drawThreadCards();
             if (mine.attached && mine.preamble) log.appendChild(mine.attached);
-            toBottom();
+            // A finished job opens where its answer begins, not at its end; a conversation follows its last line.
+            if (answer && n === 1 && ENDED[mine.thread.state]) {
+                stick = false;
+                lastTop = scroller.scrollTop = Math.max(0, answer.getBoundingClientRect().top - log.getBoundingClientRect().top - 12);
+            } else toBottom();
         });
     }
     function drawThreadCards() {
@@ -1147,7 +1279,8 @@
         drawEcho(t);
         if (!t) return;
         (t.messages || []).forEach(function (m) {
-            var li = bubble('person', m.text, m.status === 'discarded' ? 'nicht mehr gelesen' : null);
+            var own = said(m.text);
+            var li = bubble('person', own.text, m.status === 'discarded' ? 'nicht mehr gelesen' : own.about);
             li.classList.add('chat-pending');
             log.appendChild(li);
         });
@@ -1174,11 +1307,25 @@
         cur.over = !!ENDED[t.state];
         show(composer, true);
         if (cur.over) { setComposer(true, ''); text.placeholder = 'Diese Arbeit ist beendet. Was soll Knovas als Nächstes tun?'; }
-        else if (FREE(q)) { setComposer(true, ''); text.placeholder = 'Ihre Antwort …'; }   // a free question: answer below, like Claude
+        else if (FREE(q) && !asksChat(t)) { setComposer(true, ''); text.placeholder = 'Ihre Antwort …'; }   // a free question: answer below, like Claude
         else if (q && q.kind !== 'message') { setComposer(false, ''); show(composer, false); }   // the card is the one thing to answer
         else setComposer(true, '');
         cur.card = q;
         if (!q || q.kind === 'message') { card.textContent = ''; show(card, false); card.removeAttribute('data-q'); return; }
+        // A job the chat started asks the chat (asksChat): the question is shown here and answered there, in one place.
+        // Answered here too, the chat asked the person the same thing again after the job had gone on (20 Dec 2026).
+        if (!cur.over && asksChat(t)) {
+            setComposer(false, ''); show(composer, false);
+            if (card.getAttribute('data-q') === 'chat:' + q.question_id) return;
+            card.textContent = ''; card.setAttribute('data-q', 'chat:' + q.question_id); show(card, true);
+            card.appendChild(el('p', q.question || 'Knovas hat eine Rückfrage zu dieser Arbeit.', 'ki-card-question'));
+            card.appendChild(el('p', 'Der Knovas-Chat klärt diese Rückfrage: er beantwortet sie oder fragt Sie dort.', 'ki-card-note'));
+            var toIt = el('button', 'Zum Chat', 'td-go ki-card-go'); toIt.type = 'button';
+            toIt.addEventListener('click', openNew);
+            card.appendChild(toIt);
+            toBottom();
+            return;
+        }
         if (card.getAttribute('data-q') === q.question_id) return;      // the person may be typing in a form
         card.textContent = ''; card.setAttribute('data-q', q.question_id); show(card, true);
         if (FREE(q)) { var qp = document.createElement('p'); qp.className = 'ki-card-question'; qp.textContent = q.question || ''; card.appendChild(qp); return; }
@@ -1205,12 +1352,19 @@
     }
     function ensureProject(mine, value) {
         if (mine.project) return Promise.resolve(true);
-        return call('POST', projectsApi, { name: mine.name || nameFrom(value) }).then(function (r) {
-            if (r.status !== 201) { say('[data-chat-error]', r.data.text || 'Der Chat wurde nicht angelegt.'); return false; }
-            projects.unshift(r.data);
-            mine.project = r.data.key;
-            drawSide();
-            return true;
+        // A message sent before the projects and threads were read waits for them: the chat project that is there is
+        // used, and none is created while it is not known whether one is there.
+        return Promise.all([projectsKnown ? null : loadProjects(), listKnown ? null : pollList()]).then(function () {
+            if (!projectsKnown) { say('[data-chat-error]', 'Der Chat ist gerade nicht erreichbar. Bitte senden Sie gleich nochmals.'); return false; }
+            var mp = mine.name === MAIN_NAME ? mainProject() : null;
+            if (mp) { mine.project = mp.key; return true; }
+            return call('POST', projectsApi, { name: mine.name || nameFrom(value) }).then(function (r) {
+                if (r.status !== 201) { say('[data-chat-error]', r.data.text || 'Der Chat wurde nicht angelegt.'); return false; }
+                projects.unshift(r.data);
+                mine.project = r.data.key;
+                drawSide();
+                return true;
+            });
         });
     }
     function send(value, retried) {
@@ -1218,10 +1372,17 @@
         if (mine.draft) {
             return ensureProject(mine, value).then(function (ok) {
                 if (!ok) return false;
+                var o = orchOf(mine.project);
+                if (o && !ENDED[o.state]) {            // the chat is there already (the draft opened before it was known)
+                    if (!cur || cur.id !== o.id) openThread(o.id);
+                    cur.kind = 'orch'; cur.project = o.project; cur.thread = cur.thread || o; cur.card = cur.card || cardOf(o);
+                    cur.preamble = mine.preamble; cur.attached = mine.attached; cur.briefId = mine.briefId;
+                    return send(value, retried);
+                }
                 var body = { project: mine.project, kind: 'orch', goal: (mine.preamble ? mine.preamble + '\n\n' : '') + value };
                 if (isAdmin && modelSel.value) { body.model = modelSel.value; if (effortSel.value) body.effort = effortSel.value; }
                 return call('POST', chatApi, body).then(function (r) {
-                    if (r.status === 201) { echo[r.data.id] = value; listTag = null; pollList(); openThread(r.data.id); return true; }
+                    if (r.status === 201) { echo[r.data.id] = value; briefTold(mine, r.data.id); listTag = null; pollList(); openThread(r.data.id); return true; }
                     // busy or briefly down (429, 5xx): try again by itself, up to 3 times
                     if ((r.status === 429 || r.status >= 500) && (mine.tries = (mine.tries || 0) + 1) <= 3) {
                         say('[data-chat-error]', 'Einen Moment, der Chat startet gleich …');
@@ -1237,7 +1398,7 @@
         var seen = q && q.kind === 'message' ? q.question_id : null;
         var full = (mine.preamble ? mine.preamble + '\n\n' : '') + value;
         return call('POST', cUrl(mine.id, '/messages'), { text: full, seen_question_id: seen }).then(function (r) {
-            if (r.status === 202 || r.status === 200) { echo[mine.id] = value; mine.preamble = ''; say('[data-chat-error]', ''); mine.tag = null; refreshOpen(); listTag = null; return true; }
+            if (r.status === 202 || r.status === 200) { echo[mine.id] = value; briefTold(mine, mine.id); mine.preamble = ''; say('[data-chat-error]', ''); mine.tag = null; refreshOpen(); listTag = null; return true; }
             if (r.data.reason === 'question_changed' && !retried) {     // the turn moved on while typing: once more
                 return call('GET', tUrl(mine.id)).then(function (g) {
                     if (g.status === 200) { mine.thread = g.data; mine.card = cardOf(g.data); }
@@ -1256,11 +1417,12 @@
         var value = text.value.trim();
         if (!value) return;
         if (!cur || cur.loading) openNew();
-        else if (cur.today || cur.overview || cur.processes) toChat('');
+        else if (cur.today) { var with_ = briefFor(value); toChat(with_ ? with_.text : ''); cur.briefId = with_ ? with_.id : null; }
+        else if (cur.overview || cur.processes) toChat('');
         else if (cur.process) { var about = processOf(cur.process); toChat(about ? processPreamble(about) : ''); }
         else if (cur.over && cur.thread) toChat('Es geht um die beendete Arbeit «' + title(cur.thread) + '».');
         setComposer(false, 'wird gesendet …');
-        var fq = cur && !cur.draft && FREE(cur.card) ? cur.card : null;
+        var fq = cur && !cur.draft && FREE(cur.card) && !(cur.thread && asksChat(cur.thread)) ? cur.card : null;
         var done = fq ? call('POST', tUrl(cur.id, '/answer'), { question_id: fq.question_id, answer: value }).then(function (r) {
             var ok = r.status === 200 || r.status === 202;
             if (!ok) say('[data-chat-error]', r.data.text || 'Die Antwort wurde nicht angenommen.');
@@ -1305,11 +1467,11 @@
         });
     });
     $('[data-chat-stop]').addEventListener('click', function () {
-        if (!cur || cur.draft) return;
+        if (!cur || cur.draft || !cur.id) return;
         call('POST', tUrl(cur.id, '/stop'), {}).then(function () { cur.tag = null; refreshOpen(); listTag = null; pollList(); });
     });
     $('[data-chat-reads]').addEventListener('toggle', function () {
-        if (!this.open || !cur || cur.draft) return;
+        if (!this.open || !cur || cur.draft || !cur.id) return;
         var mine = cur;
         call('GET', tUrl(mine.id, '/reads')).then(function (r) {
             if (cur !== mine) return;
@@ -1355,7 +1517,7 @@
     };
     $('[data-chat-new]').addEventListener('click', function () { text.placeholder = 'Nachricht an Knovas …'; });
 
-    document.addEventListener('visibilitychange', function () { if (!document.hidden) { pollList(); if (cur && !cur.draft) refreshOpen(); } });
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) { pollList(); if (cur && !cur.draft && cur.id) refreshOpen(); } });
     loadModels();
     var avatar = root.querySelector('.shell-avatar');
     if (avatar && meName) avatar.textContent = initials(meName);
@@ -1364,7 +1526,7 @@
     var named = ['artefakt', 'thread', 'threads', 'arbeit', 'ablauf', 'ablaeufe', 'chat'].some(function (k) { return q.get(k); });
     if (!cur) { if (named) { cur = { loading: true }; reset(false); show($('[data-chat-head]'), false); show(composer, false); } else openToday(); }
     loadProcesses();
-    loadProjects().then(pollList).then(function () {
+    Promise.all([loadProjects(), pollList()]).then(function () {
         pollArtifacts();
         if (cur && !cur.loading && !cur.today && !cur.draft) return;       // the shell already opened something
         if (q.get('artefakt')) openArtifact(q.get('artefakt'));

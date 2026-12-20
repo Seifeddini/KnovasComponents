@@ -481,6 +481,8 @@ button.kl-part:hover { transform: translateY(-2px); box-shadow: 0 12px 26px rgba
 .chat-sources { list-style: none; font-size: .78rem; color: var(--k-gray-600, #475569); margin: .2rem 0 1rem; }
 .chat-sources-label { font-weight: 600; margin-bottom: .2rem; }
 .chat-source { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-source[hidden] { display: none; }
+.chat-source-more { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
 
 /* -- The mini Peter (Siran, 20 Dec 2026: "a mini Peter in every employee's hands"): «Heute», «Arbeit», «Abläufe» and the one
    box. On the left what waits for the person and what runs; beside it a soft blue ground with white cards. The names of
@@ -607,6 +609,9 @@ button.mp-head:hover .mp-head-hint, .mp-head[aria-current="true"] .mp-head-hint,
 .chat:not(.chat-on-stage) .chat-log .chat-sources { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: .7rem 2px 0; font-size: .76rem; }
 .chat:not(.chat-on-stage) .chat-log .chat-sources-label { margin: 0 4px 0 0; color: #7a869b; font: 600 .66rem var(--k-font-mono, ui-monospace, monospace); letter-spacing: .13em; text-transform: uppercase; }
 .chat:not(.chat-on-stage) .chat-log .chat-source { max-width: 18rem; padding: 3px 9px; border: 1px solid #e3e8f2; border-radius: 8px; background: rgba(255, 255, 255, .8); color: #3c4a5e; }
+.chat:not(.chat-on-stage) .chat-log .chat-source-more { color: #2859cd; font-weight: 550; text-decoration: none; }
+.chat:not(.chat-on-stage) .chat-log .chat-source-more:hover { border-color: #b9c8ec; background: #fff; }
+.chat:not(.chat-on-stage) .chat-log .chat-source-more:focus-visible { outline: 3px solid rgba(40, 89, 205, .28); outline-offset: 1px; }
 
 /* A process, as the Brain holds it: its steps on a dark sheet, who does each at the right. */
 .pv-back { display: flex; align-items: center; justify-content: space-between; margin: 0 0 1.4rem; }
@@ -725,6 +730,8 @@ button.mp-head:hover .mp-head-hint, .mp-head[aria-current="true"] .mp-head-hint,
 .chat-card .ki-choice-send { flex: none; width: 1.9rem; height: 1.9rem; border-radius: 9px; border: 0; cursor: pointer;
                              background: #2859cd; color: #fff; font-size: .9rem; }
 .chat-card .ki-card-note { font-size: .8rem; color: var(--k-gray-500, #64748b); }
+.chat-card .ki-card-go { margin-top: .7rem; }
+.chat-result-label { margin: 0 0 .5rem; }
 .chat-card .ki-option:not(.ki-choice), .chat-card form button[type="submit"]:not(.ki-choice-send) {
     font: inherit; font-size: .85rem; border-radius: 999px; padding: .4rem 1rem; margin: .4rem .4rem 0 0; cursor: pointer;
     border: 1px solid var(--k-gray-300, #cbd5e1); background: #fff; color: var(--k-gray-800, #1e293b); }
@@ -762,6 +769,7 @@ button.mp-head:hover .mp-head-hint, .mp-head[aria-current="true"] .mp-head-hint,
 .art-title { display: block; width: calc(100% + 1rem); box-sizing: border-box; margin: 0 -.5rem; padding: .15rem .5rem; border: 1px solid transparent; border-radius: 8px; background: transparent;
              color: #0a1628; font: inherit; font-size: 1.3rem; font-weight: 700; letter-spacing: -.01em; }
 .art-title:hover, .art-title:focus { border-color: #d5deee; background: #fff; outline: none; }
+textarea.art-title { overflow: hidden; resize: none; line-height: 1.3; }
 .art-meta { margin: .2rem 0 1rem; color: #64718a; font-size: .84rem; }
 .art-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin-bottom: .9rem; }
 .art-tab, .art-save, .art-link { font: inherit; font-size: .82rem; border-radius: 9px; padding: .35rem .8rem; cursor: pointer;
@@ -781,6 +789,15 @@ button.mp-head:hover .mp-head-hint, .mp-head[aria-current="true"] .mp-head-hint,
 .chat-md th, .chat-md td, .chat-log th, .chat-log td { border: 1px solid var(--k-gray-200, #e2e8f0); padding: .3rem .55rem; vertical-align: top; text-align: start; }
 .chat-md th, .chat-log th { background: var(--k-gray-50, #f8fafc); font-weight: 600; }
 .chat-md .md-right, .chat-log .md-right { text-align: right; } .chat-md .md-center, .chat-log .md-center { text-align: center; }
+/* Tables in an answer, a brief or an artifact read like a printed list: full width, lines between the rows only. */
+.chat:not(.chat-on-stage) .chat-log .chat-md .md-table { margin: .6rem 0 .3rem; }
+.chat:not(.chat-on-stage) .chat-log .chat-md table { width: 100%; font-size: .88rem; line-height: 1.5; }
+.chat:not(.chat-on-stage) .chat-log .chat-md :is(th, td) { padding: .5rem 1rem .5rem 0; border: 0; border-bottom: 1px solid #e9edf5; overflow-wrap: normal; }   /* a date or a word stays whole; a table too wide scrolls */
+.chat:not(.chat-on-stage) .chat-log .chat-md :is(th, td):last-child { padding-inline-end: 0; }
+.chat:not(.chat-on-stage) .chat-log .chat-md th { border-bottom-color: #d3dbea; background: none; color: #7a869b; font: 600 .66rem/1.4 var(--k-font-mono, ui-monospace, monospace); letter-spacing: .1em; text-transform: uppercase; vertical-align: bottom; }
+.chat:not(.chat-on-stage) .chat-log .chat-md tbody tr:last-child td { border-bottom: 0; }
+.chat:not(.chat-on-stage) .chat-log .chat-md td:first-child { color: #0a1628; font-weight: 550; }
+.chat-md .md-keep { white-space: nowrap; }
 .chat-md pre, .chat-log pre { background: var(--k-gray-50, #f8fafc); padding: .6rem; border-radius: 8px; overflow-x: auto; }
 .chat-md blockquote, .chat-log blockquote { border-inline-start: 3px solid var(--k-gray-200, #e2e8f0); margin: .5rem 0; padding: .1rem .7rem; color: var(--k-gray-500, #64748b); }
 .chat-restart { margin-inline-start: auto; font: inherit; font-size: .78rem; color: var(--k-gray-500, #64748b); background: none;

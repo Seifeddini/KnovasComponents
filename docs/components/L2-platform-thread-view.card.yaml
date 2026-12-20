@@ -69,7 +69,9 @@ responsible_for:
     2026) - what waits for the person (a job's card, the chat's own question), the morning brief, the jobs by what they
     need with their checklist as steps, and the company's processes read from the Brain as the person (Process and
     ProcessStep nodes joined by has_step; GET /chat/api/processes and /chat/api/processes/{id}), with one box on every
-    page that sends to the project chat. Nothing of it is stored on the Platform.
+    page that sends to the project chat. A message from «Heute» carries the text of the brief shown there, once per
+    brief and conversation. A question of a job the chat started is shown on the job's page and answered in the chat
+    only, while that chat is open. Nothing of it is stored on the Platform.
 - id: L2-PLATFORM-THREAD-VIEW/R-10
   statement: Start one morning brief per person and workday from the Brain's process PROC-morgenbrief (its trigger fact -
     days, time, zone; its instruction; its assistant steps as the checklist) as a task thread in the person's project
