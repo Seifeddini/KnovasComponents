@@ -14,7 +14,7 @@ refusals, the same grant rules; nothing about a chat is stored here beyond E12's
     POST   /chat/api/projects                      «Neues Projekt»: one Project node written as the person
     GET    /chat/api/processes                     «Abläufe»: the Brain's processes as the person sees them
     GET    /chat/api/processes/<node id>           one of them with its steps
-                                                   may see them (``agents_view.processes``; nothing is kept here)
+                                                   (``agents_view.processes``; nothing is kept here)
     GET    /chat/api/threads                       the list (``?project=``); signs at once for a queued child (O13)
     POST   /chat/api/threads                       start a chat, an orchestrator chat or a task thread
     POST   /chat/api/threads/<id>/messages         a message; then the thread grant at once (review P1-9)

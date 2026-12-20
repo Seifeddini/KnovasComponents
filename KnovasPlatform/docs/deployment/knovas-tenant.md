@@ -419,10 +419,24 @@ class that belongs to it (a therapist has clients): «Schema» shows both with t
 with its children, each of which opens with its own values. The places: «Link» (a map: what
 feeds the Brain on the left, what reads from it on the right) and «Brain» (the star view of the Brain, `/ontology`,
 shown while `web.cortex_enabled` is on). Over both stands the chat's input at the bottom; its answers open in a pop-up
-at the side. The Builder's data access, people and agents have no entry there: `/chat#builder`. The person's chats with their threads and artifacts, plus «Suchen», stand in a column beside the
-chat; the other old pages (Suche, KI-Threads, KI-Modelle, Builder, ...) are not reachable as pages, their APIs stay.
+at the side. The Builder's data access, people and agents have no entry there: `/chat#builder`. Beside the chat stands one column: «Heute», «Chat», the open jobs («Arbeit»), the processes
+Knovas carries out («Abläufe»), the artifacts and «Suchen»; the other old pages (Suche, KI-Threads, KI-Modelle, Builder, ...) are not reachable as pages, their APIs stay.
 `PLATFORM_SINGLE_SHELL=false` in `knovas.env` keeps the old pages (opt-out). Without the chat switches nothing
 changes.
+
+**«Heute», «Arbeit», «Abläufe»** (BET-2026-12-ai-center AIC-E11; Siran, 20 Dec 2026). The chat opens on «Heute»: what
+waits for the person (a job's card, or a question the chat itself asks), the morning brief, and what was finished since
+yesterday. «Arbeit» lists the jobs by what they need; a job's page shows its checklist as steps. «Abläufe» lists the
+company's processes, read from the Brain as the person at each request (Process and ProcessStep nodes joined by
+`has_step`); each opens as a sheet with its steps, who does them and how far they reach. One box stands on every page
+and sends to the chat; from a process sheet it names the process, so the chat reads it in the Brain and follows it.
+Addresses: `/chat` («Heute»), `?chat=1`, `?arbeit=1`, `?ablaeufe=1`, `?ablauf=<key>`, `?thread=<id>`, `?artefakt=<id>`.
+Cost and model stand under a job's «Details» for administrators only.
+
+`PLATFORM_MORNING_BRIEF_ENABLED=true` starts the morning brief: each workday, from the time the Brain's process
+`PROC-morgenbrief` names in its `trigger` fact, one thread per person in their project «Morgenbrief», for active
+accounts that have signed in. Without that process in the Brain nothing starts. A person can also ask for it on
+«Heute» («Jetzt schreiben»); `POST /chat/api/morgenbrief/alle` starts everyone's (administrators).
 
 `PLATFORM_ORCH_GRANTS_ENABLED=true` lets the grant job also sign for the threads the project chat starts (DEC-0102 D10):
 only when the thread's row, read back as the person, names a thread this Platform started for the same account and
