@@ -1,0 +1,71 @@
+# Arvenhof Treuhand AG (demo fiduciary, invented data): who may read what in the firm's Brain.
+# Read by demo_access.py. A group's object is readable by the group and by every group above it;
+# several groups on one object are alternatives (any of them). A node matched by two rules belongs
+# to the first rule that matches it.
+tenant: b320a353-6b7a-4dab-810e-75f1463a1eeb
+
+# The tenant's own two groups, never created, moved or deleted. The tool stops if the tenant behind
+# the certificate has other ids (wrong certificate).
+special_groups:
+  admin: 4048858f-2c7d-41b5-9675-b99ebcc00320
+  everyone: 2952ea93-0589-41ca-ad23-66c6b3f221da
+
+# Created when missing, reused by name when present. `parent` is a group of this plan or `admin`.
+groups:
+  - {name: Partner, parent: admin}
+  - {name: Mandatsleitung, parent: Partner}
+  - {name: Sachbearbeitung, parent: Mandatsleitung}
+  - {name: Lohn, parent: Partner}
+  - {name: Empfang, parent: admin}
+  - {name: Vertrauliche Mandate, parent: Partner}
+
+rules:
+  # The confidential mandate: MDT-1033 (Schreinerei Zimmermann Einzelfirma), partners only.
+  # Chosen because none of the planted demo catches K1 to K6 uses it (generator/build_stream.py):
+  # not one of Sandra Keller's 22 mandates, not a loss-making or late-billed Pauschal mandate, no
+  # open MWST order, no Eingangsmeldung, Daniel Weber never worked on it, and it is not in the feed.
+  # It has every kind of thing that hangs on a mandate: 3 Aufträge with their Zeitaufwand,
+  # 2 Rechnungen and 1 Dokument (the Mandatsvereinbarung). Its Mandatsleitung is a partner (BS).
+  # First in the plan, so its payroll order belongs to this rule and not to the next one.
+  - name: Vertrauliches Mandat MDT-1033
+    groups: [Vertrauliche Mandate]
+    select: {type: Mandat, key: MDT-1033, name_contains: Schreinerei Zimmermann}
+    include:
+      - type: Auftrag
+        include:
+          - {type: Zeitaufwand}
+      - {type: Rechnung}
+      - {type: Dokument}
+
+  # Payroll: every Auftrag whose fact `art` is Lohn, with the time booked on it. Readable by the
+  # payroll clerk and by the Mandatsleitung (and so by the partners above both).
+  - name: Lohnaufträge
+    groups: [Lohn, Mandatsleitung]
+    select: {type: Auftrag, name_contains: "Lohn ", where: {fact: art, equals: Lohn}}
+    include:
+      - {type: Zeitaufwand}
+
+# Not sent to the Core by this tool: checked against the groups above and copied into the result
+# for the tool that provisions people and agents. The 11 active people, by their `rolle`.
+people:
+  - {kuerzel: BS, name: lic. oec. HSG Beat Steiner, email: bs@arvenhof.example, groups: [Partner, admin, Vertrauliche Mandate]}
+  - {kuerzel: CW, name: Claudia Wyss, email: cw@arvenhof.example, groups: [Partner, Vertrauliche Mandate]}
+  - {kuerzel: SK, name: Sandra Keller, email: sk@arvenhof.example, groups: [Mandatsleitung]}
+  - {kuerzel: MH, name: Marco Hess, email: mh@arvenhof.example, groups: [Mandatsleitung]}
+  - {kuerzel: LB, name: Lea Brunner, email: lb@arvenhof.example, groups: [Mandatsleitung]}
+  - {kuerzel: TG, name: Tim Graf, email: tg@arvenhof.example, groups: [Sachbearbeitung]}
+  - {kuerzel: NM, name: Nina Meier, email: nm@arvenhof.example, groups: [Sachbearbeitung]}
+  - {kuerzel: JR, name: Jonas Roth, email: jr@arvenhof.example, groups: [Sachbearbeitung]}
+  - {kuerzel: SF, name: Sara Fischer, email: sf@arvenhof.example, groups: [Sachbearbeitung]}
+  - {kuerzel: PK, name: Petra Koch, email: pk@arvenhof.example, groups: [Lohn]}
+  - {kuerzel: EZ, name: Eva Zürcher, email: ez@arvenhof.example, groups: [Empfang]}
+
+# An agent reads with its own groups AND its person's: every top-level group below admin plus
+# everyone (Partner covers Mandatsleitung, Sachbearbeitung, Lohn and Vertrauliche Mandate).
+agents:
+  - id: AGENT-knovas-thread-runtime
+    role: reader
+    groups: [Partner, Empfang, everyone]
+  - id: AGENT-knovas-orchestrator
+    role: reader
+    groups: [Partner, Empfang, everyone]

@@ -1,0 +1,4 @@
+# what demo_access.py writes next to where it is run
+*.resolved.json
+*.result.json
+*.undo.json

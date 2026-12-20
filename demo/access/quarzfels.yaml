@@ -1,0 +1,96 @@
+# Quarzfels Advokatur (demo law firm, invented data): who may read what in the firm's Brain.
+# Read by demo_access.py. A group's object is readable by the group and by every group above it;
+# several groups on one object are alternatives (any of them). A node matched by two rules belongs
+# to the first rule that matches it.
+tenant: 817f2330-3d31-4b56-b363-cc308521bae0
+
+# The tenant's own two groups, never created, moved or deleted. The tool stops if the tenant behind
+# the certificate has other ids (wrong certificate).
+special_groups:
+  admin: 648b672e-30ad-4c71-a673-64c9d8500596
+  everyone: 143e7c3a-da51-4aa4-b7fb-3949b73d9f93
+
+# Created when missing, reused by name when present. `parent` is a group of this plan or `admin`.
+groups:
+  - {name: Partner, parent: admin}
+  - {name: Anwaltschaft, parent: Partner}
+  - {name: Sekretariat, parent: admin}
+  - {name: Buchhaltung, parent: admin}
+  - {name: Akte 2024-017, parent: admin}      # Informationsschranke: alle ausser Nadia Marti
+  - {name: Akte 2024-055, parent: admin}      # Sperrakte FINMA: Steiner, Keller, Bär
+  - {name: Akte 2024-112, parent: admin}      # Sperrakte Seehalde: Steiner, Frei, Bär, Lombardi
+
+# Stored documents (the Core's document store) of a rule with `documents: true`: the documents filed
+# on its Dokument nodes, and the documents whose pointer is the node's `pfad` fact.
+documents:
+  node_types: [Dokument]
+  assignments: true
+  path_fact: pfad
+
+rules:
+  # An Akte by its Aktenzeichen (the node's `key` fact), with everything that hangs on it:
+  # Fristen, Termine, Rechnungen (Honorarnoten, Kostenvorschüsse) and Dokumente (Aktennotizen,
+  # Rechtsschriften, ...), whatever the relation is called. The parties (Partei) are the firm's
+  # address register and stay readable; the edge to a hidden Akte is hidden with the Akte.
+  - name: Akte 2024-017 (Informationsschranke)
+    groups: [Akte 2024-017]
+    select: {type: Akte, key: "2024-017"}
+    include:
+      - {type: Frist}
+      - {type: Termin}
+      - {type: Rechnung}
+      - {type: Dokument}
+    documents: true
+
+  - name: Akte 2024-055 (Sperrakte)
+    groups: [Akte 2024-055]
+    select: {type: Akte, key: "2024-055"}
+    include:
+      - {type: Frist}
+      - {type: Termin}
+      - {type: Rechnung}
+      - {type: Dokument}
+    documents: true
+
+  - name: Akte 2024-112 (Sperrakte)
+    groups: [Akte 2024-112]
+    select: {type: Akte, key: "2024-112"}
+    include:
+      - {type: Frist}
+      - {type: Termin}
+      - {type: Rechnung}
+      - {type: Dokument}
+    documents: true
+
+  # Every other Rechnung: the lawyers and the bookkeeper, not the rest of the secretariat.
+  # (The invoices of the three matters above already belong to their rules.)
+  - name: Rechnungen (Finanzen)
+    groups: [Anwaltschaft, Buchhaltung]
+    select: {type: Rechnung}
+
+# Not sent to the Core by this tool: checked against the groups above and copied into the result
+# for the tool that provisions people and agents.
+people:
+  - {kuerzel: MB, name: Dr. iur. Markus Bär, email: mb@quarzfels.example, groups: [Partner, admin, Akte 2024-017, Akte 2024-055, Akte 2024-112]}
+  - {kuerzel: AS, name: lic. iur. Anna Steiner, email: as@quarzfels.example, groups: [Partner, Akte 2024-017, Akte 2024-055, Akte 2024-112]}
+  - {kuerzel: PW, name: Dr. iur. Patrick Wyss, email: pw@quarzfels.example, groups: [Partner, Akte 2024-017]}
+  - {kuerzel: LZ, name: MLaw Luca Zimmermann, email: lz@quarzfels.example, groups: [Anwaltschaft, Akte 2024-017]}
+  - {kuerzel: SK, name: MLaw Sophie Keller, email: sk@quarzfels.example, groups: [Anwaltschaft, Akte 2024-017, Akte 2024-055]}
+  - {kuerzel: JF, name: MLaw Jonas Frei, email: jf@quarzfels.example, groups: [Anwaltschaft, Akte 2024-017, Akte 2024-112]}
+  - {kuerzel: EH, name: MLaw Elena Hofmann, email: eh@quarzfels.example, groups: [Anwaltschaft, Akte 2024-017]}
+  - {kuerzel: NM, name: MLaw Nadia Marti, email: nm@quarzfels.example, groups: [Anwaltschaft]}          # von 2024-017 ausgeschlossen
+  - {kuerzel: DV, name: MLaw David Vogel, email: dv@quarzfels.example, groups: [Anwaltschaft, Akte 2024-017]}
+  - {kuerzel: TB, name: MLaw Tim Baumann, email: tb@quarzfels.example, groups: [Anwaltschaft, Akte 2024-017]}
+  - {kuerzel: RG, name: Regula Graf, email: rg@quarzfels.example, groups: [Sekretariat, Buchhaltung, Akte 2024-017]}
+  - {kuerzel: MS, name: Monika Suter, email: ms@quarzfels.example, groups: [Sekretariat, Akte 2024-017]}
+  - {kuerzel: CL, name: Carla Lombardi, email: cl@quarzfels.example, groups: [Sekretariat, Akte 2024-017, Akte 2024-112]}
+
+# An agent reads with its own groups AND its person's: every top-level group below admin plus
+# everyone, so the agent's side never cuts below the person's (Partner covers Anwaltschaft).
+agents:
+  - id: AGENT-knovas-thread-runtime
+    role: reader
+    groups: [Partner, Sekretariat, Buchhaltung, Akte 2024-017, Akte 2024-055, Akte 2024-112, everyone]
+  - id: AGENT-knovas-orchestrator
+    role: reader
+    groups: [Partner, Sekretariat, Buchhaltung, Akte 2024-017, Akte 2024-055, Akte 2024-112, everyone]
