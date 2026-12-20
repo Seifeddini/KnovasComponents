@@ -62,11 +62,10 @@ rules:
       - {type: Dokument}
     documents: true
 
-  # Every other Rechnung: the lawyers and the bookkeeper, not the rest of the secretariat.
-  # (The invoices of the three matters above already belong to their rules.)
-  - name: Rechnungen (Finanzen)
-    groups: [Anwaltschaft, Buchhaltung]
-    select: {type: Rechnung}
+# Whole node types (type_access.py, not demo_access.py): a node is readable only by who may read its type too.
+# Rechnung: the lawyers and the bookkeeper, not the rest of the secretariat. Applied after the rules above.
+type_rules:
+  - {type: Rechnung, groups: [Anwaltschaft, Buchhaltung]}
 
 # Not sent to the Core by this tool: checked against the groups above and copied into the result
 # for the tool that provisions people and agents.
