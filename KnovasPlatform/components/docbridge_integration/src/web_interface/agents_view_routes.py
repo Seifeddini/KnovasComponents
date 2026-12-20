@@ -389,21 +389,27 @@ def install_agents_view(app: Flask, *, gate: Any, api_client: Any, tokens: Any,
         if isinstance(resp, tuple) or resp.status_code != 200:
             return resp
         payload = resp.get_json() or {}
-        named, hidden = [], 0
+        # hidden: Knovas answered that the person may not see the node (404) or it has no name; unnamed: its name was
+        # not read (past the deadline, a timeout or another error, or past MAX_NAMED_READS). A slow Brain must not
+        # read as "not allowed" (20 Dec 2026).
+        named, hidden, unnamed = [], 0, 0
         deadline = time.monotonic() + NAMES_DEADLINE_SECONDS
         for node_id in (payload.get("nodes") or [])[:MAX_NAMED_READS]:
             left = deadline - time.monotonic()
-            name = None
-            if left > 0.2:                             # past the panel's deadline a node is counted, not named
-                try:
-                    name = api_client.graph_node_name(str(node_id), min(NAME_TIMEOUT_SECONDS, left))
-                except Exception:  # noqa: BLE001
-                    name = None
+            if left <= 0.2:                            # past the panel's deadline a node is counted, not named
+                unnamed += 1
+                continue
+            try:
+                name = api_client.graph_node_name(str(node_id), min(NAME_TIMEOUT_SECONDS, left))
+            except Exception:  # noqa: BLE001
+                unnamed += 1
+                continue
             if name:
                 named.append({"id": str(node_id), "name": name})
             else:
                 hidden += 1
-        out = jsonify({"named": named, "hidden": hidden + max(0, len(payload.get("nodes") or []) - MAX_NAMED_READS),
+        unnamed += max(0, len(payload.get("nodes") or []) - MAX_NAMED_READS)
+        out = jsonify({"named": named, "hidden": hidden, "unnamed": unnamed,
                        "distinct": payload.get("distinct", 0), "calls": payload.get("calls", 0),
                        "cut": bool(payload.get("cut"))})
         out.headers["Cache-Control"] = "no-store"
