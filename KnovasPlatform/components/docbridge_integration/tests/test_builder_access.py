@@ -202,6 +202,38 @@ class TestTheWindow:
         assert http.get("/builder/zugriff").status_code == 302          # to the draft design
 
 
+class TestTheShellReadsOnlyWhatItShows:
+    """The one shell's «Datenzugriff» (20 Dec 2026): after a change it reads the access part again, and only that."""
+
+    def test_the_state_has_the_tree_the_rules_and_the_people(self, firm):
+        partner, meier, huber = _build_the_firm(firm)
+        state = firm["http"].get("/builder/api/access/state").get_json()["access"]
+        assert {g["id"] for g in state["groups"]} >= {partner, meier, huber}
+        assert [r["pointer_prefix"] for r in state["rules"]] == ["/Mandate/Meier"]
+        assert {p["name"] for p in state["people"]} >= {"Paula Partnerin", "Hugo Huber"}
+
+        def counts(nodes):
+            for n in nodes:
+                yield n["id"], n.get("counts") or {}
+                yield from counts(n.get("children") or [])
+
+        by_id = dict(counts(state["tree"]))
+        assert by_id[partner]["members"] == 1
+        assert by_id[meier]["folder_rules"] == 1
+
+    def test_it_lists_no_documents_per_group(self, firm, monkeypatch):
+        _build_the_firm(firm)
+        calls = []
+        monkeypatch.setattr(firm["brain"], "documents", lambda gid: calls.append(gid) or (0, False))
+        assert firm["http"].get("/builder/api/access/state").status_code == 200
+        assert firm["http"].get("/builder/api/overview").get_json()["access"]["rules"]
+        assert calls == []
+
+    def test_it_is_for_administrators_only(self, firm):
+        firm["gate"].user = StandInUser({"builder_author"})
+        assert firm["http"].get("/builder/api/access/state").status_code == 403
+
+
 class TestTheDesign:
     def test_a_draft_designs_the_tree_and_publishing_creates_it(self, firm):
         http, store = firm["http"], firm["store"]

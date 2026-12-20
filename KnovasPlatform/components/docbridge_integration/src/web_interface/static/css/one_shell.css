@@ -428,6 +428,7 @@ button.kl-part:hover { transform: translateY(-2px); box-shadow: 0 12px 26px rgba
 .bb-chip-x:hover { background: var(--k-gray-200, #e2e8f0); color: var(--k-danger, #b91c1c); }
 
 /* «Person anlegen» (20 Dec) */
+.bb-busy { opacity: .6; transition: opacity .2s; }
 .bb-section-head { display: flex; align-items: center; justify-content: space-between; gap: .6rem; }
 .bb-card.bb-card-wide { width: min(34rem, 94vw); }
 .bb-field-row { display: flex; gap: .4rem; }

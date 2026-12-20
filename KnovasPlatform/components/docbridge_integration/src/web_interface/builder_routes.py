@@ -2318,6 +2318,43 @@ def create_builder_blueprint(
                 "posture": _posture_read_only(backend) if mode == "live" else None, "zugriff_url": _zugriff_url(),
                 "me": str(gate.current_user().id), "workspace": workspace.name if workspace else None}
 
+    def _shell_access() -> dict:
+        """The one shell's «Datenzugriff» (20 Dec 2026): the tree, rules, node types and people, each read once.
+
+        No document counts per group (one Brain listing per group, and the shell never shows them) and no detail,
+        explain or posture parts: those belong to the old access page. This is what makes a change in the shell
+        come back in a moment instead of waiting for the whole overview."""
+        backend = _access_backend("live")
+        tree, rules, node_types = backend.tree(), backend.rules(), backend.node_types()
+        people = _people()
+        members: dict = {}
+        for person in people:
+            for gid in _running(person["grants"]):
+                members.setdefault(gid, []).append(person["id"])
+        counts = _assigned(tree, rules, node_types, backend, with_documents=False)
+        for gid in tree.groups:
+            counts[gid]["members"] = len(members.get(gid, []))
+        return {"mode": "live", "tree": tree.nested(counts, []),
+                "groups": [{"id": k, "name": tree.name(k),
+                            "path": " / ".join([tree.name(a) for a in reversed(tree.ancestors(k))] + [tree.name(k)])}
+                           for k in tree.groups],
+                "people": [{k: v for k, v in p.items() if k != "user"} for p in people],
+                "rules": rules,
+                "node_types": [{"name": t.get("name"), "groups": t.get("required_groups") or []}
+                               for t in node_types if t.get("required_groups")],
+                "me": str(gate.current_user().id)}
+
+    @bp.route("/api/access/state")
+    def shell_access_state():
+        """Only the access part of /api/overview, read again after a change in the one shell."""
+        try:
+            return jsonify({"success": True, "access": _shell_access()})
+        except access_rules.AccessError as exc:
+            return _access_refused(exc)
+        except Exception as exc:  # noqa: BLE001 - the Brain did not answer
+            logger.warning("shell access: not readable (%s)", type(exc).__name__)
+            return jsonify({"success": False, "error": "Die Zugriffsgruppen konnten nicht gelesen werden."}), 502
+
     @bp.route("/zugriff")
     def access_page():
         """The access window: the group tree (left), a group (middle), the people (right), explain and posture."""
@@ -2342,12 +2379,7 @@ def create_builder_blueprint(
 
         out: dict = {"errors": {}}
         try:
-            backend = _access_backend("live")
-            view = _access_view("live")
-            view["rules"] = backend.rules()
-            view["node_types"] = [{"name": t.get("name"), "groups": t.get("required_groups") or []}
-                                  for t in backend.node_types() if t.get("required_groups")]
-            out["access"] = view
+            out["access"] = _shell_access()
         except access_rules.AccessError as exc:
             out["errors"]["access"] = exc.message
         except Exception as exc:  # noqa: BLE001 - the Brain did not answer: say so, show the rest

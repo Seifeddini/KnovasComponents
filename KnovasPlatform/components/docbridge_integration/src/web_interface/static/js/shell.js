@@ -1224,7 +1224,8 @@
         var first = c.content.querySelector('input, select'); if (first) first.focus();
     }
     // confirm: what will happen, in lines; «Bestätigen» runs it, then the page is read again.
-    function confirmCard(title, lines, run) {
+    // after: what happens once it is saved (default: everything is read again; Datenzugriff passes a lighter one).
+    function confirmCard(title, lines, run, after) {
         var c = card(title);
         var ul = el('ul', null, 'bb-card-lines');
         lines.forEach(function (l) { ul.appendChild(el('li', l)); });
@@ -1233,7 +1234,7 @@
         var yes = button('Bestätigen', 'bb-btn bb-btn-main', function () {
             yes.disabled = true; c.fail('');
             run().then(function (r) {
-                if (ok(r)) { closeCard(); refresh(); return; }
+                if (ok(r)) { closeCard(); (after || refresh)(r); return; }
                 yes.disabled = false;
                 c.fail(r.data.error || r.data.text || ('Nicht gespeichert (' + r.status + ').'));
             });
@@ -1253,8 +1254,33 @@
             confirmCard(title, impactLines(r.data.impact), function () {
                 var body = { confirmed: true }; Object.keys(change).forEach(function (k) { body[k] = change[k]; });
                 return post(API + '/apply', body);
-            });
+            }, refreshAccess);
         });
+    }
+    // After a change in Datenzugriff (20 Dec): read only the access part again, not the whole overview.
+    function refreshAccess() {
+        if (body) body.classList.add('bb-busy');
+        return get(API + '/state').then(function (r) {
+            if (body) body.classList.remove('bb-busy');
+            if (!data) return refresh();
+            data.errors = data.errors || {};
+            if (r.status === 200 && r.data.access) { data.access = r.data.access; delete data.errors.access; }
+            else data.errors.access = r.data.error || 'Die Zugriffsgruppen konnten nicht gelesen werden.';
+            draw();
+        });
+    }
+    // A membership changes in place: nothing to read from the Brain, the Platform keeps it.
+    function grantHere(uid, gid, endsOn, remove) {
+        var p = (data.access.people || []).filter(function (x) { return x.id === uid; })[0];
+        if (!p) return refreshAccess();
+        var had = (p.grants || []).some(function (g) { return g.group_id === gid; });
+        p.grants = (p.grants || []).filter(function (g) { return g.group_id !== gid; });
+        if (!remove) p.grants.push({ group_id: gid, ends_on: endsOn });
+        (function walk(ns) { ns.forEach(function (n) {
+            if (n.id === gid) { n.counts = n.counts || {}; n.counts.members = Math.max(0, (n.counts.members || 0) + (remove ? (had ? -1 : 0) : (had ? 0 : 1))); }
+            walk(n.children || []);
+        }); })(data.access.tree || []);
+        draw();
     }
     function isAdminGroup(gid) {
         var found = false;
@@ -1278,7 +1304,8 @@
             chip.appendChild(button('×', 'bb-chip-x', function () {
                 confirmCard('Aus «' + name + '» nehmen', [p.name + ' ist nicht mehr in «' + name + '».',
                     'Was nur über diese Gruppe sichtbar war, sieht ' + p.name + ' nicht mehr.'],
-                    function () { return post(API + '/members', { group: gid, user: p.id, remove: true }); });
+                    function () { return post(API + '/members', { group: gid, user: p.id, remove: true }); },
+                    function () { grantHere(p.id, gid, null, true); });
             }));
             mrow.appendChild(chip);
         });
@@ -1301,7 +1328,8 @@
                 var who = out.filter(function (p) { return p.id === v.user; })[0];
                 confirmCard('Person in «' + name + '»', [who.name + ' kommt in «' + name + '»' + (v.ends_on ? ' bis ' + v.ends_on.split('-').reverse().join('.') : ', unbefristet') + '.',
                     who.name + ' sieht dann alles, was «' + name + '» und die Gruppen darunter sehen.'],
-                    function () { return post(API + '/members', { group: gid, user: v.user, ends_on: v.ends_on || null }); });
+                    function () { return post(API + '/members', { group: gid, user: v.user, ends_on: v.ends_on || null }); },
+                    function () { grantHere(v.user, gid, v.ends_on || null, false); });
             });
         }));
         acts.appendChild(button('Untergruppe anlegen', 'bb-btn', function () {
@@ -1314,7 +1342,7 @@
                     if (v.prefix.charAt(0) !== '/') { c.fail('Der Pfad beginnt mit «/».'); return; }
                     confirmCard('Ordner zuordnen', ['Der Ordner ' + v.prefix + ' gehört künftig zu «' + name + '».',
                         'Sehen werden ihn nur «' + name + '» und die Gruppen darüber.'],
-                        function () { return post(API + '/rules', { prefix: v.prefix, group: gid }); });
+                        function () { return post(API + '/rules', { prefix: v.prefix, group: gid }); }, refreshAccess);
                 });
         }));
         if (!admin) {
@@ -1363,7 +1391,7 @@
             var end = p === '__acl_default_rule__' ? el('span', 'fest', 'bb-muted bb-small') : button('Entfernen', 'bb-link', function () {
                 confirmCard('Regel entfernen', [ruleWhat(x) + ' gehört dann keiner Gruppe mehr.',
                     'Er fällt unter «Alles ohne eigene Regel».'],
-                    function () { return post(API + '/rules/remove', { rule: x.rule_id || x.id }); });
+                    function () { return post(API + '/rules/remove', { rule: x.rule_id || x.id }); }, refreshAccess);
             });
             return [ruleWhat(x), (x.access_groups || []).map(groupName).join(', '), end];
         }).concat((a.node_types || []).map(function (t) {
@@ -1482,7 +1510,7 @@
                 .then(function () { copy.textContent = 'Kopiert'; }, function () { copy.textContent = 'Nicht kopiert'; });
         });
         c.bar.appendChild(copy);
-        c.bar.appendChild(button('Fertig', 'bb-btn bb-btn-main', function () { closeCard(); refresh(); }));
+        c.bar.appendChild(button('Fertig', 'bb-btn bb-btn-main', function () { closeCard(); refreshAccess(); }));
     }
 
     /* ---------------------------------------------------------------- Suchen */
