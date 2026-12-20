@@ -426,15 +426,20 @@ changes.
 
 **«Heute», «Arbeit», «Abläufe»** (BET-2026-12-ai-center AIC-E11; Siran, 20 Dec 2026). The chat opens on «Heute»: what
 waits for the person (a job's card, or a question the chat itself asks), the morning brief, and what was finished since
-yesterday. «Arbeit» lists the jobs by what they need; a job's page shows its checklist as steps. «Abläufe» lists the
+yesterday. «Arbeit» lists the jobs by what they need; a job's page shows its checklist as steps, each as the job
+ticked it, also once the job is finished (a job that ticked nothing claims nothing per step). «Abläufe» lists the
 company's processes, read from the Brain as the person at each request (Process and ProcessStep nodes joined by
 `has_step`); each opens as a sheet with its steps, who does them and how far they reach. One box stands on every page
-and sends to the chat; from a process sheet it names the process, so the chat reads it in the Brain and follows it.
+and sends to the chat; from a process sheet it names the process and hands over its steps as the sheet read them (up to
+10 of 200 characters, the service's limit for a checklist), so the chat reads the process in the Brain, follows it and
+gives the job it starts those steps as its checklist.
 From «Heute» it carries the text of the brief shown there (once per brief and conversation, cut to what a message of
 8000 characters leaves), because the chat cannot read a thread of another project. A brief's text is read with its own
 thread, since the list of threads carries no result. A job the chat started asks the chat: its question is shown on the
 job's page and answered in the chat, in one place, unless that chat has ended. Sources show by name where the page
-knows one (a process, a file); six stand, the rest behind «+ N weitere».
+knows one (a process, a file); six stand, the rest behind «+ N weitere». A new chat's first message is sent again by
+itself, up to three times six seconds apart, while the service does not know the chat's project yet (403), as for a
+busy service (429, 5xx); nothing is sent once the person has opened something else.
 Addresses: `/chat` («Heute»), `?chat=1`, `?arbeit=1`, `?ablaeufe=1`, `?ablauf=<key>`, `?thread=<id>`, `?artefakt=<id>`.
 Cost and model stand under a job's «Details» for administrators only.
 

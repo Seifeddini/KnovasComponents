@@ -78,7 +78,8 @@
     var ASK = 'Fragen Sie Knovas, oder sagen Sie, was zu tun ist …';     // the one box, on every page
 
     function show(node, on) { if (node) node.hidden = !on; }
-    function say(sel, value) { var n = $(sel); if (n) { n.textContent = value || ''; show(n, !!value); } }
+    // ``calm``: a note that something takes a moment, not a fault (the line above the box is red otherwise)
+    function say(sel, value, calm) { var n = $(sel); if (n) { n.textContent = value || ''; n.classList.toggle('is-wait', !!calm); show(n, !!value); } }
 
     function call(method, url, body, tag) {
         var headers = { 'Accept': 'application/json' };
@@ -655,11 +656,23 @@
         text.placeholder = x.runnable ? 'Was steht an? Knovas geht nach diesem Ablauf vor …' : 'Fragen Sie Knovas zu diesem Ablauf …';
     }
     function plain(v) { return String(v || '').toLowerCase().replace(/[\s.:;,!?]+$/, '').replace(/\s+/g, ' ').trim(); }
+    // What the chat is told with the person's words when they write under a process. The steps go with it as the
+    // sheet read them in the Brain, so the job the chat starts carries the process's own steps as its checklist and
+    // the job's page shows where it is in them (the service takes at most 10 items of 200 characters). One line:
+    // ``said`` shows the person's words alone.
+    var CHECKLIST_MAX = 10, CHECKLIST_ITEM = 200;
     function processPreamble(x) {
         var where = 'Ablauf «' + x.name + '»' + (x.key ? ' (' + x.key + ')' : '') + ' aus dem Brain (Typ Process' +
             (x.key ? ', key ' + x.key : '') + ')';
-        return x.runnable ? where + ': lies ihn dort und geh nach seinen Schritten und seinem Auftrag vor.'
-            : 'Es geht um den ' + where + ': lies ihn dort.';
+        if (!x.runnable) return 'Es geht um den ' + where + ': lies ihn dort.';
+        var sheet = sheets[x.id], steps = (sheet && sheet.data && sheet.data.steps) || [];
+        var names = steps.map(function (st) { return String(st.title || '').replace(/\s+/g, ' ').trim(); });
+        var fit = names.length > 0 && names.length <= CHECKLIST_MAX &&
+            names.every(function (n) { return n && n.length <= CHECKLIST_ITEM; });
+        return where + ': lies ihn dort und geh nach seinen Schritten und seinem Auftrag vor.' + (!fit ? ''
+            : ' Seine Schritte laut Brain: ' + names.map(function (n, i) { return (i + 1) + '. ' + n; }).join('; ') +
+              '. Startest du dafür eine Arbeit, gib ihr genau diese Schritte in dieser Reihenfolge als Checkliste mit;' +
+              ' sie markiert jeden Schritt, wenn sie ihn beginnt und wenn er erledigt ist.');
     }
     function openProcess(ref) {
         cur = { process: ref };
@@ -1153,7 +1166,9 @@
         return { text: m[3], about: (/Arbeit$/.test(m[1]) ? 'zur Arbeit «' : 'nach dem Ablauf «') + m[2] + '»' };
     }
     // A job's own steps stand at the top of its page like a process sheet: what is done, where Knovas is, what comes.
-    // A finished job has done them all, whatever its last tick says.
+    // Each step shows as the job ticked it, also when the job is finished: a job that runs a process from the Brain
+    // carries all its steps, and those a person does next («Durchsicht», «Antwort senden») are not done because the
+    // job ended. A finished job that ticked nothing claims nothing per step.
     function processNamed(t) {
         var keys = String((t && t.goal) || '').match(/PROC-[A-Za-z0-9_-]+/g) || [];
         return (processes || []).filter(function (x) { return x.key && keys.indexOf(x.key) >= 0; })[0] || null;
@@ -1162,9 +1177,11 @@
         var old = log.querySelector('.job-steps'), list = (t && t.kind === 'task' && t.checklist) || [];
         if (!list.length) { if (old) old.remove(); return; }
         var over = t.state === 'done', off = !over && !!ENDED[t.state], at = stepOf(t);
+        var ticked = list.filter(function (c) { return c.state === 'done'; }).length;
         var li = el('li', null, 'pv-steps-wrap job-steps'), head = el('div', null, 'job-steps-head');
-        head.appendChild(el('span', over ? 'Alle ' + list.length + ' Schritte erledigt'
-            : !at ? list.length + (list.length === 1 ? ' Schritt' : ' Schritte')
+        head.appendChild(el('span', over && ticked === list.length ? (ticked === 1 ? 'Der Schritt ist erledigt' : 'Alle ' + ticked + ' Schritte erledigt')
+            : over && ticked ? ticked + ' von ' + list.length + ' Schritten erledigt'
+            : !at || over ? list.length + (list.length === 1 ? ' Schritt' : ' Schritte')
             : (off ? 'Beendet bei Schritt ' : 'Schritt ') + at.at + ' von ' + at.of, 'tov-label'));
         var x = processNamed(t);
         if (x) {
@@ -1175,7 +1192,8 @@
         li.appendChild(head);
         var ol = el('ol', null, 'pv-steps');
         list.forEach(function (c, i) {
-            var state = over ? 'done' : c.state, row = el('li', null, 'pv-step job-step job-step-' + state);
+            var state = over && c.state === 'current' ? 'open' : c.state;      // nothing is in work once the job is finished
+            var row = el('li', null, 'pv-step job-step job-step-' + state);
             if (state === 'current' && !off) row.setAttribute('aria-current', 'step');
             row.appendChild(el('span', state === 'done' ? '' : String(i + 1), 'pv-num'));
             var name = el('span', c.text, 'pv-step-title'); name.setAttribute('dir', 'auto');
@@ -1194,9 +1212,11 @@
             if (c.state === 'current') li.setAttribute('aria-current', 'step');
             ol.appendChild(li);
         });
-        var used = (t.models_used || []).map(function (m) { return m.model; }).join(', ');
+        // the model by the name the choice in the box shows («Opus 5.5»), not by its key
+        var named = function (id) { return modelLabel(models.filter(function (m) { return m.key === id; })[0] || { key: id }); };
+        var used = (t.models_used || []).map(function (m) { return named(m.model); }).join(', ');
         $('[data-chat-cost]').textContent = !isAdmin ? '' : 'CHF ' + Number(t.spent_chf || 0).toFixed(2) + ' · ' + t.steps +
-            ' Modellschritte' + (used ? ' · ' + used : (t.model ? ' · ' + t.model : ''));
+            ' Modellschritte' + (used ? ' · ' + used : (t.model ? ' · ' + named(t.model) : ''));
         show($('[data-chat-panel]'), true);
     }
 
@@ -1384,6 +1404,7 @@
                 if (r.status !== 201) { say('[data-chat-error]', r.data.text || 'Der Chat wurde nicht angelegt.'); return false; }
                 projects.unshift(r.data);
                 mine.project = r.data.key;
+                mine.fresh = true;                 // written to the Brain a moment ago
                 drawSide();
                 return true;
             });
@@ -1405,13 +1426,18 @@
                 if (isAdmin && modelSel.value) { body.model = modelSel.value; if (effortSel.value) body.effort = effortSel.value; }
                 return call('POST', chatApi, body).then(function (r) {
                     if (r.status === 201) { echo[r.data.id] = value; briefTold(mine, r.data.id); listTag = null; pollList(); openThread(r.data.id); return true; }
-                    // busy or briefly down (429, 5xx): try again by itself, up to 3 times
-                    if ((r.status === 429 || r.status >= 500) && (mine.tries = (mine.tries || 0) + 1) <= 3) {
-                        say('[data-chat-error]', 'Einen Moment, der Chat startet gleich …');
-                        return new Promise(function (ok) { setTimeout(ok, 6000); }).then(function () { return send(value, retried); });
+                    // busy or briefly down (429, 5xx), or a project written a moment ago that the service does not
+                    // know yet (403): try again by itself, up to 3 times
+                    if ((r.status === 429 || r.status >= 500 || (r.status === 403 && mine.fresh)) && (mine.tries = (mine.tries || 0) + 1) <= 3) {
+                        say('[data-chat-error]', 'Einen Moment, der Chat startet gleich …', true);
+                        return new Promise(function (ok) { setTimeout(ok, 6000); }).then(function () {
+                            return cur === mine ? send(value, retried) : false;      // the person opened something else meanwhile: nothing goes there
+                        });
                     }
                     if (r.data.reason === 'orchestrator_exists') { listTag = null; pollList().then(function () { openProject(mine.project); }); }
-                    say('[data-chat-error]', r.data.text || 'Der Chat wurde nicht gestartet.');
+                    // the new chat is written, the service still does not start it: said as it is, not as «gehört nicht Ihnen»
+                    say('[data-chat-error]', r.status === 403 && mine.fresh ? 'Der neue Chat startet gerade nicht. Bitte senden Sie in einer Minute nochmals.'
+                        : r.data.text || 'Der Chat wurde nicht gestartet.');
                     return false;
                 });
             });
@@ -1431,7 +1457,9 @@
             return false;
         });
     }
-    function grow() { text.style.height = 'auto'; text.style.height = Math.min(text.scrollHeight, 224) + 'px'; }
+    // The box grows with its text. While it is not on the page (a chat is opening) it has no height to measure:
+    // then it keeps its own one line instead of being set to nothing (sent from «Heute» or a sheet, it stayed squashed).
+    function grow() { text.style.height = 'auto'; var h = text.scrollHeight; text.style.height = h ? Math.min(h, 224) + 'px' : ''; }
     text.addEventListener('input', grow);
     composer.addEventListener('submit', function (ev) {
         stick = true;
