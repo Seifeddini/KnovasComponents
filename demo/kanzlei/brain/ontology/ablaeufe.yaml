@@ -34,7 +34,7 @@ ablaeufe:
        CHF 5'000 in einer Akte, oder eine Frist ohne Wiedervorlage (kontroll_schritt).
     6. Schliesse mit «Vorschlag für heute»: ein bis drei Dinge, die Knovas vorbereiten kann, je mit dem Namen des
        Ablaufs (Typ Process), der dafür gilt.
-    Nenne Akten mit Aktenzeichen und Bezeichnung. Wenn ein Abschnitt leer ist, schreibe «Nichts».
+    Nenne Akten mit Aktenzeichen und Bezeichnung. Leerer Abschnitt: «Nichts». Was null ist oder nicht zutrifft, erwähnst du nicht.
     Arbeite zügig: lies Listen mit einem Aufruf und Filter (list_nodes, related), nicht Knoten für Knoten,
     höchstens 15 Mal aus dem Brain. Jede Tabelle hat höchstens fünf Zeilen, den Rest nennst du als Zahl.
     Speichere den Brief mit save_artifact unter dem Titel «Morgenbrief <Datum>» mit dem Datum aus der ersten
