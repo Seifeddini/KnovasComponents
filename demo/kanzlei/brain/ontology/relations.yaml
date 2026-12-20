@@ -63,3 +63,6 @@ relations:
 
 # Glossary
 - {name: begriff_von, domain: [Begriff], range: [Kanzlei], reason: "Begriff aus dem Kanzlei-ABC."}
+
+# Logins
+- {name: ist_mitarbeiter, domain: [Person], range: [Mitarbeiter], reason: "Die Person ist diese Mitarbeiterin oder dieser Mitarbeiter."}

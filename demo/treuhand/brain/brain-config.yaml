@@ -22,5 +22,6 @@ mappings: mappings/*.yaml
 profiles: profiles/*.yaml
 sources:
   treuhanddb: {description: "Praxissoftware der Arvenhof Treuhand AG, als Record-Stream gelesen"}
+  definitions: {description: "Dieser Ordner: die Abläufe, die Knovas erledigt (ontology/ablaeufe.yaml)"}
 runner:
   state: .brain-runner/state.json

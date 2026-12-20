@@ -1,0 +1,23 @@
+id: personen
+version: 1
+description: ontology/personen.json -> Person, das Login einer Mitarbeiterin oder eines Mitarbeiters (die Platform findet ihr Konto über die E-Mail).
+edit_policy: source_owned
+freshness:
+  window: 30 d
+deletion_guard:
+  max_retire_share: 0.5
+source:
+  extractor: json_file
+  path: ontology/personen.json
+  select: data.personen[?key]
+  as: x
+emits:
+- type: Person
+  identify: [key]
+  key: x.key
+  name: str(x.name)
+  facts:
+    email: {value: str(x.email), priority: 10}
+    source: {value: "'ontology/personen.json'", priority: 10}
+  relations:
+  - {relation: ist_mitarbeiter, to_type: Mitarbeiter, to_key: "[x.mitarbeiter]", origin: canonical}

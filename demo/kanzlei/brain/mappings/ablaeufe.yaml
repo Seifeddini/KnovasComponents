@@ -1,0 +1,52 @@
+id: ablaeufe
+version: 1
+description: ontology/generated/ablaeufe.json (from ablaeufe.yaml) -> Process and ProcessStep, the jobs Knovas does along the firm's steps.
+edit_policy: source_owned
+freshness:
+  window: 30 d
+deletion_guard:
+  max_retire_share: 0.5
+source:
+  extractor: json_file
+  path: ontology/generated/ablaeufe.json
+  select: data.processes[?key]
+  as: x
+  also:
+  - extractor: json_file
+    path: ontology/generated/ablaeufe.json
+    select: 'data.processes[?key].extend(steps, {p_name: name, p_key: key, n: length(steps), t: extend(transitions, {slug: replace(key, ''PROC-'', '''')})})[]'
+emits:
+- type: Process
+  identify: [key]
+  key: x.steps && x.key || null
+  name: left(str(x.name), `500`)
+  description: left(str(x.description), `2000`)
+  facts:
+    owner_role: {value: str(x.owner_role), priority: 10}
+    runnable: {value: "x.runnable && 'yes' || 'no'", priority: 10}
+    ausloeser: {value: "x.ausloeser && str(x.ausloeser) || null", priority: 10}
+    weisung: {value: "x.weisung && str(x.weisung) || null", priority: 10}
+    trigger: {value: "x.trigger.art && json(x.trigger) || null", priority: 10}
+    auftrag: {value: "x.auftrag && str(x.auftrag) || null", priority: 10}
+    transitions: {value: json(x.transitions), priority: 10}
+    source: {value: "'ontology/ablaeufe.yaml'", priority: 10}
+  relations:
+  - {relation: has_step, to_type: ProcessStep, to_key: "x.steps[].key", origin: canonical}
+- type: ProcessStep
+  identify: [key]
+  key: x.p_key && x.key || null
+  name: "left(join(': ', [str(x.p_name), str(x.name)]), `500`)"
+  description: left(str(x.description), `2000`)
+  facts:
+    order: {value: str(x.order), priority: 10}
+    owner_role: {value: str(x.owner_role), priority: 10}
+    performer: {value: str(x.performer), priority: 10}
+    effect: {value: str(x.effect), priority: 10}
+    resting: {value: "x.resting && 'yes' || 'no'", priority: 10}
+    produces: {value: "x.produces && str(x.produces) || null", priority: 10}
+    source: {value: "'ontology/ablaeufe.yaml'", priority: 10}
+  relations:
+  - {relation: transitions_to, to_type: ProcessStep, origin: canonical,
+     to_key: "match(x.t, 'from', [x.id])[?!rework].join('', ['STEP-', slug, '-', to])"}
+  - {relation: reworks_to, to_type: ProcessStep, origin: canonical,
+     to_key: "match(x.t, 'from', [x.id])[?rework].join('', ['STEP-', slug, '-', to])"}

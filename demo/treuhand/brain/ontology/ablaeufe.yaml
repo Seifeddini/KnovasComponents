@@ -1,0 +1,407 @@
+# Arvenhof Treuhand AG: die Abläufe, die Knovas für die Mitarbeitenden entlang der Weisungen erledigt.
+#
+# Jeder Schritt sagt, wer ihn macht (performer: person = ein Mensch, agent = Knovas allein, agent_confirmed =
+# Knovas bereitet vor, ein Mensch gibt frei) und wie weit er wirkt (effect: internal = bleibt in der Firma,
+# external = geht an den Kunden, irreversible = lässt sich nicht zurücknehmen). Was die Firma verlässt, macht
+# Knovas nie allein. `trigger` sagt, wann ein Ablauf von selbst startet. Alles erfunden.
+#
+# ablaeufe.yaml -> generated/ablaeufe.json (../../ablaeufe/build_ablaeufe.py) -> Mapping `ablaeufe`.
+version: 1
+ablaeufe:
+
+- key: PROC-morgenbrief
+  name: Morgenbrief
+  owner_role: Partner
+  ausloeser: Startet von selbst an jedem Arbeitstag um 07:00 Uhr, für jede Person einzeln.
+  trigger: {art: zeitplan, tage: [Mo, Di, Mi, Do, Fr], zeit: "07:00", zeitzone: Europe/Zurich, fuer: jede Person}
+  description: >-
+    Jede Person findet am Morgen eine kurze Übersicht über ihren Tag vor: was heute und diese Woche fällig ist,
+    was auf sie wartet und was auffällt. Der Brief hält nur fest, was die Person selbst sehen darf, und nennt zu
+    jeder Aussage das Mandat oder den Auftrag, aus dem sie stammt.
+  auftrag: |
+    Schreibe den Morgenbrief für die genannte Person, auf Deutsch, höchstens eine Bildschirmseite, ohne Einleitung.
+    Lies alles aus dem Brain der Arvenhof Treuhand AG und erfinde nichts. Geh so vor:
+    1. Finde den Mitarbeiter-Eintrag der Person (Typ Mitarbeiter, Feld kuerzel) und ihre Rolle.
+    2. Lies ihre Aufträge (Typ Auftrag, Beziehung verantwortlich) und die Mandate, die sie leitet oder bearbeitet
+       (Beziehungen mandatsleitung, sachbearbeitung). Für Partner: die ganze Firma.
+    3. «Heute und diese Woche»: Aufträge mit zieltermin in den nächsten 7 Tagen oder überfällig, nach Datum.
+    4. «Wartet auf Sie»: Aufträge im Schritt «Unterlagen angefordert», bei denen unterlagen_eingegangen_am gesetzt
+       ist (die Unterlagen sind da, der Auftrag steht noch), und Aufträge im Schritt «Review Mandatsleitung».
+    5. «Fällt auf»: höchstens drei Punkte nach den Weisungen (Typ Weisung): MWST-Unterlagen, die nach Weisung 03
+       gemahnt werden müssten; nicht fakturierter Aufwand älter als 60 Tage (Weisung 04); Mandate, in denen eine
+       ausgetretene Person noch eingetragen ist (Weisung 05).
+    6. Schliesse mit «Vorschlag für heute»: ein bis drei Dinge, die Knovas vorbereiten kann, je mit dem Namen des
+       Ablaufs (Typ Process), der dafür gilt.
+    Nenne Kunden mit Namen und Mandatsnummer. Wenn ein Abschnitt leer ist, schreibe «Nichts».
+    Hast du Werkzeuge für Kalender oder Posteingang der Person, beginne mit «Termine heute» und «Über Nacht
+    eingegangen» und verbinde jede E-Mail mit dem, was das Brain dazu weiss.
+    Speichere den Brief mit save_artifact unter dem Titel «Morgenbrief <Datum>». Gib danach denselben Brief
+    vollständig als Ergebnis zurück, ohne weiteren Text davor oder danach.
+  steps:
+  - id: lesen
+    name: Tag der Person aus dem Brain lesen
+    description: Aufträge, Mandate, Zieltermine und offene Rechnungen der Person lesen, nur was sie selbst sehen darf.
+    performer: agent
+    effect: internal
+  - id: pruefen
+    name: Gegen die Weisungen prüfen
+    description: Was nach den Weisungen 02 bis 05 überfällig ist oder auffällt, heraussuchen.
+    performer: agent
+    effect: internal
+  - id: schreiben
+    name: Morgenbrief schreiben
+    description: Den Brief als Dokument ablegen, jede Aussage mit Mandat oder Auftrag.
+    produces: Artefakt «Morgenbrief <Datum>»
+    performer: agent
+    effect: internal
+  - id: gelesen
+    name: Gelesen
+    description: Die Person liest den Brief und entscheidet, was sie Knovas davon vorbereiten lässt.
+    performer: person
+    effect: internal
+    resting: true
+
+- key: PROC-mwst-unterlagen-mahnen
+  name: MWST-Unterlagen mahnen
+  owner_role: Sachbearbeitung
+  weisung: Weisung 03 MWST-Abrechnung
+  ausloeser: Auf Zuruf, oder wenn der Morgenbrief fehlende Unterlagen meldet.
+  trigger: {art: ereignis, wenn: "Auftrag MWST im Schritt «Unterlagen angefordert», 30 Tage nach der Anforderung"}
+  description: >-
+    Fehlen einem Kunden die Unterlagen für die MWST-Abrechnung, erinnert ihn die Firma nach Weisung 03: erste
+    Erinnerung nach 30 Tagen, zweite nach 45 Tagen mit Hinweis auf den Verzugszins der ESTV. Knovas stellt die
+    Liste zusammen und entwirft die Schreiben; verschickt wird erst nach Freigabe.
+  auftrag: |
+    Stelle alle MWST-Aufträge im Schritt «Unterlagen angefordert» zusammen, bei denen keine Unterlagen eingegangen
+    sind. Ordne sie nach Weisung 03: wer hat noch keine Erinnerung, wer die erste, wer die zweite. Entwirf pro
+    Kunde das nächste Schreiben (bei der zweiten mit Hinweis auf den Verzugszins der ESTV) und lege Liste und
+    Entwürfe als Artefakt ab. Verschicke nichts.
+  steps:
+  - id: liste
+    name: Liste der fehlenden Unterlagen
+    description: Alle MWST-Aufträge ohne Eingang der Unterlagen, mit Datum der Anforderung und bisherigen Erinnerungen.
+    produces: Liste je Kunde mit Stand der Erinnerungen
+    performer: agent
+    effect: internal
+  - id: entwurf
+    name: Erinnerungen entwerfen
+    description: Pro Kunde das nächste Schreiben nach Weisung 03 entwerfen; die zweite Erinnerung nennt den Verzugszins.
+    produces: Entwürfe der Schreiben
+    performer: agent
+    effect: internal
+  - id: freigabe
+    name: Freigabe durch die Sachbearbeitung
+    description: Die zuständige Person prüft Liste und Entwürfe und gibt frei oder streicht einzelne Kunden.
+    performer: person
+    effect: internal
+  - id: versand
+    name: Erinnerungen verschicken
+    description: Die freigegebenen Schreiben gehen per E-Mail an die Kunden; Kopie ins Mandat.
+    performer: agent_confirmed
+    effect: external
+  - id: wiedervorlage
+    name: Wiedervorlage setzen
+    description: Im Auftrag festhalten, wann erinnert wurde, und in 15 Tagen wieder prüfen.
+    performer: agent
+    effect: internal
+  - id: erledigt
+    name: Unterlagen eingegangen
+    description: Die Unterlagen sind da; der Eingang ist im Auftrag erfasst.
+    performer: person
+    effect: internal
+    resting: true
+
+- key: PROC-mwst-abrechnung
+  name: MWST-Abrechnung Quartal
+  owner_role: Sachbearbeitung
+  weisung: Weisung 03 MWST-Abrechnung
+  ausloeser: Startet am ersten Arbeitstag nach Quartalsende für jeden Kunden mit quartalsweiser Abrechnung.
+  trigger: {art: ereignis, wenn: "Quartalsende, Mandat mit mwst_periode quartalsweise"}
+  description: >-
+    Die Abrechnung wird spätestens 60 Tage nach Quartalsende bei der ESTV eingereicht. Unterlagen bis 20 Tage
+    nach Quartalsende anfordern, Belege verbuchen, Abrechnung erstellen, durch die Mandatsleitung prüfen lassen,
+    einreichen.
+  auftrag: |
+    Bereite die MWST-Abrechnung des genannten Kunden für das genannte Quartal vor: prüfe, ob die Unterlagen
+    eingegangen sind, stelle Umsatz und Vorsteuer aus den verbuchten Belegen zusammen, vergleiche mit dem Vorquartal
+    und nenne Abweichungen über 20 %. Lege den Entwurf als Artefakt ab. Reiche nichts ein.
+  steps:
+  - id: anfordern
+    name: Unterlagen anfordern
+    description: Bis 20 Tage nach Quartalsende die Unterlagen beim Kunden anfordern.
+    performer: agent_confirmed
+    effect: external
+  - id: verbuchen
+    name: Belege verbuchen
+    description: Die eingegangenen Belege in der Buchhaltung des Kunden verbuchen.
+    performer: person
+    effect: internal
+  - id: entwurf
+    name: Abrechnung entwerfen
+    description: Umsatz, Vorsteuer und Zahllast zusammenstellen; Abweichungen zum Vorquartal über 20 % nennen.
+    produces: Entwurf der Abrechnung mit Abweichungen zum Vorquartal
+    performer: agent
+    effect: internal
+  - id: review
+    name: Review Mandatsleitung
+    description: Die Mandatsleitung prüft den Entwurf und die genannten Abweichungen.
+    owner_role: Mandatsleitung
+    performer: person
+    effect: internal
+  - id: einreichen
+    name: Bei der ESTV einreichen
+    description: Die Abrechnung im Portal der ESTV einreichen, spätestens 60 Tage nach Quartalsende.
+    performer: person
+    effect: irreversible
+  - id: abgeschlossen
+    name: Abgeschlossen
+    description: Eingereicht, Quittung im Mandat abgelegt, Aufwand erfasst.
+    performer: person
+    effect: internal
+    resting: true
+  rework:
+  - [review, verbuchen]
+
+- key: PROC-jahresabschluss
+  name: Jahresabschluss
+  owner_role: Mandatsleitung
+  weisung: Weisung 02 Jahresabschluss
+  ausloeser: Startet am 1. Februar für jedes Mandat mit Jahresabschluss.
+  trigger: {art: ereignis, wenn: "1. Februar, Mandat mit Leistung Jahresabschluss"}
+  description: >-
+    Unterlagen bis Ende Februar anfordern, Eingang innert 3 Arbeitstagen im Auftrag erfassen, Abschluss erstellen,
+    Abweichungen von der Vorjahrespraxis in der Abschlussnotiz begründen, Review durch die Mandatsleitung vor der
+    Besprechung mit dem Kunden.
+  auftrag: |
+    Bereite den Jahresabschluss des genannten Mandats vor: lies den Stand des Auftrags, die Abschlussnotizen der
+    letzten zwei Jahre und die E-Mails des Kunden. Schreibe eine Vorbereitung: was fehlt, welche Zusagen an den
+    Kunden in den Akten stehen (z. B. ein Termin für die GV), wo die Praxis vom Vorjahr abweicht. Lege sie als
+    Artefakt ab.
+  steps:
+  - id: anfordern
+    name: Unterlagen anfordern
+    description: Bis Ende Februar die Unterlagenliste an den Kunden senden.
+    performer: agent_confirmed
+    effect: external
+  - id: eingang
+    name: Eingang erfassen
+    description: Den Eingang der Unterlagen innert 3 Arbeitstagen im Auftrag erfassen.
+    owner_role: Administration
+    performer: agent_confirmed
+    effect: internal
+  - id: abschluss
+    name: Abschluss erstellen
+    description: Abschlussbuchungen, Bilanz und Erfolgsrechnung erstellen.
+    owner_role: Sachbearbeitung
+    performer: person
+    effect: internal
+  - id: abschlussnotiz
+    name: Abschlussnotiz schreiben
+    description: Abweichungen von der Vorjahrespraxis (Privatanteile, Abschreibungen, Rückstellungen) begründen.
+    produces: Abschlussnotiz mit den Abweichungen zum Vorjahr
+    performer: agent_confirmed
+    effect: internal
+  - id: review
+    name: Review Mandatsleitung
+    description: Die Mandatsleitung prüft Abschluss und Abschlussnotiz.
+    performer: person
+    effect: internal
+  - id: besprechung
+    name: Besprechung mit dem Kunden
+    description: Abschluss mit dem Kunden besprechen und unterzeichnen lassen.
+    performer: person
+    effect: external
+  - id: abgeschlossen
+    name: Abgeschlossen
+    description: Unterzeichnet, abgelegt, fakturiert.
+    performer: person
+    effect: internal
+    resting: true
+  rework:
+  - [review, abschluss]
+
+- key: PROC-nachkalkulation
+  name: Nachkalkulation Pauschalmandate
+  owner_role: Partner
+  weisung: Weisung 04 Fakturierung und Nachkalkulation
+  ausloeser: Startet am ersten Arbeitstag jedes Monats.
+  trigger: {art: zeitplan, tage: [Mo, Di, Mi, Do, Fr], zeit: "07:00", zeitzone: Europe/Zurich, fuer: Partner,
+            hinweis: "nur am ersten Arbeitstag des Monats"}
+  description: >-
+    Bei Pauschalmandaten wird jährlich nachkalkuliert. Liegt der Aufwand zum Ansatz mehr als 15 % über der
+    Pauschale, wird die Pauschale mit dem Kunden angepasst (Mandatsvereinbarung Ziffer 4). Aufwand wird monatlich
+    fakturiert, spätestens nach 60 Tagen.
+  auftrag: |
+    Vergleiche für alle Pauschalmandate den Aufwand zum Ansatz (wert_zum_ansatz_chf) mit der Pauschale
+    (pauschale_chf). Liste die Mandate über 15 %, mit dem Grund aus den Aktennotizen, wenn einer dort steht.
+    Liste dazu die Mandate mit nicht fakturiertem Aufwand älter als 60 Tage. Lege die Liste als Artefakt ab.
+  steps:
+  - id: rechnen
+    name: Aufwand und Pauschale vergleichen
+    description: Für jedes Pauschalmandat Aufwand zum Ansatz und Pauschale gegenüberstellen.
+    produces: Liste der Mandate über 15 % und der nicht fakturierten Aufwände über 60 Tage
+    performer: agent
+    effect: internal
+  - id: gruende
+    name: Gründe aus den Akten lesen
+    description: In Aktennotizen und E-Mails nachlesen, warum der Aufwand gestiegen ist.
+    performer: agent
+    effect: internal
+  - id: entscheid
+    name: Entscheid der Partner
+    description: Die Partner entscheiden je Mandat, ob die Pauschale angepasst oder Zusatzaufwand verrechnet wird.
+    performer: person
+    effect: internal
+  - id: schreiben
+    name: Schreiben an den Kunden
+    description: Das Schreiben zur Anpassung der Pauschale nach Mandatsvereinbarung Ziffer 4 entwerfen und senden.
+    owner_role: Mandatsleitung
+    performer: agent_confirmed
+    effect: external
+  - id: erledigt
+    name: Erledigt
+    description: Pauschale angepasst oder Entscheid in der Aktennotiz festgehalten.
+    performer: person
+    effect: internal
+    resting: true
+
+- key: PROC-mandatsuebergabe
+  name: Stellvertretung und Übergabe
+  owner_role: Partner
+  weisung: Weisung 05 Stellvertretung und Übergabe
+  ausloeser: Auf Zuruf, wenn jemand länger als zwei Wochen ausfällt oder austritt.
+  trigger: {art: ereignis, wenn: "Abwesenheit über zwei Wochen oder Austritt"}
+  description: >-
+    Bei Abwesenheit über zwei Wochen übernimmt, wer im laufenden Jahr am meisten Stunden im Mandat erfasst hat.
+    Die Mandatsleitung schreibt eine Übergabenotiz: Stand je Auftrag, nächste Termine, Zusagen an den Kunden.
+    Austretende Mitarbeitende werden am Austrittstag in allen Mandaten ersetzt.
+  auftrag: |
+    Bereite die Übergabe der Mandate der genannten Person vor: pro Mandat der Stand je Auftrag, die nächsten
+    Termine, Zusagen an den Kunden aus E-Mails und Notizen, und wer nach Weisung 05 übernimmt (die Person mit den
+    meisten erfassten Stunden im laufenden Jahr). Lege die Übergabenotiz als Artefakt ab.
+  steps:
+  - id: mandate
+    name: Mandate und Stand zusammenstellen
+    description: Alle Mandate der Person mit Stand je Auftrag und den nächsten Terminen.
+    performer: agent
+    effect: internal
+  - id: zusagen
+    name: Zusagen an Kunden suchen
+    description: E-Mails und Notizen nach Zusagen durchsuchen, die in keinem Auftrag stehen.
+    produces: Liste der Zusagen mit Fundstelle
+    performer: agent
+    effect: internal
+  - id: vorschlag
+    name: Stellvertretung vorschlagen
+    description: Pro Mandat vorschlagen, wer übernimmt, nach den erfassten Stunden des laufenden Jahres.
+    produces: Übergabenotiz
+    performer: agent
+    effect: internal
+  - id: entscheid
+    name: Entscheid der Partner
+    description: Die Partner bestätigen oder ändern die Zuteilung.
+    performer: person
+    effect: internal
+  - id: umtragen
+    name: In der Praxissoftware umtragen
+    description: Mandatsleitung und Sachbearbeitung in der Praxissoftware umtragen.
+    owner_role: Administration
+    performer: person
+    effect: internal
+  - id: kunden
+    name: Kunden informieren
+    description: Die betroffenen Kunden über die Stellvertretung informieren.
+    owner_role: Mandatsleitung
+    performer: agent_confirmed
+    effect: external
+  - id: erledigt
+    name: Übergeben
+    description: Alle Mandate haben eine aktive Mandatsleitung und Sachbearbeitung.
+    performer: person
+    effect: internal
+    resting: true
+
+- key: PROC-mandatsannahme
+  name: Neues Mandat eröffnen
+  owner_role: Partner
+  weisung: Weisung 01 Mandatsannahme
+  ausloeser: Auf Zuruf, wenn ein neuer Kunde anfragt.
+  trigger: {art: ereignis, wenn: "Anfrage eines neuen Kunden"}
+  description: >-
+    Kein Mandat ohne Identifikation des Kunden, Mandatsvereinbarung mit Honorarform und Zuteilung von
+    Mandatsleitung und Sachbearbeitung.
+  auftrag: |
+    Bereite die Annahme des genannten Kunden vor: prüfe, ob er oder sein Inhaber schon im Brain vorkommt, schlage
+    Leistungen und Honorarform nach vergleichbaren Mandaten der Branche vor, entwirf die Mandatsvereinbarung und
+    schlage Mandatsleitung und Sachbearbeitung nach Auslastung vor. Lege alles als Artefakt ab.
+  steps:
+  - id: pruefen
+    name: Kunde prüfen
+    description: Prüfen, ob der Kunde oder sein Inhaber schon bekannt ist, und die Angaben zur Identifikation zusammenstellen.
+    performer: agent
+    effect: internal
+  - id: angebot
+    name: Leistungen und Honorar vorschlagen
+    description: Leistungen und Honorarform nach vergleichbaren Mandaten vorschlagen.
+    performer: agent
+    effect: internal
+  - id: vereinbarung
+    name: Mandatsvereinbarung entwerfen
+    description: Die Mandatsvereinbarung nach Vorlage entwerfen.
+    produces: Entwurf der Mandatsvereinbarung
+    performer: agent_confirmed
+    effect: internal
+  - id: unterschrift
+    name: Unterzeichnen lassen
+    description: Die Vereinbarung dem Kunden senden und unterzeichnet zurückerhalten.
+    performer: person
+    effect: external
+  - id: eroeffnen
+    name: Mandat in der Praxissoftware eröffnen
+    description: Mandat, Mandatsleitung und Sachbearbeitung in der Praxissoftware erfassen.
+    owner_role: Administration
+    performer: person
+    effect: internal
+  - id: eroeffnet
+    name: Eröffnet
+    description: Das Mandat ist eröffnet und zugeteilt.
+    performer: person
+    effect: internal
+    resting: true
+
+- key: PROC-eintritt-mitarbeitende
+  name: Eintritt neue Mitarbeiterin oder neuer Mitarbeiter
+  owner_role: Administration
+  ausloeser: Auf Zuruf, sobald das Eintrittsdatum feststeht.
+  trigger: {art: ereignis, wenn: "Eintrittsdatum steht fest"}
+  description: >-
+    Wer neu anfängt, hat am ersten Tag ein Konto, die richtigen Zugriffe und eine Liste der Mandate, in die er
+    oder sie eingeführt wird. Zugriffe folgen der Rolle; niemand sieht mehr, als die Rolle vorsieht.
+  auftrag: |
+    Bereite den Eintritt der genannten Person vor: schlage nach ihrer Rolle die Zugriffsgruppen vor (wie bei den
+    Personen mit derselben Rolle), liste die Mandate, in die sie eingeführt werden soll, und schreibe den Plan für
+    die erste Woche. Lege alles als Artefakt ab. Richte nichts selbst ein.
+  steps:
+  - id: plan
+    name: Zugriffe und erste Woche vorschlagen
+    description: Zugriffsgruppen nach der Rolle vorschlagen und den Plan der ersten Woche schreiben.
+    produces: Vorschlag der Zugriffe und Wochenplan
+    performer: agent
+    effect: internal
+  - id: freigabe
+    name: Freigabe durch einen Partner
+    description: Ein Partner bestätigt Rolle und Zugriffe.
+    owner_role: Partner
+    performer: person
+    effect: internal
+  - id: konto
+    name: Konto und Zugriffe einrichten
+    description: Konto anlegen und den bestätigten Gruppen zuweisen.
+    performer: agent_confirmed
+    effect: internal
+  - id: begruessung
+    name: Begrüssung
+    description: Am ersten Tag begrüssen, Arbeitsplatz und Mandate zeigen.
+    performer: person
+    effect: internal
+    resting: true

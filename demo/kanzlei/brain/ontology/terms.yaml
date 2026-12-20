@@ -193,6 +193,10 @@ node_types:
   - {name: context, datatype: text}
   - {name: weisung, datatype: text}
   - {name: stand, datatype: date}
+  - {name: runnable, datatype: enum, enum_values: ['yes', 'no'], description: "Knovas kann den Ablauf ausführen."}
+  - {name: ausloeser, datatype: text, description: "Wann der Ablauf startet, in einem Satz."}
+  - {name: trigger, datatype: text, description: "Der Auslöser für die Plattform: Zeitplan (Tage, Zeit, für wen) oder Ereignis."}
+  - {name: auftrag, datatype: text, description: "Was Knovas tut, wenn der Ablauf startet."}
 
 - name: ProcessStep
   description: Ein Schritt einer Weisung, mit den Belegen, die er verlangt.
@@ -204,6 +208,8 @@ node_types:
   - {name: resting, datatype: enum, enum_values: ['yes', 'no']}
   - {name: produces, datatype: text}
   - {name: requires, datatype: text}
+  - {name: performer, datatype: enum, enum_values: [person, agent_confirmed, agent], description: "Wer den Schritt macht: ein Mensch, Knovas mit Freigabe, Knovas allein."}
+  - {name: effect, datatype: enum, enum_values: [internal, external, irreversible], description: "Wie weit der Schritt wirkt: in der Kanzlei, nach aussen, nicht zurücknehmbar."}
   - {name: exit_criteria, datatype: text}
 
 - name: Project
@@ -213,3 +219,9 @@ node_types:
   - {name: status, datatype: enum, enum_values: [active, archived], required: true}
   - {name: created_by, datatype: text, required: true}
   - {name: created_on, datatype: date}
+
+- name: Person
+  description: Eine Person mit Login (E-Mail), die Platform und KI-Chat nutzt; verweist auf ihren Mitarbeiter-Eintrag.
+  id_prefixes: ['^PERS-']
+  attributes:
+  - {name: email, datatype: text}

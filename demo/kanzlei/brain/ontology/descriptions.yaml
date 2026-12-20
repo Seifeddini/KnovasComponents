@@ -12,3 +12,4 @@ types:
   Begriff: {de: Begriff, en: Term, text: "Ein Begriff aus dem Kanzlei-ABC."}
   Process: {de: Weisung, en: Rule, text: "Eine Weisung der Kanzlei als Ablauf."}
   ProcessStep: {de: Schritt, en: Step, text: "Ein Schritt einer Weisung."}
+  Person: {de: Person, en: Person, text: "Login einer Mitarbeiterin oder eines Mitarbeiters."}
