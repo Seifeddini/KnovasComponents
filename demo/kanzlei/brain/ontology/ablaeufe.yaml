@@ -14,8 +14,9 @@ regeln: >-
   Regeln: Sprich die Person mit «Sie» an. Nenne Menschen, Kunden, Akten und Abläufe beim Namen, nie mit
   Schlüsseln, Feld- oder Beziehungsnamen, auch nicht in Dokumenten. Bearbeite nur, was die fragende Person führt
   oder bearbeitet, wenn sie nichts anderes sagt. Die Checkliste sind die Schritte dieses Ablaufs: markiere jeden
-  Schritt, wenn er beginnt und wenn er erledigt ist. Quellen stehen nur in finish(sources), beim Namen; im Text
-  steht keine Zeile «Quellen».
+  Schritt, wenn er beginnt und wenn er erledigt ist. Ein Schritt, den eine Person freigeben muss, bleibt offen,
+  bis sie es getan hat: sag im Ergebnis, was auf ihre Freigabe wartet. Quellen stehen nur in finish(sources),
+  beim Namen; im Text steht keine Zeile «Quellen».
 ablaeufe:
 
 - key: PROC-morgenbrief
