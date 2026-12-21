@@ -725,7 +725,7 @@ button.mp-head:hover .mp-head-hint, .mp-head[aria-current="true"] .mp-head-hint,
                           font-size: .75rem; font-weight: 600; }
 .chat-card .ki-choice-label { flex: 1; }
 .chat-card .ki-choice-tag { font-size: .72rem; color: var(--k-gray-500, #64748b); }
-.chat-card .ki-choice-own { cursor: text; }
+.chat-card .ki-choice-own { cursor: text; max-width: none; }   /* as wide as the choices above it (.ki-card form is capped) */
 .chat-card .ki-choice-own input { flex: 1; border: 0; outline: none; background: transparent; font: inherit; color: inherit; padding: 0; }
 .chat-card .ki-choice-send { flex: none; width: 1.9rem; height: 1.9rem; border-radius: 9px; border: 0; cursor: pointer;
                              background: #2859cd; color: #fff; font-size: .9rem; }
