@@ -3864,7 +3864,7 @@
     // firmly around them; a relation between two neighbours only leans them together, else they drag the chosen type
     // to the edge of the picture.
     const FOREGROUND_LINK = { rest: 1.2, stiffness: 0.06 };
-    const FOREGROUND_SIDE_LINK = { rest: 1.5, stiffness: 0.012 };
+    const FOREGROUND_SIDE_LINK = { rest: 1.5, stiffness: 0.03 };
     const FOREGROUND_GRAVITY = 0.02;      // the pull to the middle, per step and pixel
     const FOREGROUND_REACH_X = 0.4;       // the foreground's widest half, names included, as a share of the width
     const FOREGROUND_REACH_Y = 0.25;      // and its tallest half on screen, as a share of the height
