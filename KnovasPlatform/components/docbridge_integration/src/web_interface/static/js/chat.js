@@ -73,6 +73,7 @@
     // {today}, {overview} («Arbeit»), {processes} («Abläufe»), {process: key} (one process), {artifact: id}.
     var cur = null, listTimer = null, openTimer = null;
     var processesApi = root.getAttribute('data-processes-api'), morningApi = root.getAttribute('data-morning-api');
+    var demoResetApi = root.getAttribute('data-demo-reset-api');
     var meName = root.getAttribute('data-me-name') || '';
     var SIDE_MAX = 6;                       // rows per list on the left; the rest is behind «alle ansehen»
     var DUE_MAX = 3;                        // cards under «Wartet auf Sie» on «Heute»; the rest stands on «Arbeit»
@@ -966,7 +967,46 @@
         if (doneDay.length) {
             log.appendChild(group('Seit gestern fertig', doneDay.map(jobRow), 'td-sec'));
         }
+        if (demoResetApi) log.appendChild(demoFoot());
         scroller.scrollTop = lastTop;
+    }
+    // «Demo zurücksetzen» (demo installs only, AIC-E11): the person's own view starts again. The server stops their
+    // open threads, hides what came before and starts a fresh brief; the page then loads «Heute» anew. The state lives
+    // here, so a redraw of «Heute» while the person decides keeps the question standing.
+    var demoReset = { mode: 'idle', note: '' };          // idle | ask | busy
+    function demoFoot() {
+        var li = el('li', null, 'td-sec td-foot');
+        function redraw() { li.replaceWith(demoFoot()); }
+        if (demoReset.note) li.appendChild(el('p', demoReset.note, 'td-note td-bad'));
+        if (demoReset.mode === 'busy') {
+            li.appendChild(el('p', 'Wird zurückgesetzt …', 'td-foot-line pg-reading'));
+        } else if (demoReset.mode === 'ask') {
+            var row = el('div', null, 'td-foot-ask');
+            row.appendChild(el('span', 'Alles Bisherige ausblenden und mit einem frischen Morgenbrief neu beginnen?', 'td-foot-line'));
+            var acts = el('span', null, 'td-acts');
+            acts.appendChild(quiet('Zurücksetzen', function () {
+                demoReset.mode = 'busy'; demoReset.note = ''; redraw();
+                call('POST', demoResetApi, {}).then(function (r) {
+                    if (r.status === 200 && r.data.ok) {
+                        try {                            // this browser's own marks of the morning: unread again
+                            ['knovas.chat.brief', 'knovas.chat.seen'].forEach(function (k) { localStorage.removeItem(k); });
+                            Object.keys(localStorage).filter(function (k) { return k.indexOf('kn-mail-') === 0; })
+                                .forEach(function (k) { localStorage.removeItem(k); });
+                        } catch (e) { /* no storage */ }
+                        location.assign(location.pathname);
+                        return;
+                    }
+                    demoReset.mode = 'idle'; demoReset.note = 'Das Zurücksetzen hat nicht geklappt.';
+                    if (li.isConnected) redraw(); else if (cur && cur.today) drawToday(true);
+                });
+            }));
+            acts.appendChild(quiet('Abbrechen', function () { demoReset.mode = 'idle'; redraw(); }));
+            row.appendChild(acts);
+            li.appendChild(row);
+        } else {
+            li.appendChild(quiet('Demo zurücksetzen', function () { demoReset.mode = 'ask'; demoReset.note = ''; redraw(); }));
+        }
+        return li;
     }
     function openToday() {
         cur = { today: true, sig: null };

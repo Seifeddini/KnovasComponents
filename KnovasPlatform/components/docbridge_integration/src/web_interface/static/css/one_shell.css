@@ -582,6 +582,14 @@ button.mp-head:hover .mp-head-hint, .mp-head[aria-current="true"] .mp-head-hint,
 .td-link:hover { text-decoration: underline; }
 .td-note { margin: 0 2px .6rem; font-size: .86rem; line-height: 1.5; }
 .td-bad { color: #b91c1c; }
+/* «Demo zurücksetzen» at the foot of «Heute» (demo installs only) */
+.td-foot { margin-top: 2.6rem; padding-top: .9rem; border-top: 1px solid #e3e8f2; }
+.td-foot .td-link { color: #7a869b; font-weight: 500; }
+.td-foot .td-link:hover { color: #2859cd; }
+.td-foot-ask { display: flex; flex-wrap: wrap; align-items: baseline; gap: .4rem 1rem; }
+.td-foot-ask .td-acts { margin-inline-start: 0; }
+.td-foot-ask .td-link { color: #2859cd; font-weight: 550; }
+.td-foot-line { margin: 0; color: #56637a; font-size: .86rem; line-height: 1.5; }
 .td-brief-text { padding: 1.25rem 1.5rem; color: #16233b; font-size: .94rem; line-height: 1.62; }
 .td-brief-text > :first-child { margin-top: 0; }
 .td-brief-text > :last-child { margin-bottom: 0; }
