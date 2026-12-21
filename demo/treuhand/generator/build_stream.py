@@ -341,6 +341,17 @@ def build(today: dt.date):
                    "stunden_bisher": "3.5" if n else "1.5"},
                   [("auftrag_von", m["key"]), ("verantwortlich", f"MA-{m['sb']}")])
 
+    # Waiting for a partner: after the Nachkalkulation of the four loss mandates (Weisung 04) the partner decides
+    # on the new Pauschale. Two each, the partner is responsible, due in the coming days.
+    for n, mk in enumerate(("MDT-1001", "MDT-1003", "MDT-1002", "MDT-1004")):
+        m = mandate[int(mk[4:]) - 1001]
+        s.rec("auftrag", f"AUF-{mk[4:]}-Honoraranpassung-{today.year + 1}",
+              {"name": f"Honoraranpassung {today.year + 1} {m['firma']}", "art": "Honoraranpassung",
+               "jahr": str(today.year + 1), "schritt": "Entscheid Partner",
+               "zieltermin": d(today + dt.timedelta(days=1 + n)),
+               "stunden_bisher": "1.0"},
+              [("auftrag_von", mk), ("verantwortlich", f"MA-{('BS', 'CW')[n % 2]}")])
+
     for m in mandate:
         s.rec("mandat", m["key"], m["fields"], [("mandat_von", m["kunde"]), ("mandatsleitung", f"MA-{m['ml']}"),
                                                 ("sachbearbeitung", f"MA-{m['sb']}")])
