@@ -204,6 +204,8 @@ def build(today: dt.date, tag: dt.date | None = None):
               [("dokument_von", mk), ("erstellt_von", f"MA-{von}" if von else None)])
 
     orders = []
+    mwst_open_day = []                 # open MWST orders, written with the day's work
+    R2 = random.Random(11)             # their own dice, so the stream's stay as they are
     loss = {"MDT-1001": "Die Belege kamen in vier Tranchen, zuletzt im Juni; jede Tranche verlangte Umbuchungen.",
             "MDT-1002": "Zwei zusätzliche Lohnläufe für Aushilfen und eine Nachdeklaration der AHV.",
             "MDT-1003": "Kunde wechselte im März die Bank; 900 Buchungen doppelt importiert und korrigiert.",
@@ -243,15 +245,28 @@ def build(today: dt.date, tag: dt.date | None = None):
             if art.startswith("MWST"):
                 angefordert = dt.date(qy, q_last * 3, 1) + dt.timedelta(days=50)
             angefordert = min(angefordert, today - dt.timedelta(days=14))      # never asked for in the future
-            s.rec("auftrag", ok, {"name": f"{art} {jahr} {m['firma']}", "art": art.split(" ")[0], "jahr": jahr,
-                                  "periode": art.split(" ")[1] if art.startswith("MWST") else None,
-                                  "schritt": stp, "zieltermin": d(ziel),
-                                  "unterlagen_angefordert_am": d(angefordert),
-                                  "unterlagen_eingegangen_am": None if stp == "Unterlagen angefordert" else
-                                  d(min(angefordert + dt.timedelta(days=R.randint(5, 30)),
-                                        today - dt.timedelta(days=2))),      # never received in the future
-                                  "stunden_bisher": f"{std:.1f}"},
-                  [("auftrag_von", mk), ("verantwortlich", f"MA-{sb if sb != 'DW' else sb}")])
+            if art.startswith("MWST") and stp != "Abgerechnet":
+                # Open MWST work follows the day shown (mapping `demotag`): asked for 50 days ago, so the
+                # reminders of Weisung 03 are due, and to be filed within the extended deadline next week.
+                got = None if stp == "Unterlagen angefordert" else d(tag - dt.timedelta(days=R2.randint(4, 20)))
+                if got:
+                    R.randint(5, 30)           # the draw the stream's record made, so nothing after it shifts
+                mwst_open_day.append({"key": ok, "name": f"{art} {jahr} {m['firma']}", "art": "MWST",
+                                      "jahr": str(jahr), "periode": art.split(" ")[1], "schritt": stp,
+                                      "zieltermin": d(workday(tag, 6)), "stunden_bisher": f"{std:.1f}",
+                                      "mandat": mk, "verantwortlich": f"MA-{sb}",
+                                      "unterlagen_angefordert_am": d(tag - dt.timedelta(days=50)),
+                                      "unterlagen_eingegangen_am": got or ""})
+            else:
+              s.rec("auftrag", ok, {"name": f"{art} {jahr} {m['firma']}", "art": art.split(" ")[0], "jahr": jahr,
+                                    "periode": art.split(" ")[1] if art.startswith("MWST") else None,
+                                    "schritt": stp, "zieltermin": d(ziel),
+                                    "unterlagen_angefordert_am": d(angefordert),
+                                    "unterlagen_eingegangen_am": None if stp == "Unterlagen angefordert" else
+                                    d(min(angefordert + dt.timedelta(days=R.randint(5, 30)),
+                                          today - dt.timedelta(days=2))),      # never received in the future
+                                    "stunden_bisher": f"{std:.1f}"},
+                    [("auftrag_von", mk), ("verantwortlich", f"MA-{sb if sb != 'DW' else sb}")])
             orders.append((ok, m, art, stp))
             # time per person on the order (aggregated time entries)
             people = [sb, ml] + ([R.choice(SB)] if R.random() < .5 else [])
@@ -336,14 +351,14 @@ def build(today: dt.date, tag: dt.date | None = None):
     for ok in mwst_open[:5]:
         mk = "MDT-" + ok.split("-")[1]
         doc(f"DOK-{mk[4:]}-MWST-ER1", mk, f"Erinnerung MWST Q{q_last}.msg", "E-Mail",
-            dt.date(qy, q_last * 3, 1) + dt.timedelta(days=60),
+            today - dt.timedelta(days=20),
             f"Erste Erinnerung: Bitte senden Sie uns die Unterlagen für die MWST-Abrechnung Q{q_last} {qy}.", "NM")
 
     # The day's work (mapping `demotag`, not this stream, so it can follow the day shown in a minute): the budget
     # for next year, two mandates per Mandatsleitung, one of the two waiting for the Mandatsleitung's review; and
     # for each partner two decisions on a new Pauschale after the Nachkalkulation of the loss mandates (Weisung 04).
     # Due on the coming working days. Chosen without the random generator, so nothing else shifts.
-    tagesstand = []
+    tagesstand = list(mwst_open_day)
 
     def day_order(key, name, art, schritt, due, mk, who, stunden, eingegangen=True):
         tagesstand.append({"key": key, "name": name, "art": art, "jahr": str(tag.year + 1), "schritt": schritt,

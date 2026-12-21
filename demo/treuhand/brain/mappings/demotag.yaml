@@ -1,6 +1,6 @@
 id: demotag
 version: 1
-description: ontology/generated/tagesstand.json (../generator/build_stream.py --tag <Tag> --tagesstand) -> die Aufträge des Tages (Budget, Honoraranpassung), damit die Demo dem gezeigten Tag folgt.
+description: ontology/generated/tagesstand.json (../generator/build_stream.py --tag <Tag> --tagesstand) -> die Aufträge des Tages (offene MWST, Budget, Honoraranpassung), damit die Demo dem gezeigten Tag folgt.
 edit_policy: source_owned
 freshness:
   window: 30 d
@@ -19,6 +19,7 @@ emits:
   facts:
     art: {value: x.art, priority: 10}
     jahr: {value: x.jahr, priority: 10}
+    periode: {value: "x.periode || null", priority: 10}
     schritt: {value: x.schritt, priority: 10}
     zieltermin: {value: x.zieltermin, priority: 10}
     unterlagen_angefordert_am: {value: "x.unterlagen_angefordert_am || null", priority: 10}
