@@ -871,16 +871,16 @@
         map.appendChild(tools);
         var zoom = el('div', null, 'kl-zoom');
         [['+', 'Näher', function () { zoomAt(1.25); }], ['−', 'Weiter weg', function () { zoomAt(0.8); }],
-         ['⤢', 'Alles zeigen', function () { fitView(true); }]].forEach(function (z) {
+         ['⤢', 'Alles zeigen', function () { fitView(true); cam.moved = true; }]].forEach(function (z) {
             var b = button(z[0], 'kl-zoom-btn', z[2]); b.title = z[1]; b.setAttribute('aria-label', z[1]); zoom.appendChild(b);
         });
         map.appendChild(zoom);
         layMap();
-        if (!cam.set) fitView();
+        if (!cam.moved) fitView();          // fitted anew until the person moves: the Brain's sites come after the first drawing
     }
     /* Moving and zooming the map (Siran, 20 Dec 2026: «a map we can move through and zoom in or out»). The world and
        the galaxy share one transform about the same origin, so the lines keep meeting the galaxy. */
-    var cam = { x: 0, y: 0, z: 1, set: false }, moving = 0, coreX = 0;
+    var cam = { x: 0, y: 0, z: 1, moved: false }, moving = 0, coreX = 0;
     function applyView() {
         stage.style.setProperty('--kl-px', cam.x + 'px'); stage.style.setProperty('--kl-py', cam.y + 'px');
         stage.style.setProperty('--kl-z', cam.z.toFixed(4));
@@ -892,7 +892,7 @@
         var o = origin(), z = Math.max(0.3, Math.min(2.5, cam.z * f));
         qx = qx === undefined ? map.clientWidth / 2 : qx; qy = qy === undefined ? map.clientHeight / 2 : qy;
         var px = o[0] + (qx - o[0] - cam.x) / cam.z, py = o[1] + (qy - o[1] - cam.y) / cam.z;   // the world point under q
-        cam.x = qx - o[0] - z * (px - o[0]); cam.y = qy - o[1] - z * (py - o[1]); cam.z = z; cam.set = true;
+        cam.x = qx - o[0] - z * (px - o[0]); cam.y = qy - o[1] - z * (py - o[1]); cam.z = z; cam.moved = true;
         applyView();
     }
     function fitView(all) {
@@ -902,7 +902,9 @@
         Array.prototype.forEach.call(world.querySelectorAll('.kl-col, .kl-behind > *, .kl-sources > *, .kl-core'), function (n) {
             var r = { l: n.offsetLeft, t: n.offsetTop, w: n.offsetWidth, h: n.offsetHeight };
             if (n.classList.contains('kl-col')) r.t -= r.h / 2;                  // centred by a transform
-            if (n.classList.contains('kl-core')) { r.l -= r.w / 2; r.t -= r.h / 2; }
+            if (n.classList.contains('kl-core')) {                               // the galaxy as drawn, wider than its box
+                r.l -= r.w * GALAXY[0]; r.t -= r.h * GALAXY[1]; r.w *= 2 * GALAXY[0]; r.h *= 2 * GALAXY[1];
+            }
             x0 = Math.min(x0, r.l); x1 = Math.max(x1, r.l + r.w); y0 = Math.min(y0, r.t); y1 = Math.max(y1, r.t + r.h);
             if (!n.classList.contains('kl-col-out')) toBrain = Math.max(toBrain, r.l + r.w);
         });
@@ -914,10 +916,11 @@
         if (!all && fit < FIRST_ZOOM) { right = toBrain; fit = fitTo(toBrain); }
         var o = origin(), z = Math.max(all ? 0.3 : FIRST_ZOOM, fit);
         var cx = z > fit ? x0 + (w / 2 - 20) / z : (x0 + right) / 2, cy = (y0 + y1) / 2;
-        cam.z = z; cam.x = w / 2 - o[0] - z * (cx - o[0]); cam.y = h / 2 + 20 - o[1] - z * (cy - o[1]); cam.set = true;
+        cam.z = z; cam.x = w / 2 - o[0] - z * (cx - o[0]); cam.y = h / 2 + 20 - o[1] - z * (cy - o[1]);
         applyView();
     }
     var FIRST_ZOOM = 0.5;   // the first view's least zoom: below it the cards' names cannot be read
+    var GALAXY = [0.66, 0.63];   // how far the drawn galaxy reaches from its centre, in its box's width and height
     map.addEventListener('wheel', function (ev) {
         if (!onMap()) return;
         ev.preventDefault();
@@ -929,7 +932,7 @@
         ev.preventDefault();
         var sx = ev.clientX, sy = ev.clientY, bx = cam.x, by = cam.y;
         map.setPointerCapture(ev.pointerId); map.classList.add('is-dragging');
-        var move = function (e) { cam.x = bx + e.clientX - sx; cam.y = by + e.clientY - sy; cam.set = true; applyView(); };
+        var move = function (e) { cam.x = bx + e.clientX - sx; cam.y = by + e.clientY - sy; cam.moved = true; applyView(); };
         var up = function () { map.removeEventListener('pointermove', move); map.removeEventListener('pointerup', up);
                                map.removeEventListener('pointercancel', up); map.classList.remove('is-dragging'); };
         map.addEventListener('pointermove', move); map.addEventListener('pointerup', up); map.addEventListener('pointercancel', up);
@@ -1045,7 +1048,8 @@
             t.textContent = f.site.sub; svg.appendChild(t);
         });
     }
-    if (window.ResizeObserver) new ResizeObserver(layMap).observe(stage); else window.addEventListener('resize', layMap);
+    function relayout() { layMap(); if (onMap() && !cam.moved) fitView(); }
+    if (window.ResizeObserver) new ResizeObserver(relayout).observe(stage); else window.addEventListener('resize', relayout);
 
     // What needs a look, and what the Brain knows but nobody connected: behind one button, so the map stays a map.
     // Green only when every connection reports online; anything else is counted, and a click says what it is.
