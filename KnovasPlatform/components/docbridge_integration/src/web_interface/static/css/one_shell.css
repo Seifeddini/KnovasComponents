@@ -277,7 +277,7 @@ button.kl-part:hover { transform: translateY(-2px); box-shadow: 0 12px 26px rgba
 @media (prefers-reduced-motion: reduce) { .chat-on-stage .sc-head, .chat-on-stage .chat-scroll { animation: none; } }
 
 /* The way in: the galaxy falls back, then the parts come from their side and the lines reach for the middle. */
-.is-entering .kl-col h2, .is-entering .kl-part, .is-entering .kl-add { animation: kl-left 620ms var(--kl-ease) backwards;
+.is-entering .kl-col h2, .is-entering .kl-part, .is-entering .kl-src, .is-entering .kl-add { animation: kl-left 620ms var(--kl-ease) backwards;
     animation-delay: calc(260ms + var(--i, 0) * 60ms); }
 .is-entering .kl-list { margin-inline: -80px; padding-inline: 80px; }   /* room to fly in: a list that scrolls clips */
 .is-entering .kl-col-out h2, .is-entering .kl-col-out .kl-part, .is-entering .kl-col-out .kl-add { animation-name: kl-right; }
@@ -582,6 +582,14 @@ button.mp-head:hover .mp-head-hint, .mp-head[aria-current="true"] .mp-head-hint,
 .td-link:hover { text-decoration: underline; }
 .td-note { margin: 0 2px .6rem; font-size: .86rem; line-height: 1.5; }
 .td-bad { color: #b91c1c; }
+/* «Demo zurücksetzen» at the foot of «Heute» (demo installs only) */
+.td-foot { margin-top: 2.6rem; padding-top: .9rem; border-top: 1px solid #e3e8f2; }
+.td-foot .td-link { color: #7a869b; font-weight: 500; }
+.td-foot .td-link:hover { color: #2859cd; }
+.td-foot-ask { display: flex; flex-wrap: wrap; align-items: baseline; gap: .4rem 1rem; }
+.td-foot-ask .td-acts { margin-inline-start: 0; }
+.td-foot-ask .td-link { color: #2859cd; font-weight: 550; }
+.td-foot-line { margin: 0; color: #56637a; font-size: .86rem; line-height: 1.5; }
 .td-brief-text { padding: 1.25rem 1.5rem; color: #16233b; font-size: .94rem; line-height: 1.62; }
 .td-brief-text > :first-child { margin-top: 0; }
 .td-brief-text > :last-child { margin-bottom: 0; }
@@ -869,6 +877,15 @@ textarea.art-title { overflow: hidden; resize: none; line-height: 1.3; }
 .kl-world .kl-col { max-height: none; }
 .kl-world .kl-list { overflow: visible; }
 .kl-behind > .kl-part { position: absolute; width: var(--kl-col, 230px); }
+/* The systems a site's components read (the hierarchy's leaves): small, quiet, named in full. */
+.kl-sources > .kl-src { position: absolute; width: 132px; box-sizing: border-box; padding: 6px 10px; border: 1px solid rgba(40, 89, 205, .22);
+                        border-radius: 10px; background: #f4f7fd; color: #16233b; font-size: .74rem; font-weight: 560; line-height: 1.25;
+                        overflow-wrap: anywhere; }
+/* On the inputs' side a card says where it stands (site, registry, Brain): on two lines rather than cut. */
+.kl-world .kl-col-in .kl-part .kl-text > span:not(.visually-hidden), .kl-behind > .kl-part .kl-text > span:not(.visually-hidden) {
+    white-space: normal; overflow-wrap: anywhere; }
+.kl-sources > .kl-src.kl-is-wait { border-style: dashed; color: #64748b; }
+.kl-edge.kl-source { stroke: #8c97b1; }
 .kl-siteslot { display: flex; flex-direction: column; justify-content: center; flex: none; padding-top: 26px; box-sizing: border-box; margin: 8px 0; }
 .kl-site-frame { fill: rgba(255, 255, 255, .55); stroke: rgba(40, 89, 205, .35); stroke-width: 1.2; stroke-dasharray: 5 5; }
 .kl-site-name { font-size: 12px; font-weight: 650; fill: #16233b; }

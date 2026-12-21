@@ -25,7 +25,7 @@ from typing import Any, Callable, Dict, Optional
 
 from flask import Flask, abort, jsonify, render_template, request
 
-from agents_view import view_enabled
+from agents_view import demo_reset, view_enabled
 from agents_view.client import AgentsClient, thread_path
 from agents_view.approved_writes import ApprovedWrites, CoreGraph, card_changes
 from agents_view.people import PersonDirectory, projects_of
@@ -157,7 +157,11 @@ def install_agents_view(app: Flask, *, gate: Any, api_client: Any, tokens: Any,
             logger.warning("KI-Threads: persons unreadable (%s)", type(exc).__name__)
             return None
 
-    def relay(method: str, path: str, template: str, *, body=None, params=None, admin: bool = False):
+    def relay(method: str, path: str, template: str, *, body=None, params=None, admin: bool = False,
+              mark: Optional[str] = None, shape: Optional[Callable[[Any], Any]] = None):
+        """One call as the person. ``mark`` (a demo reset's token) is put into the ETag the browser gets and taken
+        off what it sends back, so a validator from before the reset never earns a 304; ``shape`` changes a 2xx
+        payload before it is answered (the reset's filter)."""
         user = person_or_404()
         key = person_key(user)
         if key is None:
@@ -165,8 +169,15 @@ def install_agents_view(app: Flask, *, gate: Any, api_client: Any, tokens: Any,
         if admin and not is_admin(user):
             abort(404)
         token = tokens.caller(subject=str(user.id), person=key, admin=admin)
+        sent = request.headers.get("If-None-Match")
+        if mark is not None:
+            from agents_view.demo_reset import mark_etag, unmark_etag
+
+            sent = unmark_etag(sent, mark)
         status, payload, etag = agents.call(method, path, token=token, body=body, params=params,
-                                            etag=request.headers.get("If-None-Match"), template=template)
+                                            etag=sent, template=template)
+        if mark is not None:
+            etag = mark_etag(etag, mark)
         if status == 304:
             resp = app.response_class(status=304)
             if etag:
@@ -177,6 +188,8 @@ def install_agents_view(app: Flask, *, gate: Any, api_client: Any, tokens: Any,
         if status >= 400:
             reason = (payload or {}).get("reason") if isinstance(payload, dict) else None
             return jsonify({"reason": reason or "refused", "text": REASONS_DE.get(reason or "", GENERIC_DE)}), status
+        if shape is not None and payload is not None:
+            payload = shape(payload)
         resp = jsonify(payload if payload is not None else {})
         resp.status_code = status
         if etag:
@@ -218,7 +231,35 @@ def install_agents_view(app: Flask, *, gate: Any, api_client: Any, tokens: Any,
     @app.route("/ki-threads/api/threads", methods=["GET"], endpoint="ki_threads_list")
     def list_threads():
         params = {k: request.args[k] for k in ("state", "project") if request.args.get(k)}
-        return relay("GET", "/threads", "/threads", params=params or None)
+        return relay("GET", "/threads", "/threads", params=params or None, **demo_view("threads"))
+
+    def demo_view(field: str) -> Dict[str, Any]:
+        """While the demo reset is on and the person has reset: the list's filter and the ETag token (relay's
+        ``shape`` and ``mark``). Nothing otherwise, and nothing when the time is not readable (the list shows all)."""
+        if not demo_reset.enabled(environ):
+            return {}
+        user = person_or_404()
+        try:
+            conn = connect()
+            try:
+                since = demo_reset.reset_time(conn, user.id)
+            finally:
+                conn.close()
+        except Exception as exc:  # noqa: BLE001 - a demo aid: the list then shows everything
+            logger.warning("Demo reset: time unreadable (%s)", type(exc).__name__)
+            return {}
+        if since is None:
+            return {}
+
+        def shape(payload):
+            if isinstance(payload, dict) and isinstance(payload.get(field), list):
+                payload = {**payload, field: demo_reset.visible(payload[field], since)}
+                if field == "threads" and "waiting" in payload:
+                    payload["waiting"] = sum(1 for t in payload["threads"]
+                                             if isinstance(t, dict) and t.get("state") == "waiting")
+            return payload
+
+        return {"shape": shape, "mark": demo_reset.stamp(since)}
 
     def start_relayed(out: Dict[str, Any]):
         """Relay a start and, on 201, record (thread, account, person) and sign its grant at once (S13)."""
@@ -450,7 +491,7 @@ def install_agents_view(app: Flask, *, gate: Any, api_client: Any, tokens: Any,
     state = {"agents": agents, "directory": directory, "grant_job": job, "starts": starts, "relay": relay,
              "person_or_404": person_or_404, "person_key": person_key, "is_admin": is_admin, "json_body": json_body,
              "grant_now": grant_now, "start_relayed": start_relayed, "tokens": tokens, "api_client": api_client,
-             "uuid": _uuid, "connect": connect, "load_draft": load_draft,
+             "uuid": _uuid, "connect": connect, "load_draft": load_draft, "demo_view": demo_view,
              "brain_writes": lambda key: ApprovedWrites(CoreGraph(api_client), writer=key)}
     app.extensions["agents_view"] = state
     # The AI center chat (SS-1242 E11 M1, C7-C10): only with its own switch, on top of this view.
@@ -461,4 +502,8 @@ def install_agents_view(app: Flask, *, gate: Any, api_client: Any, tokens: Any,
     from web_interface.morning_routes import install_morning
 
     install_morning(app, state, environ=environ)
+    # «Demo zurücksetzen» (AIC-E11): only with its own switch, on top of the chat (and the morning start, if on).
+    from web_interface.demo_reset_routes import install_demo_reset
+
+    install_demo_reset(app, state, environ=environ)
     return state

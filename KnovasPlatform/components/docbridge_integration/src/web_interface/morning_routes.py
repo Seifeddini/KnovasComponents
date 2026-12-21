@@ -128,6 +128,7 @@ def install_morning(app: Flask, view: Dict[str, Any], *, environ=None) -> Option
 
     job = morning.MorningJob(connect=connect, round_=one_round)
     job.start()
-    state = {"job": job, "round": one_round, "done": done}
+    # the demo reset starts a fresh brief through the same start as the button (demo_reset_routes)
+    state = {"job": job, "round": one_round, "done": done, "start": start, "today_of": today_of}
     view["morning"] = state
     return state

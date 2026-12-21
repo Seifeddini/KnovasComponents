@@ -27,7 +27,7 @@
 {% else %}
 <div class="chat" data-chat data-csrf="{{ csrf_token }}" data-admin="{{ 'true' if chat_is_admin else 'false' }}"
      data-api="{{ url_for('chat_threads') }}" data-threads-api="{{ url_for('ki_threads_list') }}"
-     data-projects-api="{{ url_for('chat_projects') }}" data-models-api="{{ url_for('chat_models') }}" data-artifacts-api="{{ url_for('chat_artifacts') }}" data-overview-api="/builder/api/overview" data-search-api="/api/search" data-processes-api="/chat/api/processes"{% if has_morning %} data-morning-api="/chat/api/morgenbrief"{% endif %} data-me-name="{{ me_name }}"{% if has_inbox %} data-inbox-api="/chat/api/inbox"{% endif %}{% if chat_welcome %} data-chat-welcome="{{ chat_welcome }}"{% endif %}>
+     data-projects-api="{{ url_for('chat_projects') }}" data-models-api="{{ url_for('chat_models') }}" data-artifacts-api="{{ url_for('chat_artifacts') }}" data-overview-api="/builder/api/overview" data-search-api="/api/search" data-processes-api="/chat/api/processes"{% if has_morning %} data-morning-api="/chat/api/morgenbrief"{% endif %} data-me-name="{{ me_name }}"{% if has_inbox %} data-inbox-api="/chat/api/inbox"{% endif %}{% if chat_welcome %} data-chat-welcome="{{ chat_welcome }}"{% endif %}{% if has_demo_reset %} data-demo-reset-api="{{ url_for('chat_demo_reset') }}"{% endif %}>
     <header class="shell-top">
         <a class="chat-brand" href="/chat" aria-label="Knovas">
             <img src="{{ url_for('static', filename='img/knovas-logo.svg') }}" alt="Knovas" width="96" height="13">

@@ -211,6 +211,12 @@ class TestStart:
         agents = Agents(threads=[{"id": "t-today", "title": None, "goal": "Morgenbrief 21.12.2026\n\nPerson: …"}])
         assert start(brain, agents) == {"outcome": "exists", "thread": "t-today"} and agents.posted == []
 
+    def test_of_several_briefs_of_the_day_the_newest_counts(self):               # 21 Dec 2026: a brief written again
+        brain = Brain(projects=[("PROJ-mb", "PERS-anna", "active", "Morgenbrief")])
+        agents = Agents(threads=[{"id": "t-first", "title": "Morgenbrief 21.12.2026", "created_at": "2026-12-21T06:00:36Z"},
+                                 {"id": "t-again", "title": "Morgenbrief 21.12.2026", "created_at": "2026-12-21T07:50:00Z"}])
+        assert start(brain, agents) == {"outcome": "exists", "thread": "t-again"}
+
     def test_a_project_the_service_cannot_read_yet_is_asked_again(self):         # 20 Dec 2026: 403 right after writing it
         agents = Agents()
         agents.refuse_first = 2

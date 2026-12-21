@@ -209,13 +209,20 @@ def brief_of_day(agents: AgentsClient, token: str, project: str, day: date) -> O
     if status != 200 or not isinstance(payload, dict):
         raise LookupError(f"threads unreadable ({status})")
     wanted = title_for(day)
+    found = []
     for t in payload.get("threads") or []:
         if not isinstance(t, dict) or not t.get("id"):
             continue
         # The list carries the title only once the service has cut it; the goal's first line is there at once.
         if str(t.get("title") or "").startswith(wanted) or str(t.get("goal") or "").lstrip().startswith(wanted):
-            return str(t["id"])
-    return None
+            found.append(t)
+    if not found:
+        return None
+    # A brief written again («neu schreiben», a demo reset) leaves the day with several: the newest counts,
+    # whatever order the list comes in. Without a creation time the list's first stays the answer.
+    newest = max(found, key=lambda t: str(t.get("created_at") or "")) if all(t.get("created_at") for t in found) \
+        else found[0]
+    return str(newest["id"])
 
 
 def start_for(user: Any, *, day: date, api_client: Any, agents: AgentsClient, tokens: Any, directory: Any,

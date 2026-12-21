@@ -453,6 +453,14 @@ Cost and model stand under a job's «Details» for administrators only.
 accounts that have signed in. Without that process in the Brain nothing starts. A person can also ask for it on
 «Heute» («Jetzt schreiben»); `POST /chat/api/morgenbrief/alle` starts everyone's (administrators).
 
+`PLATFORM_DEMO_RESET_ENABLED=true` (demo installs only) shows «Demo zurücksetzen» at the foot of «Heute»: the
+signed-in person's open threads are stopped, their lists leave out everything created before that moment, and a
+fresh morning brief starts. Nothing is deleted and the Brain is not touched; a showing's approved Brain writes stay.
+
+A thread grant names the thread's own agent: the project chat runs as `AGENT-knovas-orchestrator`, every other thread
+as `AGENT-knovas-thread-runtime`. Both must be registered with the tenant's agent rights before
+`AGENTS_GRANTS_REQUIRED` goes on, or the chat's own reads are refused.
+
 `PLATFORM_ORCH_GRANTS_ENABLED=true` lets the grant job also sign for the threads the project chat starts (DEC-0102 D10):
 only when the thread's row, read back as the person, names a thread this Platform started for the same account and
 person. Off, those threads wait for a grant and give up after 20 minutes. The Agents service must run the E8 and E11
