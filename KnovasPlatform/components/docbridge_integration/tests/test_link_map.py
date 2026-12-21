@@ -111,6 +111,18 @@ class TestTheSite:
         assert [(f["peer"], f["status"]) for f in behind["jira"]["reads"]] == [("Jira Cloud", "planned")]
         assert [(f["peer"], f["status"]) for f in behind["jira"]["to_link"]] == [("Knovas Link · knovas-hq", "live")]
 
+    def test_each_flow_names_its_systems_one_by_one(self):
+        # The page draws each system once, as a node of its own: it needs the names apart, not the joined text.
+        nodes = {**NODES, "sys-ks": ("Kanzleisoftware, Version 7", "System"), "f7": ("Akten", "DataFlow"),
+                 "f8": ("Fristen", "DataFlow")}
+        edges = EDGES + [("f7", "sys-ks", "flows_from"), ("f7", "s-sync", "flows_to"),
+                         ("f8", "sys-ks", "flows_from"), ("f8", "sys-gh", "flows_from"), ("f8", "s-sync", "flows_to")]
+        sync = {b["kind"]: b for b in read_link_map(FakeGraph(nodes, edges))["sites"][0]["behind"]}["sync_component"]
+        assert {f["name"]: f["peers"] for f in sync["reads"]} == {
+            "The sync component reads GitHub": ["GitHub"], "Akten": ["Kanzleisoftware, Version 7"],
+            "Fristen": ["GitHub", "Kanzleisoftware, Version 7"]}
+        assert sync["to_link"][0]["peers"] == ["Knovas Link · knovas-hq"]
+
     def test_what_the_link_sends_on(self):
         sends = read_link_map(FakeGraph())["sites"][0]["sends"]
         assert [(f["peer"], f["status"], f["notes"]) for f in sends] == [

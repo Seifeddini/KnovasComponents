@@ -657,10 +657,22 @@
         if (kind === 'knovas_link') return link;
         return all.filter(function (c) { return c.kind === kind && (link && c.parent_id ? c.parent_id === link.id : named(c)); })[0] || null;
     }
+    // The systems a component reads, each once, however many flows it reads from it; live when one of them is.
+    function readSystems(b) {
+        var out = [], at = {};
+        b.reads.forEach(function (f) {
+            (f.peers || [f.peer]).forEach(function (name) {
+                if (!name) return;
+                if (!at[name]) { at[name] = { name: name, live: false, flows: [] }; out.push(at[name]); }
+                at[name].live = at[name].live || f.status === 'live'; at[name].flows.push(f.name);
+            });
+        });
+        return out;
+    }
     function behindWhat(b) {
-        var live = b.reads.filter(function (f) { return f.status === 'live'; });
-        if (live.length) return 'liest ' + live.map(function (f) { return f.peer; }).join(', ');
-        return b.reads.length ? 'liest noch nichts (geplant: ' + b.reads.map(function (f) { return f.peer; }).join(', ') + ')' : 'liest noch keine Quelle';
+        var sys = readSystems(b), live = sys.filter(function (x) { return x.live; }), names = function (l) { return l.map(function (x) { return x.name; }).join(', '); };
+        if (live.length) return 'liest ' + names(live);
+        return sys.length ? 'liest noch nichts (geplant: ' + names(sys) + ')' : 'liest noch keine Quelle';
     }
     function sitePart(site) {
         var row = siteRow(site, 'knovas_link');
@@ -729,8 +741,8 @@
             site.behind.forEach(function (b) {
                 var r = siteRow(site, b.kind);
                 if (r) { placed[r.id] = true; sources.forEach(function (s) { if (s.component === r.id) used[s.key] = true; }); }
-                kids.push({ name: KIND_NAME[b.kind] || b.name, child: true, kind: 'backend', joined: true,
-                            state: r ? STATE[r.state] || 'off' : 'wait', sub: behindWhat(b) + (r ? '' : ' · nicht registriert'),
+                kids.push({ name: KIND_NAME[b.kind] || b.name, child: true, kind: 'backend', joined: true, systems: readSystems(b),
+                            state: r ? STATE[r.state] || 'off' : 'wait', sub: (r ? '' : 'nicht registriert · ') + behindWhat(b),   // the state first: it is what a cut line must keep
                             open: function () { if (r) go('#builder/indexierung/zustand/reg-' + r.id); else siteCard(site); } });
             });
             regChildren(row).forEach(function (c) { kids.push(regPart(c, true)); });
@@ -828,6 +840,21 @@
             if (!p.site) return;
             p.kids.forEach(function (k) { var n = partNode(k, 0); n.klPart = k; n.klSite = p; behind.appendChild(n); });
         });
+        // The systems those components read, as the Brain names them: the hierarchy's leaves, one node per system and
+        // site, left of the components, with an edge into each component that reads it.
+        var srcs = el('div', null, 'kl-sources'); world.appendChild(srcs);
+        Array.prototype.forEach.call(behind.children, function (n) {
+            (n.klPart.systems || []).forEach(function (x) {
+                var s = Array.prototype.filter.call(srcs.children, function (m) { return m.klSite === n.klSite && m.klName === x.name; })[0];
+                if (!s) {
+                    s = el('div', null, 'kl-src kl-is-' + (x.live ? 'ok' : 'wait')); s.klSite = n.klSite; s.klName = x.name; s.klReads = [];
+                    s.appendChild(el('span', x.name)); srcs.appendChild(s);
+                }
+                if (x.live) s.className = 'kl-src kl-is-ok';
+                s.klReads.push({ card: n, live: x.live });
+                s.title = x.name + ' · gelesen von ' + s.klReads.length + (s.klReads.length === 1 ? ' Komponente' : ' Komponenten');
+            });
+        });
         var core = button('', 'kl-core', function () { if (brainSrc) go('#brain'); });
         core.setAttribute('aria-label', 'Brain öffnen'); core.title = 'Brain öffnen'; core.disabled = !brainSrc;
         core.appendChild(el('span', p1 ? p1.name : 'Brain')); world.appendChild(core);
@@ -844,7 +871,7 @@
         map.appendChild(tools);
         var zoom = el('div', null, 'kl-zoom');
         [['+', 'Näher', function () { zoomAt(1.25); }], ['−', 'Weiter weg', function () { zoomAt(0.8); }],
-         ['⤢', 'Alles zeigen', function () { fitView(); }]].forEach(function (z) {
+         ['⤢', 'Alles zeigen', function () { fitView(true); }]].forEach(function (z) {
             var b = button(z[0], 'kl-zoom-btn', z[2]); b.title = z[1]; b.setAttribute('aria-label', z[1]); zoom.appendChild(b);
         });
         map.appendChild(zoom);
@@ -868,18 +895,20 @@
         cam.x = qx - o[0] - z * (px - o[0]); cam.y = qy - o[1] - z * (py - o[1]); cam.z = z; cam.set = true;
         applyView();
     }
-    function fitView() {
+    function fitView(all) {
         var w = map.clientWidth, h = map.clientHeight, world = map.querySelector('.kl-world');
         if (!w || !h || !world) return;
         var x0 = w, x1 = 0, y0 = h, y1 = 0;
-        Array.prototype.forEach.call(world.querySelectorAll('.kl-col, .kl-behind > *, .kl-core'), function (n) {
+        Array.prototype.forEach.call(world.querySelectorAll('.kl-col, .kl-behind > *, .kl-sources > *, .kl-core'), function (n) {
             var r = { l: n.offsetLeft, t: n.offsetTop, w: n.offsetWidth, h: n.offsetHeight };
             if (n.classList.contains('kl-col')) r.t -= r.h / 2;                  // centred by a transform
             if (n.classList.contains('kl-core')) { r.l -= r.w / 2; r.t -= r.h / 2; }
             x0 = Math.min(x0, r.l); x1 = Math.max(x1, r.l + r.w); y0 = Math.min(y0, r.t); y1 = Math.max(y1, r.t + r.h);
         });
-        var o = origin(), z = Math.max(0.6, Math.min(1, (w - 40) / (x1 - x0), (h - 120) / (y1 - y0)));
-        var cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+        // «Alles zeigen» shows all of it; the first view keeps the cards readable and, when that is too wide, starts
+        // at the left, where the hierarchy is: from the systems over the components and Link to the Brain.
+        var o = origin(), fit = Math.min(1, (w - 40) / (x1 - x0), (h - 120) / (y1 - y0)), z = Math.max(all ? 0.3 : 0.6, fit);
+        var cx = z > fit ? x0 + (w / 2 - 20) / z : (x0 + x1) / 2, cy = (y0 + y1) / 2;
         cam.z = z; cam.x = w / 2 - o[0] - z * (cx - o[0]); cam.y = h / 2 + 20 - o[1] - z * (cy - o[1]); cam.set = true;
         applyView();
     }
@@ -899,22 +928,37 @@
                                map.removeEventListener('pointercancel', up); map.classList.remove('is-dragging'); };
         map.addEventListener('pointermove', move); map.addEventListener('pointerup', up); map.addEventListener('pointercancel', up);
     });
-    // The cards behind a Link: in a column left of the input column, centred on their Link's height.
+    // The cards behind a Link: in a column left of the input column, centred on their Link's height; the systems they
+    // read in a narrower column left of them, each beside the components that read it.
     function layBehind() {
-        var colm = map.querySelector('.kl-col-in'), behind = map.querySelector('.kl-behind');
+        var colm = map.querySelector('.kl-col-in'), behind = map.querySelector('.kl-behind'), srcs = map.querySelector('.kl-sources');
         if (!colm || !behind) return;
-        var list = colm.querySelector('.kl-list'), x = colm.offsetLeft - colm.offsetWidth - 90, groups = new Map();
+        var list = colm.querySelector('.kl-list'), x = colm.offsetLeft - colm.offsetWidth - BEHIND_GAP, groups = new Map(), leaves = new Map();
         Array.prototype.forEach.call(behind.children, function (n) { var g = groups.get(n.klSite) || []; g.push(n); groups.set(n.klSite, g); });
-        var total = function (g) { return g.reduce(function (s, k) { return s + k.offsetHeight + 12; }, -12); };
+        Array.prototype.forEach.call(srcs ? srcs.children : [], function (n) { var g = leaves.get(n.klSite) || []; g.push(n); leaves.set(n.klSite, g); });
+        var total = function (g, gap) { return (g || []).reduce(function (s, k) { return s + k.offsetHeight + gap; }, -gap); };
         var slots = Array.prototype.filter.call(list.children, function (n) { return groups.has(n.klPart); });
-        slots.forEach(function (n) { n.style.minHeight = (total(groups.get(n.klPart)) + SLOT_HEAD + 10) + 'px'; });   // first all heights
+        slots.forEach(function (n) {                                                                      // first all heights
+            n.style.minHeight = (Math.max(total(groups.get(n.klPart), 12), total(leaves.get(n.klPart), SRC_STEP)) + SLOT_HEAD + 10) + 'px';
+        });
         var top = colm.offsetTop - colm.offsetHeight / 2 + list.offsetTop;
         slots.forEach(function (n) {
-            var g = groups.get(n.klPart), y = top + n.offsetTop + SLOT_HEAD + (n.offsetHeight - SLOT_HEAD - total(g)) / 2;
+            var g = groups.get(n.klPart), y0 = top + n.offsetTop + SLOT_HEAD, room = n.offsetHeight - SLOT_HEAD, y = y0 + (room - total(g, 12)) / 2;
             g.forEach(function (k) { k.style.left = x + 'px'; k.style.top = y + 'px'; k.klLink = n; y += k.offsetHeight + 12; });
+            // Each system wants the middle of the cards that read it; in that order, pushed apart so none overlap,
+            // and the whole column moved back inside the site.
+            var l = (leaves.get(n.klPart) || []).map(function (s) {
+                var ys = s.klReads.map(function (r) { return r.card.offsetTop + r.card.offsetHeight / 2; });
+                return { n: s, want: ys.reduce(function (a, b) { return a + b; }, 0) / ys.length - s.offsetHeight / 2 };
+            }).sort(function (a, b) { return a.want - b.want; });
+            var at = -Infinity;
+            l.forEach(function (s) { s.y = Math.max(s.want, at); at = s.y + s.n.offsetHeight + SRC_STEP; });
+            var shift = l.length ? Math.min(0, y0 + room - (at - SRC_STEP)) : 0;
+            shift = l.length ? Math.max(shift, y0 - l[0].y) : 0;
+            l.forEach(function (s) { s.n.style.left = (x - SRC_W - SRC_GAP) + 'px'; s.n.style.top = (s.y + shift) + 'px'; });
         });
     }
-    var SLOT_HEAD = 26;   // room for the site's name above its cards
+    var SLOT_HEAD = 26, BEHIND_GAP = 90, SRC_W = 132, SRC_GAP = 56, SRC_STEP = 8;   // room for the site's name; the leaves' column
     // The galaxy's size and place (the frame itself keeps its full size) and the lines to it.
     function layMap() {
         var w = map.clientWidth, h = map.clientHeight;
@@ -922,8 +966,8 @@
         // The map is laid out at its own size (cards readable at 100 %), not squeezed into the window; one moves and
         // zooms to see the rest. Left to right: what is behind a Link, the inputs, the Brain, the outputs.
         var col = 250, gap = 90, reach = 130, across = Math.max(260, Math.min(440, h * 0.54));
-        var hasBehind = !!map.querySelector('.kl-behind > *');
-        var inLeft = 34 + (hasBehind ? col + gap : 0), cx = inLeft + col + reach + across / 2, outLeft = cx + across / 2 + reach;
+        var hasBehind = !!map.querySelector('.kl-behind > *'), hasSrc = !!map.querySelector('.kl-sources > *');
+        var inLeft = 34 + (hasBehind ? col + gap : 0) + (hasSrc ? SRC_W + SRC_GAP : 0), cx = inLeft + col + reach + across / 2, outLeft = cx + across / 2 + reach;
         stage.style.setProperty('--kl-col', col + 'px');
         stage.style.setProperty('--kl-core', across + 'px');
         stage.style.setProperty('--kl-gx', (cx - w / 2) + 'px');                 // the galaxy follows the Brain's place
@@ -972,6 +1016,18 @@
             svg.appendChild(path);
             frames.set(slot, { x0: Math.min((frames.get(slot) || { x0: k.offsetLeft }).x0, k.offsetLeft) - 0, x1: colm.offsetLeft + colm.offsetWidth,
                                y0: top + slot.offsetTop, y1: top + slot.offsetTop + slot.offsetHeight, site: k.klSite });
+        });
+        // Each system into every component that reads it; its site's frame takes it in.
+        Array.prototype.forEach.call(map.querySelectorAll('.kl-sources > .kl-src'), function (s) {
+            s.klReads.forEach(function (r) {
+                var a = [s.offsetLeft + s.offsetWidth, s.offsetTop + s.offsetHeight / 2], b = [r.card.offsetLeft, r.card.offsetTop + r.card.offsetHeight / 2];
+                var bend = (b[0] - a[0]) / 2, path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+                path.setAttribute('d', 'M' + a[0] + ',' + a[1] + ' C' + (a[0] + bend) + ',' + a[1] + ' ' + (b[0] - bend) + ',' + b[1] + ' ' + b[0] + ',' + b[1]);
+                path.setAttribute('class', 'kl-edge kl-source kl-is-' + (r.live ? 'ok' : 'wait'));
+                svg.appendChild(path);
+            });
+            var f = frames.get(s.klReads[0].card.klLink);
+            if (f) f.x0 = Math.min(f.x0, s.offsetLeft);
         });
         frames.forEach(function (f) {
             var r = document.createElementNS('http://www.w3.org/2000/svg', 'rect'), pad = 12;

@@ -10,6 +10,9 @@ draws it from there instead of drawing every registered component as an input of
 - what a component **reads** are the DataFlows that ``flows_to`` it from something that is no Service;
 - what the Link **sends on** are the DataFlows that ``flows_from`` it.
 
+Each flow names the node at its other end as ``peer`` (the names joined) and ``peers`` (the names one by one), so the
+page can draw a system that several flows read as one node.
+
 Reads, as the principal the client signs for, a fixed number of requests whatever the Brain's size: the node types,
 the nodes of the types a flow joins (``graph_nodes`` per type), the modules by their keys, the edges of the four
 relations (``graph_edges`` with ``type``) and the facts of every DataFlow found (``graph_facts_batch``, ``status`` and
@@ -168,7 +171,7 @@ def _read(client: Any) -> Dict[str, Any]:
         peers = [hood.nodes[p]["name"] for p in hood.linked(fid, peer_rel) if p in hood.nodes]
         status = f.get("status", "")
         return {"id": hood.nodes[fid]["id"], "name": hood.nodes[fid]["name"],
-                "status": status if status in STATUSES else "unknown", "peer": ", ".join(peers),
+                "status": status if status in STATUSES else "unknown", "peer": ", ".join(peers), "peers": peers,
                 "notes": f.get("notes", "")}
 
     def module_of(sid: str) -> str:
