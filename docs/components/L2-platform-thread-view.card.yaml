@@ -30,6 +30,9 @@ source_paths:
 - KnovasPlatform/components/docbridge_integration/src/agents_view/processes.py
 - KnovasPlatform/components/docbridge_integration/src/agents_view/morning.py
 - KnovasPlatform/components/docbridge_integration/src/web_interface/morning_routes.py
+- KnovasPlatform/components/docbridge_integration/src/agents_view/demo_reset.py
+- KnovasPlatform/components/docbridge_integration/src/identity/demo_reset_time.py
+- KnovasPlatform/components/docbridge_integration/src/web_interface/demo_reset_routes.py
 purpose: Shows a signed-in person their own AI threads at the Knovas Agents service and lets them start, answer and stop
   them and manage their own model keys, without storing anything of a thread on the Platform; and keeps the threads'
   grants fresh, so the Core reads in a thread with the groups of the account that started it.
@@ -43,7 +46,8 @@ responsible_for:
     S7, S8, S9).
 - id: L2-PLATFORM-THREAD-VIEW/R-3
   statement: Renew each open thread's grant every 300 s, signed for the starting account's current groups, and none for a
-    disabled account (S13, DEC-0099).
+    disabled account (S13, DEC-0099). A grant names the thread's own agent (the project chat AGENT-knovas-orchestrator,
+    every other thread AGENT-knovas-thread-runtime), read from the thread's row as the person; no row, no grant.
 - id: L2-PLATFORM-THREAD-VIEW/R-4
   statement: Let a person add and remove their own model endpoints; the key passes through once and is never stored or
     shown here (S15).
@@ -82,6 +86,11 @@ responsible_for:
     «Morgenbrief», once a minute under an advisory lock and only for active accounts that have signed in; by hand with
     POST /chat/api/morgenbrief, for everyone (administrators) with POST /chat/api/morgenbrief/alle (behind
     PLATFORM_MORNING_BRIEF_ENABLED).
+- id: L2-PLATFORM-THREAD-VIEW/R-11
+  statement: «Demo zurücksetzen» on «Heute» (demo installs, behind PLATFORM_DEMO_RESET_ENABLED; AIC-E11) - POST
+    /chat/api/demo/reset stops the person's own open threads, stores the moment in settings demo_reset:<account>, and
+    from then on the person's thread and artifact lists leave out what was created before it; a fresh morning brief
+    starts. Nothing is deleted and the Brain is not touched.
 not_responsible_for:
 - 'Writing the brief or carrying out a process: the thread at the Agents service, from the Brain''s definition.'
 - 'The processes themselves: Process and ProcessStep nodes in the company''s Brain (demo/*/brain/ontology/ablaeufe.yaml for

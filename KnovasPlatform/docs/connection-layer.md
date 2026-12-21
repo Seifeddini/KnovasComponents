@@ -150,6 +150,10 @@ the Platform's registry:
 - a component behind the Link is a `Service` with a `DataFlow` from it to the Link Service;
 - what it reads are the `DataFlow`s into it from a `System`; their `status` fact says live or planned.
 
+Since 21 Dec 2026 a site is drawn as a small graph, left to right: each `System` a component reads (once per site,
+with an edge into every component that reads it), the components, the site's Knovas Link, the Brain. «Alles zeigen»
+fits the whole map; the first view keeps the cards readable and starts at the left.
+
 A component that is registered but not described in the Brain still appears as its own input, marked «noch nicht im
 Brain». Siran's rule: a new part of the architecture (a new Link link, a new component or source) is written into the
 Brain first; the page follows. Knovas GmbH's own site knovas-hq is described by the KnowledgeBase self-map round 4
