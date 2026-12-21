@@ -14,6 +14,11 @@ cd $H/brain; mkdir -p ../run
      --source-key treuhanddb --out ../run/plan.json
   echo "== apply $(date -u +%FT%TZ)"
   $BR/brain-runner apply --plan ../run/plan.json > ../run/apply-result.json
+  # the jobs Knovas does (ontology/ablaeufe.yaml): definitions, read from this folder
+  python3 ../../ablaeufe/build_ablaeufe.py .
+  $BR/brain-runner plan --config brain-config.yaml --mapping ablaeufe --source folder --root . \
+     --source-key definitions --out ../run/plan-ablaeufe.json
+  $BR/brain-runner apply --plan ../run/plan-ablaeufe.json > ../run/apply-ablaeufe-result.json
   $BR/brain-runner bundle --config brain-config.yaml --out /mnt/d/Knovas/kc-treuhand-run/bundle/bundle.json
   echo "== done $(date -u +%FT%TZ)"
 } > ../run/load.log 2>&1

@@ -419,10 +419,39 @@ class that belongs to it (a therapist has clients): «Schema» shows both with t
 with its children, each of which opens with its own values. The places: «Link» (a map: what
 feeds the Brain on the left, what reads from it on the right) and «Brain» (the star view of the Brain, `/ontology`,
 shown while `web.cortex_enabled` is on). Over both stands the chat's input at the bottom; its answers open in a pop-up
-at the side. The Builder's data access, people and agents have no entry there: `/chat#builder`. The person's chats with their threads and artifacts, plus «Suchen», stand in a column beside the
-chat; the other old pages (Suche, KI-Threads, KI-Modelle, Builder, ...) are not reachable as pages, their APIs stay.
+at the side. The Builder's data access, people and agents have no entry there: `/chat#builder`. Beside the chat stands one column: «Heute», «Chat», the open jobs («Arbeit»), the processes
+Knovas carries out («Abläufe»), the artifacts (the newest five, the rest behind «N weitere»; the morning briefs' own are left out, they stand on «Heute») and «Suchen»; the other old pages (Suche, KI-Threads, KI-Modelle, Builder, ...) are not reachable as pages, their APIs stay.
 `PLATFORM_SINGLE_SHELL=false` in `knovas.env` keeps the old pages (opt-out). Without the chat switches nothing
 changes.
+
+**«Heute», «Arbeit», «Abläufe»** (BET-2026-12-ai-center AIC-E11; Siran, 20 Dec 2026). The chat opens on «Heute»: what
+waits for the person (a job's card, or a question the chat itself asks), the morning brief, and what was finished since
+yesterday. «Arbeit» lists the jobs by what they need; a job's page shows its checklist as steps, each as the job
+ticked it, also once the job is finished (a job that ticked nothing claims nothing per step). «Abläufe» lists the
+company's processes, read from the Brain as the person at each request (Process and ProcessStep nodes joined by
+`has_step`); each opens as a sheet with its steps, who does them and how far they reach. One box stands on every page
+and sends to the chat; from a process sheet it names the process and hands over its steps as the sheet read them (up to
+10 of 200 characters, the service's limit for a checklist), so the chat reads the process in the Brain, follows it and
+gives the job it starts those steps as its checklist.
+From «Heute» it carries the text of the brief shown there (once per brief and conversation, cut to what a message of
+8000 characters leaves), because the chat cannot read a thread of another project. A message typed in the chat itself
+or on «Arbeit» carries today's finished brief the same way, so a question about the day is answered from the brief and
+needs no job (asked without it, the chat started two jobs and took three minutes). A brief's text is read with its own
+thread, since the list of threads carries no result; the page reads today's once the list shows it finished. A job the chat started asks the chat: its question is shown on the
+job's page and answered in the chat, in one place, unless that chat has ended. Sources show by name where the page
+knows one (a process, a file); six stand, the rest behind «+ N weitere». A new chat's first message is sent again by
+itself, up to three times six seconds apart, while the service does not know the chat's project yet (403), as for a
+busy service (429, 5xx); nothing is sent once the person has opened something else.
+Addresses: `/chat` («Heute»), `?chat=1`, `?arbeit=1`, `?ablaeufe=1`, `?ablauf=<key>`, `?thread=<id>`, `?artefakt=<id>`.
+What an address names opens as soon as what it needs is read: a process at once, a job, an artifact or «Arbeit» with
+the list of threads, the chat with the person's projects too (a Brain read, seconds while a job reads there). An
+artifact that is not there opens «Heute» with the reason.
+Cost and model stand under a job's «Details» for administrators only.
+
+`PLATFORM_MORNING_BRIEF_ENABLED=true` starts the morning brief: each workday, from the time the Brain's process
+`PROC-morgenbrief` names in its `trigger` fact, one thread per person in their project «Morgenbrief», for active
+accounts that have signed in. Without that process in the Brain nothing starts. A person can also ask for it on
+«Heute» («Jetzt schreiben»); `POST /chat/api/morgenbrief/alle` starts everyone's (administrators).
 
 `PLATFORM_ORCH_GRANTS_ENABLED=true` lets the grant job also sign for the threads the project chat starts (DEC-0102 D10):
 only when the thread's row, read back as the person, names a thread this Platform started for the same account and

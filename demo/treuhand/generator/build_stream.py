@@ -230,6 +230,7 @@ def build(today: dt.date):
                 else today - dt.timedelta(days=R.randint(20, 45))
             if art.startswith("MWST"):
                 angefordert = dt.date(qy, q_last * 3, 1) + dt.timedelta(days=50)
+            angefordert = min(angefordert, today - dt.timedelta(days=14))      # never asked for in the future
             s.rec("auftrag", ok, {"name": f"{art} {jahr} {m['firma']}", "art": art.split(" ")[0], "jahr": jahr,
                                   "periode": art.split(" ")[1] if art.startswith("MWST") else None,
                                   "schritt": stp, "zieltermin": d(ziel),
@@ -324,6 +325,20 @@ def build(today: dt.date):
         doc(f"DOK-{mk[4:]}-MWST-ER1", mk, f"Erinnerung MWST Q{q_last}.msg", "E-Mail",
             dt.date(qy, q_last * 3, 1) + dt.timedelta(days=60),
             f"Erste Erinnerung: Bitte senden Sie uns die Unterlagen für die MWST-Abrechnung Q{q_last} {qy}.", "NM")
+
+    # This week: the budget for next year, two mandates per Mandatsleitung, due in the coming days; one of the
+    # two waits for the Mandatsleitung's review. Chosen without the random generator, so nothing else shifts.
+    for ml in ("BS", "CW", "MH", "LB", "SK"):
+        own = [m for m in mandate if m["ml"] == ml and m["sb"] not in exits and "(privat)" not in m["firma"]][:2]
+        for n, m in enumerate(own):
+            s.rec("auftrag", f"AUF-{m['key'][4:]}-Budget-{today.year + 1}",
+                  {"name": f"Budget {today.year + 1} {m['firma']}", "art": "Budget", "jahr": str(today.year + 1),
+                   "schritt": "Review Mandatsleitung" if n else "In Bearbeitung",
+                   "zieltermin": d(today + dt.timedelta(days=1 + (n + ("BS", "CW", "MH", "LB", "SK").index(ml)) % 3)),
+                   "unterlagen_angefordert_am": d(today - dt.timedelta(days=28)),
+                   "unterlagen_eingegangen_am": d(today - dt.timedelta(days=12)),
+                   "stunden_bisher": "3.5" if n else "1.5"},
+                  [("auftrag_von", m["key"]), ("verantwortlich", f"MA-{m['sb']}")])
 
     for m in mandate:
         s.rec("mandat", m["key"], m["fields"], [("mandat_von", m["kunde"]), ("mandatsleitung", f"MA-{m['ml']}"),

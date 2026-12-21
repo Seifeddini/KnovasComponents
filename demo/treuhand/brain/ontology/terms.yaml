@@ -105,3 +105,26 @@ node_types:
   - {name: status, datatype: enum, enum_values: [active, archived], required: true}
   - {name: created_by, datatype: text, required: true}
   - {name: created_on, datatype: date}
+- name: Process
+  description: "Ein Ablauf der Firma mit Schritten (Definition): was Knovas entlang der Weisungen erledigt, wer welchen Schritt macht und wann er startet."
+  meta: true
+  id_prefixes: ['^PROC-[a-z-]+$']
+  attributes:
+  - {name: owner_role, datatype: text, description: "Rolle, der der Ablauf gehört."}
+  - {name: runnable, datatype: enum, enum_values: ['yes', 'no'], description: "Knovas kann den Ablauf ausführen."}
+  - {name: ausloeser, datatype: text, description: "Wann der Ablauf startet, in einem Satz."}
+  - {name: weisung, datatype: text, description: "Die Weisung, auf der der Ablauf beruht."}
+  - {name: trigger, datatype: text, description: "Der Auslöser für die Plattform: Zeitplan (Tage, Zeit, für wen) oder Ereignis."}
+  - {name: auftrag, datatype: text, description: "Was Knovas tut, wenn der Ablauf startet."}
+  - {name: transitions, datatype: text}
+- name: ProcessStep
+  description: Ein Schritt eines Ablaufs, mit der Angabe, wer ihn macht und wie weit er wirkt.
+  meta: true
+  id_prefixes: ['^STEP-[a-z-]+-[a-z-]+$']
+  attributes:
+  - {name: owner_role, datatype: text}
+  - {name: order, datatype: text}
+  - {name: performer, datatype: enum, enum_values: [person, agent_confirmed, agent], description: "Wer den Schritt macht: ein Mensch, Knovas mit Freigabe, Knovas allein."}
+  - {name: effect, datatype: enum, enum_values: [internal, external, irreversible], description: "Wie weit der Schritt wirkt: in der Firma, nach aussen, nicht zurücknehmbar."}
+  - {name: resting, datatype: enum, enum_values: ['yes', 'no']}
+  - {name: produces, datatype: text, description: "Was der Schritt hervorbringt."}

@@ -88,6 +88,7 @@
 .chat-send:disabled { background: var(--k-gray-300, #cbd5e1); cursor: default; }
 .chat-stop { font-size: .7rem; }
 .chat-error { max-width: 46rem; margin: 0 auto .5rem; font-size: .85rem; color: var(--k-danger, #b91c1c); }
+.chat-error.is-wait { color: var(--k-gray-500, #64748b); }      /* it takes a moment: no fault */
 .chat-blocked { max-width: 32rem; margin: 20vh auto; text-align: center; }
 .visually-hidden { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0);
                    white-space: nowrap; }

@@ -457,4 +457,8 @@ def install_agents_view(app: Flask, *, gate: Any, api_client: Any, tokens: Any,
     from web_interface.chat_routes import install_chat
 
     state["chat"] = install_chat(app, state, page_context=page_context, environ=environ)
+    # The morning start (the mini Peter's step 4): only with its own switch, on top of the chat.
+    from web_interface.morning_routes import install_morning
+
+    install_morning(app, state, environ=environ)
     return state

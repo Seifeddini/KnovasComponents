@@ -63,6 +63,8 @@
         main.hidden = onBuilder;
         showChats(!place);
         root.classList.toggle('chat-on-stage', !stage.hidden);
+        // Over «Link» and «Brain» the box is the chat's: a page that was open («Heute», «Arbeit», a process) gives way.
+        if (!stage.hidden && window.KnovasChat && window.KnovasChat.toChat) window.KnovasChat.toChat();
         Array.prototype.forEach.call(root.querySelectorAll('[data-shell-go]'), function (b) {
             b.setAttribute('aria-current', b.getAttribute('data-shell-go') === place ? 'true' : 'false');
         });
@@ -378,9 +380,10 @@
         }
         var tab = ev.target.closest('[data-bb-tab]');
         if (tab) { go('#builder/' + tab.getAttribute('data-bb-tab')); return; }
-        if (ev.target.closest('[data-chat-new]') || ev.target.closest('[data-chat-projects] .chat-item')) {
+        if (ev.target.closest('[data-chat-new], [data-chat-today]') || ev.target.closest('[data-chat-projects] button')) {
             if (location.hash) history.pushState(null, '', location.pathname + location.search);
             route();
+            if (window.KnovasChat && window.KnovasChat.side) window.KnovasChat.side();   // what is open is marked again
         }
     });
     window.addEventListener('hashchange', route);

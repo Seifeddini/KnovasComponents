@@ -1,0 +1,170 @@
+{
+ "version": 1,
+ "source": "ontology/demotag.yaml",
+ "today": "2026-12-21",
+ "termine": [
+  {
+   "key": "TE-9001",
+   "name": "Besprechung mit Frau Eichenberger: Kündigung des Mietverhältnisses",
+   "beginn": "2026-12-21",
+   "zeit": "09:30",
+   "ende": "10:30",
+   "terminart": "Besprechung",
+   "betreff": "Besprechung mit Frau Eichenberger: Kündigung des Mietverhältnisses",
+   "ort": "Sitzungszimmer 2",
+   "akte": "2026-107",
+   "teilnehmer": [
+    "MA-AS"
+   ]
+  },
+  {
+   "key": "TE-9002",
+   "name": "Instruktion Zehnder: Antwort auf die Mietzinserhöhung",
+   "beginn": "2026-12-21",
+   "zeit": "11:00",
+   "ende": "12:00",
+   "terminart": "Besprechung",
+   "betreff": "Instruktion Zehnder: Antwort auf die Mietzinserhöhung",
+   "ort": "Sitzungszimmer 2",
+   "akte": "2026-103",
+   "teilnehmer": [
+    "MA-AS",
+    "MA-LZ"
+   ]
+  },
+  {
+   "key": "TE-9003",
+   "name": "Telefonkonferenz Bianchi: Submission, Stand der Beschwerde",
+   "beginn": "2026-12-21",
+   "zeit": "13:30",
+   "ende": "14:15",
+   "terminart": "Besprechung",
+   "betreff": "Telefonkonferenz Bianchi: Submission, Stand der Beschwerde",
+   "ort": "Telefon",
+   "akte": "2026-078",
+   "teilnehmer": [
+    "MA-NM"
+   ]
+  },
+  {
+   "key": "TE-9004",
+   "name": "Fristenkontrolle zum Wochenstart",
+   "beginn": "2026-12-21",
+   "zeit": "16:30",
+   "ende": "17:00",
+   "terminart": "Intern",
+   "betreff": "Fristenkontrolle zum Wochenstart",
+   "ort": "Sekretariat",
+   "akte": "",
+   "teilnehmer": [
+    "MA-NM",
+    "MA-MS",
+    "MA-RG"
+   ]
+  },
+  {
+   "key": "TE-9005",
+   "name": "Schlichtungsverhandlung Wacholdermatt Holzbau AG ./. Zingg",
+   "beginn": "2026-12-22",
+   "zeit": "08:30",
+   "ende": "10:00",
+   "terminart": "Verhandlung",
+   "betreff": "Schlichtungsverhandlung Wacholdermatt Holzbau AG ./. Zingg",
+   "ort": "Schlichtungsbehörde Winterthur",
+   "akte": "2026-106",
+   "teilnehmer": [
+    "MA-NM"
+   ]
+  },
+  {
+   "key": "TE-9006",
+   "name": "Sigrist: Unterlagen zum Bauhandwerkerpfandrecht sichten",
+   "beginn": "2026-12-22",
+   "zeit": "14:00",
+   "ende": "15:00",
+   "terminart": "Besprechung",
+   "betreff": "Sigrist: Unterlagen zum Bauhandwerkerpfandrecht sichten",
+   "ort": "Sitzungszimmer 1",
+   "akte": "2026-091",
+   "teilnehmer": [
+    "MA-LZ"
+   ]
+  },
+  {
+   "key": "TE-9007",
+   "name": "Stiftung Lärchmatt: Konkurseingabe vorbereiten",
+   "beginn": "2026-12-22",
+   "zeit": "10:30",
+   "ende": "11:30",
+   "terminart": "Besprechung",
+   "betreff": "Stiftung Lärchmatt: Konkurseingabe vorbereiten",
+   "ort": "Sitzungszimmer 2",
+   "akte": "2026-113",
+   "teilnehmer": [
+    "MA-SK"
+   ]
+  }
+ ],
+ "fristen": [
+  {
+   "key": "FR-9001",
+   "name": "Gerichtsfrist 2026-12-21: Stellungnahme zur Mietzinserhöhung bei der Schlichtungsbehörde einreichen",
+   "datum": "2026-12-21",
+   "fristart": "Gerichtsfrist",
+   "text": "Stellungnahme zur Mietzinserhöhung bei der Schlichtungsbehörde einreichen",
+   "erfasst_am": "2026-12-09",
+   "akte": "2026-103",
+   "verantwortlich": "MA-LZ"
+  },
+  {
+   "key": "FR-9002",
+   "name": "Rechtsmittelfrist 2026-12-22: Beschwerdefrist Submission läuft ab",
+   "datum": "2026-12-22",
+   "fristart": "Rechtsmittelfrist",
+   "text": "Beschwerdefrist Submission läuft ab",
+   "erfasst_am": "2026-12-09",
+   "akte": "2026-078",
+   "verantwortlich": "MA-NM"
+  },
+  {
+   "key": "FR-9003",
+   "name": "Zahlungsfrist 2026-12-23: Kostenvorschuss an die Schlichtungsbehörde bezahlen",
+   "datum": "2026-12-23",
+   "fristart": "Zahlungsfrist",
+   "text": "Kostenvorschuss an die Schlichtungsbehörde bezahlen",
+   "erfasst_am": "2026-12-09",
+   "akte": "2026-106",
+   "verantwortlich": "MA-NM"
+  },
+  {
+   "key": "FR-9004",
+   "name": "Wiedervorlage 2026-12-21: Vollmacht Maurer nachfassen",
+   "datum": "2026-12-21",
+   "fristart": "Wiedervorlage",
+   "text": "Vollmacht Maurer nachfassen",
+   "erfasst_am": "2026-12-09",
+   "akte": "2026-105",
+   "verantwortlich": "MA-AS"
+  },
+  {
+   "key": "FR-9005",
+   "name": "Gerichtsfrist 2026-12-24: Klageantwort einreichen",
+   "datum": "2026-12-24",
+   "fristart": "Gerichtsfrist",
+   "text": "Klageantwort einreichen",
+   "erfasst_am": "2026-12-09",
+   "akte": "2026-101",
+   "verantwortlich": "MA-LZ"
+  },
+  {
+   "key": "FR-9006",
+   "name": "Wiedervorlage 2026-12-22: Forderungsbelege der Stiftung Lärchmatt einholen",
+   "datum": "2026-12-22",
+   "fristart": "Wiedervorlage",
+   "text": "Forderungsbelege der Stiftung Lärchmatt einholen",
+   "erfasst_am": "2026-12-09",
+   "akte": "2026-113",
+   "verantwortlich": "MA-SK"
+  }
+ ]
+}

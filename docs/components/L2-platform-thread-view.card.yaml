@@ -27,6 +27,9 @@ source_paths:
 - KnovasPlatform/components/docbridge_integration/src/web_interface/static/js/ki_cards.js
 - KnovasPlatform/components/docbridge_integration/src/web_interface/static/js/ki_modelle.js
 - KnovasPlatform/components/docbridge_integration/src/web_interface/static/css/chat.css
+- KnovasPlatform/components/docbridge_integration/src/agents_view/processes.py
+- KnovasPlatform/components/docbridge_integration/src/agents_view/morning.py
+- KnovasPlatform/components/docbridge_integration/src/web_interface/morning_routes.py
 purpose: Shows a signed-in person their own AI threads at the Knovas Agents service and lets them start, answer and stop
   them and manage their own model keys, without storing anything of a thread on the Platform; and keeps the threads'
   grants fresh, so the Core reads in a thread with the groups of the account that started it.
@@ -61,7 +64,28 @@ responsible_for:
   statement: Sign a grant for an orchestrator's child or a handed-over orchestrator only when its row, read back as the
     person, names a thread this Platform started for the same account and person; depth one (SS-1239 O13, DEC-0102 D10,
     behind PLATFORM_ORCH_GRANTS_ENABLED).
+- id: L2-PLATFORM-THREAD-VIEW/R-9
+  statement: The chat's pages «Heute», «Arbeit» and «Abläufe» (BET-2026-12-ai-center AIC-E11, SS-1242; Siran, 20 Dec
+    2026) - what waits for the person (a job's card, the chat's own question; «Heute» shows the first three and counts
+    all, the rest stands on «Arbeit»), the morning brief, the jobs by what they need with their checklist as steps
+    (each as the job ticked it, also on a finished job), and the company's
+    processes read from the Brain as the person (Process and ProcessStep nodes joined by has_step; GET
+    /chat/api/processes and /chat/api/processes/{id}), with one box on every page that sends to the project chat. A
+    message from a process sheet names the process and carries its steps, for the checklist of the job the chat
+    starts. A message from «Heute» carries the text of the brief shown there, and a message typed in the chat or on
+    «Arbeit» the text of today's finished brief, once per brief and conversation. A question of a job the chat started
+    is shown on the job's page and answered in the chat only, while that chat is open. Nothing of it is stored on the
+    Platform.
+- id: L2-PLATFORM-THREAD-VIEW/R-10
+  statement: Start one morning brief per person and workday from the Brain's process PROC-morgenbrief (its trigger fact -
+    days, time, zone; its instruction; its assistant steps as the checklist) as a task thread in the person's project
+    «Morgenbrief», once a minute under an advisory lock and only for active accounts that have signed in; by hand with
+    POST /chat/api/morgenbrief, for everyone (administrators) with POST /chat/api/morgenbrief/alle (behind
+    PLATFORM_MORNING_BRIEF_ENABLED).
 not_responsible_for:
+- 'Writing the brief or carrying out a process: the thread at the Agents service, from the Brain''s definition.'
+- 'The processes themselves: Process and ProcessStep nodes in the company''s Brain (demo/*/brain/ontology/ablaeufe.yaml for
+  the two demo companies).'
 - 'Running threads, checking tokens, storing keys: the Agents service (KnowledgeBase L2-AGENTS-RUNTIME).'
 - 'Deciding what a thread may read: the Core, from the grant (DEC-0099).'
 - The widget preview's code and frame (E14, SS-1368).
@@ -75,6 +99,28 @@ operations:
   name: install_chat - registers /chat, /ki-modelle and /chat/api/*, only while PLATFORM_CHAT_ENABLED is on
   entrance: call
   ref: KnovasPlatform/components/docbridge_integration/src/web_interface/chat_routes.py#install_chat
+- id: call.web_interface.morning_routes.install_morning
+  name: install_morning - registers /chat/api/morgenbrief and /chat/api/morgenbrief/alle and starts the morning job, only
+    while PLATFORM_MORNING_BRIEF_ENABLED and the chat are on
+  entrance: call
+  ref: KnovasPlatform/components/docbridge_integration/src/web_interface/morning_routes.py#install_morning
+- id: call.agents_view.processes.read_processes
+  name: read_processes - the company's processes as the person sees them, what Knovas carries out first, each with its
+    number of steps
+  entrance: call
+  ref: KnovasPlatform/components/docbridge_integration/src/agents_view/processes.py#read_processes
+- id: call.agents_view.processes.read_process
+  name: read_process - one process with its steps in order, who does each and how far it reaches
+  entrance: call
+  ref: KnovasPlatform/components/docbridge_integration/src/agents_view/processes.py#read_process
+- id: call.agents_view.morning.start_for
+  name: start_for - one person's brief of the day, at most one unless asked again
+  entrance: call
+  ref: KnovasPlatform/components/docbridge_integration/src/agents_view/morning.py#start_for
+- id: call.agents_view.morning.run_round
+  name: run_round - one round of the morning job
+  entrance: call
+  ref: KnovasPlatform/components/docbridge_integration/src/agents_view/morning.py#run_round
 - id: call.agents_view.grants.renew_once
   name: renew_once - one round of the grant job
   entrance: call
@@ -145,7 +191,54 @@ contract:
         ref: KnovasPlatform/components/docbridge_integration/tests/test_pages.py::TestSaveRoute::test_another_digest_saves_nothing
       - kind: test
         ref: KnovasPlatform/components/docbridge_integration/tests/test_pages.py::TestSaveRoute::test_save_stores_exactly_the_reviewed_page_and_relays_the_outcome
+    - id: L2-PLATFORM-THREAD-VIEW/*/P-8
+      statement: The processes and their steps are read as the signed-in person at each request and never stored; a
+        process or step the person may not see is neither listed nor counted; a Brain that does not answer is one plain
+        sentence, never an empty list.
+      risk_class: critical
+      evidence:
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_processes.py::TestRoute::test_the_list_is_the_persons_and_never_stored
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_processes.py::TestList::test_a_step_the_person_may_not_see_is_not_counted
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_processes.py::TestOne::test_a_step_the_person_may_not_see_is_not_in_the_process
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_processes.py::TestRoute::test_a_brain_that_does_not_answer_is_one_plain_sentence
+    - id: L2-PLATFORM-THREAD-VIEW/*/P-9
+      statement: A facts read refused for the company's rate (429) is asked again in smaller batches and after a pause,
+        and given up with the refusal itself; any other refusal fails at once.
+      risk_class: standard
+      evidence:
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_brain_read_pacing.py::TestFacts::test_a_refused_batch_is_asked_again_with_fewer_nodes_at_once
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_brain_read_pacing.py::TestFacts::test_it_gives_up_when_the_brain_keeps_refusing
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_brain_read_pacing.py::TestFacts::test_any_other_refusal_fails_at_once
+    - id: L2-PLATFORM-THREAD-VIEW/*/P-10
+      statement: A person's brief of a day is started at most once unless asked again, as that person and with their
+        grant; a round starts none before the Brain's time, none for an inactive account or one that never signed in,
+        and none when the thread list cannot be read.
+      risk_class: critical
+      evidence:
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_morning.py::TestStart::test_a_brief_of_today_is_not_written_twice
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_morning.py::TestStart::test_starts_a_task_thread_as_the_person_and_signs_its_grant
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_morning.py::TestStart::test_an_unreadable_thread_list_starts_nothing
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_morning.py::TestRound::test_nothing_before_the_time_then_once_a_day
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_morning.py::TestRound::test_inactive_accounts_and_people_without_the_process_get_none
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_morning.py::test_only_accounts_with_a_session_have_signed_in
     limits:
+    - id: L2-PLATFORM-THREAD-VIEW/*/L-2
+      statement: The processes list costs a fixed number of Brain reads (types, processes, has_step edges, facts in
+        batches of at most 500 node ids); the morning job looks once a minute and starts a refused or failed brief again
+        the next minute.
     - id: L2-PLATFORM-THREAD-VIEW/*/L-1
       statement: Polls every 5 s (30 s in a hidden tab), names at most 50 read nodes per thread, bodies at most 64 KiB.
 uses:

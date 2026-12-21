@@ -10,3 +10,5 @@ types:
   Rechnung: {de: Rechnung, en: Invoice, text: "Honorarrechnung."}
   Dokument: {de: Dokument, en: Document, text: "Abgelegtes Dokument mit Text."}
   Project: {de: Projekt, en: Project, text: "Arbeit im KI-Chat, von der Plattform geschrieben."}
+  Process: {de: Ablauf, en: Process, text: "Ein Ablauf der Firma, den Knovas entlang der Weisungen erledigt."}
+  ProcessStep: {de: Schritt, en: Step, text: "Ein Schritt eines Ablaufs."}

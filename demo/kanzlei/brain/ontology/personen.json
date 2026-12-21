@@ -1,0 +1,83 @@
+{
+ "_note": "Die Logins der Quarzfels Advokatur (erfunden): eine Person je aktive Mitarbeiterin und aktiven Mitarbeiter, mit der E-Mail ihres Platform-Kontos.",
+ "personen": [
+  {
+   "key": "PERS-mb",
+   "name": "Dr. iur. Markus Bär",
+   "email": "mb@quarzfels.example",
+   "mitarbeiter": "MA-MB"
+  },
+  {
+   "key": "PERS-as",
+   "name": "lic. iur. Anna Steiner",
+   "email": "as@quarzfels.example",
+   "mitarbeiter": "MA-AS"
+  },
+  {
+   "key": "PERS-pw",
+   "name": "Dr. iur. Patrick Wyss",
+   "email": "pw@quarzfels.example",
+   "mitarbeiter": "MA-PW"
+  },
+  {
+   "key": "PERS-lz",
+   "name": "MLaw Luca Zimmermann",
+   "email": "lz@quarzfels.example",
+   "mitarbeiter": "MA-LZ"
+  },
+  {
+   "key": "PERS-sk",
+   "name": "MLaw Sophie Keller",
+   "email": "sk@quarzfels.example",
+   "mitarbeiter": "MA-SK"
+  },
+  {
+   "key": "PERS-jf",
+   "name": "MLaw Jonas Frei",
+   "email": "jf@quarzfels.example",
+   "mitarbeiter": "MA-JF"
+  },
+  {
+   "key": "PERS-eh",
+   "name": "MLaw Elena Hofmann",
+   "email": "eh@quarzfels.example",
+   "mitarbeiter": "MA-EH"
+  },
+  {
+   "key": "PERS-nm",
+   "name": "MLaw Nadia Marti",
+   "email": "nm@quarzfels.example",
+   "mitarbeiter": "MA-NM"
+  },
+  {
+   "key": "PERS-dv",
+   "name": "MLaw David Vogel",
+   "email": "dv@quarzfels.example",
+   "mitarbeiter": "MA-DV"
+  },
+  {
+   "key": "PERS-tb",
+   "name": "MLaw Tim Baumann",
+   "email": "tb@quarzfels.example",
+   "mitarbeiter": "MA-TB"
+  },
+  {
+   "key": "PERS-rg",
+   "name": "Regula Graf",
+   "email": "rg@quarzfels.example",
+   "mitarbeiter": "MA-RG"
+  },
+  {
+   "key": "PERS-ms",
+   "name": "Monika Suter",
+   "email": "ms@quarzfels.example",
+   "mitarbeiter": "MA-MS"
+  },
+  {
+   "key": "PERS-cl",
+   "name": "Carla Lombardi",
+   "email": "cl@quarzfels.example",
+   "mitarbeiter": "MA-CL"
+  }
+ ]
+}

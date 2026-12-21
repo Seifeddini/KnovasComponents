@@ -12,3 +12,6 @@ relations:
 - {name: rechnung_von, domain: [Rechnung], range: [Mandat], reason: "Rechnung im Mandat."}
 - {name: dokument_von, domain: [Dokument], range: [Mandat], reason: "Dokument im Mandat."}
 - {name: erstellt_von, domain: [Dokument], range: [Mitarbeiter], reason: "Wer das Dokument verfasst oder erfasst hat."}
+- {name: has_step, domain: [Process], range: [ProcessStep], reason: "Die Schritte eines Ablaufs."}
+- {name: transitions_to, domain: [ProcessStep], range: [ProcessStep], reason: "Der nächste Schritt."}
+- {name: reworks_to, domain: [ProcessStep], range: [ProcessStep], reason: "Zurück zu einem früheren Schritt."}
