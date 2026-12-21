@@ -898,20 +898,26 @@
     function fitView(all) {
         var w = map.clientWidth, h = map.clientHeight, world = map.querySelector('.kl-world');
         if (!w || !h || !world) return;
-        var x0 = w, x1 = 0, y0 = h, y1 = 0;
+        var x0 = w, x1 = 0, y0 = h, y1 = 0, toBrain = 0;
         Array.prototype.forEach.call(world.querySelectorAll('.kl-col, .kl-behind > *, .kl-sources > *, .kl-core'), function (n) {
             var r = { l: n.offsetLeft, t: n.offsetTop, w: n.offsetWidth, h: n.offsetHeight };
             if (n.classList.contains('kl-col')) r.t -= r.h / 2;                  // centred by a transform
             if (n.classList.contains('kl-core')) { r.l -= r.w / 2; r.t -= r.h / 2; }
             x0 = Math.min(x0, r.l); x1 = Math.max(x1, r.l + r.w); y0 = Math.min(y0, r.t); y1 = Math.max(y1, r.t + r.h);
+            if (!n.classList.contains('kl-col-out')) toBrain = Math.max(toBrain, r.l + r.w);
         });
-        // «Alles zeigen» shows all of it; the first view keeps the cards readable and, when that is too wide, starts
-        // at the left, where the hierarchy is: from the systems over the components and Link to the Brain.
-        var o = origin(), fit = Math.min(1, (w - 40) / (x1 - x0), (h - 120) / (y1 - y0)), z = Math.max(all ? 0.3 : 0.6, fit);
-        var cx = z > fit ? x0 + (w / 2 - 20) / z : (x0 + x1) / 2, cy = (y0 + y1) / 2;
+        // «Alles zeigen» shows all of it. The first view keeps the cards readable: all of it when that fits, else the
+        // hierarchy from the systems over the components and Link up to the whole Brain, and when even that is too
+        // wide, it starts at the left, where the hierarchy begins.
+        var fitTo = function (right) { return Math.min(1, (w - 40) / (right - x0), (h - 120) / (y1 - y0)); };
+        var right = x1, fit = fitTo(x1);
+        if (!all && fit < FIRST_ZOOM) { right = toBrain; fit = fitTo(toBrain); }
+        var o = origin(), z = Math.max(all ? 0.3 : FIRST_ZOOM, fit);
+        var cx = z > fit ? x0 + (w / 2 - 20) / z : (x0 + right) / 2, cy = (y0 + y1) / 2;
         cam.z = z; cam.x = w / 2 - o[0] - z * (cx - o[0]); cam.y = h / 2 + 20 - o[1] - z * (cy - o[1]); cam.set = true;
         applyView();
     }
+    var FIRST_ZOOM = 0.5;   // the first view's least zoom: below it the cards' names cannot be read
     map.addEventListener('wheel', function (ev) {
         if (!onMap()) return;
         ev.preventDefault();
