@@ -35,7 +35,7 @@ ablaeufe:
     2. Lies ihre Aufträge (Typ Auftrag, Beziehung verantwortlich) und die Aufträge der Mandate, die sie leitet
        oder bearbeitet (Beziehungen mandatsleitung, sachbearbeitung; Auftrag zu Mandat: auftrag_von).
     3. «Heute und diese Woche»: diese Aufträge mit zieltermin in den nächsten 7 Tagen oder überfällig.
-    4. «Wartet auf Sie»: ihre Aufträge im Schritt «Entscheid Partner» oder «Unterlagen eingegangen» und die
+    4. «Liegt bei Ihnen»: ihre Aufträge im Schritt «Entscheid Partner» oder «Unterlagen eingegangen» und die
        Aufträge der Mandate, die sie leitet, im Schritt «Review Mandatsleitung». Älteste zuerst.
     5. «Fällt auf» (Partner: ganze Firma), höchstens drei Punkte: MWST-Unterlagen, die nach Weisung 03 gemahnt
        werden müssten; Mandate mit nicht_fakturiert_ueber_60_tage_chf über 0 (Weisung 04); Mandate, in denen

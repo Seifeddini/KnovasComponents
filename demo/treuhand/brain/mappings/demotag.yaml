@@ -1,0 +1,30 @@
+id: demotag
+version: 1
+description: ontology/generated/tagesstand.json (../generator/build_stream.py --tag <Tag> --tagesstand) -> die Aufträge des Tages (Budget, Honoraranpassung), damit die Demo dem gezeigten Tag folgt.
+edit_policy: source_owned
+freshness:
+  window: 30 d
+deletion_guard:
+  max_retire_share: 1.0
+source:
+  extractor: json_file
+  path: ontology/generated/tagesstand.json
+  select: data.auftraege[?key]
+  as: x
+emits:
+- type: Auftrag
+  identify: [key]
+  key: x.key
+  name: str(x.name)
+  facts:
+    art: {value: x.art, priority: 10}
+    jahr: {value: x.jahr, priority: 10}
+    schritt: {value: x.schritt, priority: 10}
+    zieltermin: {value: x.zieltermin, priority: 10}
+    unterlagen_angefordert_am: {value: "x.unterlagen_angefordert_am || null", priority: 10}
+    unterlagen_eingegangen_am: {value: "x.unterlagen_eingegangen_am || null", priority: 10}
+    stunden_bisher: {value: x.stunden_bisher, priority: 10}
+    source: {value: "'Praxissoftware Arvenhof'", priority: 10}
+  relations:
+  - {relation: auftrag_von, to_type: Mandat, to_key: "[x.mandat]"}
+  - {relation: verantwortlich, to_type: Mitarbeiter, to_key: "[x.verantwortlich]"}

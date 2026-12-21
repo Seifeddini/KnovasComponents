@@ -18,6 +18,8 @@ Planted catches:
   K6 Daniel Weber (DW) left the firm but is still named Sachbearbeiter on four mandates.
 
     python build_stream.py --today 2026-12-13 --out stream.jsonl --feed demo-feed.json
+    python build_stream.py --today 2026-12-21 --tag <day shown> --out /dev/null \
+        --tagesstand <brain>/ontology/generated/tagesstand.json
 """
 from __future__ import annotations
 
@@ -91,7 +93,17 @@ class Stream:
                                          if links else {})}})
 
 
-def build(today: dt.date):
+def workday(start: dt.date, n: int) -> dt.date:
+    """The n-th working day after ``start``."""
+    day = start
+    while n > 0:
+        day += dt.timedelta(days=1)
+        n -= day.weekday() < 5
+    return day
+
+
+def build(today: dt.date, tag: dt.date | None = None):
+    tag = tag or today
     s = Stream()
     Y = today.year if today.month >= 10 else today.year - 1        # the closing year now in season
     q_now = (today.month - 1) // 3 + 1
@@ -327,35 +339,35 @@ def build(today: dt.date):
             dt.date(qy, q_last * 3, 1) + dt.timedelta(days=60),
             f"Erste Erinnerung: Bitte senden Sie uns die Unterlagen für die MWST-Abrechnung Q{q_last} {qy}.", "NM")
 
-    # This week: the budget for next year, two mandates per Mandatsleitung, due in the coming days; one of the
-    # two waits for the Mandatsleitung's review. Chosen without the random generator, so nothing else shifts.
-    for ml in ("BS", "CW", "MH", "LB", "SK"):
+    # The day's work (mapping `demotag`, not this stream, so it can follow the day shown in a minute): the budget
+    # for next year, two mandates per Mandatsleitung, one of the two waiting for the Mandatsleitung's review; and
+    # for each partner two decisions on a new Pauschale after the Nachkalkulation of the loss mandates (Weisung 04).
+    # Due on the coming working days. Chosen without the random generator, so nothing else shifts.
+    tagesstand = []
+
+    def day_order(key, name, art, schritt, due, mk, who, stunden, eingegangen=True):
+        tagesstand.append({"key": key, "name": name, "art": art, "jahr": str(tag.year + 1), "schritt": schritt,
+                           "zieltermin": d(workday(tag, due)), "stunden_bisher": stunden, "mandat": mk,
+                           "verantwortlich": f"MA-{who}",
+                           "unterlagen_angefordert_am": d(tag - dt.timedelta(days=28)) if eingegangen else "",
+                           "unterlagen_eingegangen_am": d(tag - dt.timedelta(days=12)) if eingegangen else ""})
+
+    leads = ("BS", "CW", "MH", "LB", "SK")
+    for ml in leads:
         own = [m for m in mandate if m["ml"] == ml and m["sb"] not in exits and "(privat)" not in m["firma"]][:2]
         for n, m in enumerate(own):
-            s.rec("auftrag", f"AUF-{m['key'][4:]}-Budget-{today.year + 1}",
-                  {"name": f"Budget {today.year + 1} {m['firma']}", "art": "Budget", "jahr": str(today.year + 1),
-                   "schritt": "Review Mandatsleitung" if n else "In Bearbeitung",
-                   "zieltermin": d(today + dt.timedelta(days=1 + (n + ("BS", "CW", "MH", "LB", "SK").index(ml)) % 3)),
-                   "unterlagen_angefordert_am": d(today - dt.timedelta(days=28)),
-                   "unterlagen_eingegangen_am": d(today - dt.timedelta(days=12)),
-                   "stunden_bisher": "3.5" if n else "1.5"},
-                  [("auftrag_von", m["key"]), ("verantwortlich", f"MA-{m['sb']}")])
-
-    # Waiting for a partner: after the Nachkalkulation of the four loss mandates (Weisung 04) the partner decides
-    # on the new Pauschale. Two each, the partner is responsible, due in the coming days.
+            day_order(f"AUF-{m['key'][4:]}-Budget-{tag.year + 1}", f"Budget {tag.year + 1} {m['firma']}", "Budget",
+                      "Review Mandatsleitung" if n else "In Bearbeitung", 1 + (n + leads.index(ml)) % 3, m["key"],
+                      m["sb"], "3.5" if n else "1.5")
     for n, mk in enumerate(("MDT-1001", "MDT-1003", "MDT-1002", "MDT-1004")):
         m = mandate[int(mk[4:]) - 1001]
-        s.rec("auftrag", f"AUF-{mk[4:]}-Honoraranpassung-{today.year + 1}",
-              {"name": f"Honoraranpassung {today.year + 1} {m['firma']}", "art": "Honoraranpassung",
-               "jahr": str(today.year + 1), "schritt": "Entscheid Partner",
-               "zieltermin": d(today + dt.timedelta(days=1 + n)),
-               "stunden_bisher": "1.0"},
-              [("auftrag_von", mk), ("verantwortlich", f"MA-{('BS', 'CW')[n % 2]}")])
+        day_order(f"AUF-{mk[4:]}-Honoraranpassung-{tag.year + 1}", f"Honoraranpassung {tag.year + 1} {m['firma']}",
+                  "Honoraranpassung", "Entscheid Partner", 1 + n, mk, ("BS", "CW")[n % 2], "1.0", eingegangen=False)
 
     for m in mandate:
         s.rec("mandat", m["key"], m["fields"], [("mandat_von", m["kunde"]), ("mandatsleitung", f"MA-{m['ml']}"),
                                                 ("sachbearbeitung", f"MA-{m['sb']}")])
-    return s.recs, dict(Y=Y, q_last=q_last, qy=qy)
+    return s.recs, dict(Y=Y, q_last=q_last, qy=qy), tagesstand
 
 
 def feed(today: dt.date, info: dict) -> dict:
@@ -410,9 +422,15 @@ def main():
     ap.add_argument("--today", default=dt.date.today().isoformat())
     ap.add_argument("--out", required=True)
     ap.add_argument("--feed")
+    ap.add_argument("--tag", help="the day shown (default: --today); moves only the day's work")
+    ap.add_argument("--tagesstand", help="write the day's work here (brain/ontology/generated/tagesstand.json)")
     a = ap.parse_args()
     today = dt.date.fromisoformat(a.today)
-    recs, info = build(today)
+    tag = dt.date.fromisoformat(a.tag) if a.tag else today
+    recs, info, tagesstand = build(today, tag)
+    if a.tagesstand:
+        Path(a.tagesstand).write_text(json.dumps({"version": 1, "tag": str(tag), "auftraege": tagesstand},
+                                                 ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     import hashlib, datetime as _dt
     gen_id = hashlib.sha256("\n".join(sorted(f"{r['external_id']}@{r['version']}" for r in recs)).encode()).hexdigest()[:24]
     msgs = recs + [
