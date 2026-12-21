@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import pytest
 
-from agents_view.processes import read_process, read_processes
+from agents_view.processes import read_process, read_process_by_key, read_processes
 from test_agents_view import ANNA, FakeApi, fact
 from test_chat import chat_app
 
@@ -221,6 +221,32 @@ class TestOne:
         brain.fail = 503
         with pytest.raises(LookupError):
             sheet(brain)
+
+
+class TestByKey:
+    def test_one_process_by_its_key_with_its_steps_and_its_auftrag(self):
+        found = read_process_by_key(firm(), "PROC-mandat-eroeffnen")
+        assert found["name"] == "Neues Mandat eröffnen" and found["auftrag"] == "Bereite die Annahme vor."
+        titles = [s["title"] for s in found["steps"]]
+        assert titles == ["Konfliktprüfung", "Mandatsvereinbarung entwerfen", "Unterzeichnen lassen"]
+
+    def test_the_same_as_the_sheet(self):
+        brain = firm()
+        found = read_process_by_key(brain, "PROC-mandat-eroeffnen")
+        assert found == read_process(brain, found["id"])
+
+    def test_an_unknown_empty_or_doubled_key_is_none(self):
+        brain = firm()
+        assert read_process_by_key(brain, "PROC-x") is None
+        assert read_process_by_key(brain, "") is None
+        brain.process("Doppelt", {"key": "PROC-mandat-eroeffnen"}, [])
+        assert read_process_by_key(brain, "PROC-mandat-eroeffnen") is None
+
+    def test_only_the_processes_and_this_ones_steps_are_asked_for(self):
+        brain = firm()
+        found = read_process_by_key(brain, "PROC-mandat-eroeffnen")
+        processes = [n["id"] for n in brain.nodes["Process"]]
+        assert sorted(brain.asked) == sorted(processes + [s["id"] for s in found["steps"]])
 
 
 class TestRoute:

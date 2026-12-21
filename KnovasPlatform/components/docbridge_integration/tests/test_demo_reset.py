@@ -5,13 +5,13 @@ fresh morning brief with the same tasks. The Agents service, the Brain and the s
 from __future__ import annotations
 
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
 
 from flask import Flask
 
 from agents_view import demo_reset, morning
-from test_agents_view import ANNA, BRAIN, SRC, FakeApi, FakeStarts, decode, tokens
+from test_agents_view import ANNA, BRAIN, SRC, FakeApi, FakeStarts, decode, fact, tokens
 
 ON = {"PLATFORM_CHAT_ENABLED": "true", "PLATFORM_DEMO_RESET_ENABLED": "true"}
 BERT = SimpleNamespace(id="acc-2", email="anna@firma.ch", is_active=True, roles=frozenset())
@@ -317,3 +317,117 @@ class TestLists:
             assert again.status_code == 304 and again.headers["ETag"] == tag
         sent = [kw["headers"].get("If-None-Match") for m, _, kw in api.sent if m == "GET"]
         assert all(s in (None, '"e1"') for s in sent)                  # the service only ever sees its own ETag
+
+
+# ── the processes a reset starts («Arbeit» pre-filled; the founder, 21 Dec 2026) ─────────────────────────────
+
+MWST = "PROC-mwst-unterlagen-mahnen"
+
+
+def mwst_brain(runnable="yes", auftrag="Stelle die Liste zusammen und entwirf die Schreiben. Verschicke nichts."):
+    """The morning tests' Brain (Person PERS-anna, writable Project nodes) with one more process and its steps."""
+    from test_morning import Brain
+    brain = Brain(projects=[("PROJ-knovas-chat-1", "PERS-anna", "active", "Knovas-Chat")])
+    pid = brain._add("Process", "MWST-Unterlagen mahnen",
+                     [fact("key", MWST), fact("runnable", runnable), fact("auftrag", auftrag)])
+    for order, name, performer in ((2, "Erinnerungen entwerfen", "agent"),
+                                   (1, "Liste der fehlenden Unterlagen", "agent"),
+                                   (3, "Freigabe durch die Sachbearbeitung", "person")):
+        sid = brain._add("ProcessStep", f"MWST-Unterlagen mahnen: {name}",
+                         [fact("order", str(order)), fact("performer", performer)])
+        brain.edges.append({"node_lo": pid, "node_hi": sid, "relation": "has_step"})
+    return brain
+
+
+def start_mwst(brain, agents, *, key=MWST, grants=None):
+    from web_interface.chat_routes import create_project
+    return demo_reset.start_process(ANNA, key, person="PERS-anna", api_client=brain, agents=agents, tokens=tokens(),
+                                    starts=FakeStarts(), grant=lambda u, person, thread: (
+                                        grants if grants is not None else []).append((str(u.id), person, thread)),
+                                    create_project=create_project, day=date(2026, 12, 21), pause=lambda s: None)
+
+
+class TestProcesses:
+    def test_the_keys_come_from_the_setting_only_process_keys_at_most_three(self):
+        assert demo_reset.process_keys({}) == () and demo_reset.process_keys({demo_reset.PROCESSES_ENV: " "}) == ()
+        env = {demo_reset.PROCESSES_ENV: " PROC-a, PROC-b PROC-a;Mahnen PROC-c,PROC-d"}
+        assert demo_reset.process_keys(env) == ("PROC-a", "PROC-b", "PROC-c")
+
+    def test_the_process_starts_as_a_job_of_the_person_with_its_steps_read_from_the_brain(self):
+        from test_morning import Agents as Service
+        brain, service, grants = mwst_brain(), Service(), []
+        assert start_mwst(brain, service, grants=grants) == {"outcome": "started", "thread": "thread-1"}
+        body = service.posted[0]
+        assert body["kind"] == "task" and body["project"].startswith("PROJ-ablaufe-")
+        assert body["checklist"] == ["Liste der fehlenden Unterlagen", "Erinnerungen entwerfen",
+                                     "Freigabe durch die Sachbearbeitung"]
+        goal = body["goal"]
+        assert goal.startswith("MWST-Unterlagen mahnen\n\nPerson: PERS-anna (PERS-anna)\n")   # the job's title
+        assert "Montag, 21. Dezember 2026" in goal and f"({MWST}, Typ Process)" in goal
+        assert "ask_person" in goal and goal.endswith("Verschicke nichts.")
+        assert set(brain.readers) == {"acc-1"} and brain.created == ["Abläufe"]   # read and written as the person
+        assert grants == [("acc-1", "PERS-anna", "thread-1")]
+
+    def test_the_project_is_written_once(self):
+        from test_morning import Agents as Service
+        brain = mwst_brain()
+        start_mwst(brain, Service())
+        start_mwst(brain, Service())
+        assert brain.created == ["Abläufe"]
+
+    def test_not_runnable_without_auftrag_or_not_seen_starts_nothing(self):
+        from test_morning import Agents as Service
+        for brain, key in ((mwst_brain(runnable="no"), MWST), (mwst_brain(auftrag=""), MWST),
+                           (mwst_brain(), "PROC-andere")):
+            service = Service()
+            assert start_mwst(brain, service, key=key) == {"outcome": "no_process"}
+            assert service.posted == [] and brain.created == []
+
+    def test_a_new_project_the_service_cannot_read_yet_is_asked_again(self):
+        from test_morning import Agents as Service
+        service = Service()
+        service.refuse_first = 1
+        assert start_mwst(mwst_brain(), service)["outcome"] == "started" and len(service.posted) == 2
+
+    def test_a_brain_that_does_not_answer_is_failed(self):
+        from test_morning import Agents as Service
+        brain = mwst_brain()
+        brain.graph_facts_batch = lambda ids: (503, {})
+        assert start_mwst(brain, Service()) == {"outcome": "failed"}
+
+    def test_the_reset_starts_them_behind_its_answer_as_the_person(self, monkeypatch):
+        import web_interface.demo_reset_routes as routes
+        later, calls = [], []
+        monkeypatch.setattr(routes, "run_later", lambda app, job: later.append(job))
+        monkeypatch.setattr(demo_reset, "start_process", lambda user, key, **kw: calls.append(
+            (user.id, key, kw["person"])) or {"outcome": "started", "thread": "t"})
+        app, _, _ = build(Agents(), env={**ON, demo_reset.PROCESSES_ENV: f"{MWST}, PROC-honorarnote"})
+        resp = app.test_client().post("/chat/api/demo/reset", json={})
+        assert resp.status_code == 200
+        assert resp.get_json() == {"ok": True, "stopped": 0, "brief": None, "processes": 2}
+        assert calls == [] and len(later) == 1                       # nothing waits for the Brain's reads
+        later[0]()
+        assert calls == [("acc-1", MWST, "PERS-anna"), ("acc-1", "PROC-honorarnote", "PERS-anna")]
+
+    def test_one_process_that_fails_does_not_keep_the_next_from_starting(self, monkeypatch):
+        import web_interface.demo_reset_routes as routes
+        monkeypatch.setattr(routes, "run_later", lambda app, job: job())
+        calls = []
+
+        def start(user, key, **kw):
+            calls.append(key)
+            if key == MWST:
+                raise RuntimeError("brain down")
+            return {"outcome": "started", "thread": "t"}
+        monkeypatch.setattr(demo_reset, "start_process", start)
+        app, _, _ = build(Agents(), env={**ON, demo_reset.PROCESSES_ENV: f"{MWST} PROC-honorarnote"})
+        assert app.test_client().post("/chat/api/demo/reset", json={}).status_code == 200
+        assert calls == [MWST, "PROC-honorarnote"]
+
+    def test_the_job_runs_inside_an_application_context(self):
+        import threading
+        from flask import current_app
+        import web_interface.demo_reset_routes as routes
+        app, seen, done = Flask("t"), [], threading.Event()
+        routes.run_later(app, lambda: seen.append(current_app.name) or done.set())
+        assert done.wait(5) and seen == ["t"]
