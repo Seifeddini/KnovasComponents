@@ -66,3 +66,9 @@ relations:
 
 # Logins
 - {name: ist_mitarbeiter, domain: [Person], range: [Mitarbeiter], reason: "Die Person ist diese Mitarbeiterin oder dieser Mitarbeiter."}
+
+# Knovas Link at the firm's site (the page «Link» draws it from here)
+- {name: executes, domain: [Service], range: [Component], reason: "Der laufende Baustein führt diesen Knovas-Baustein aus."}
+- {name: deployed_in, domain: [Service], range: [Environment], reason: "Der Baustein läuft an diesem Standort."}
+- {name: flows_from, domain: [DataFlow], range: [System, Service], reason: "Woher die Daten kommen."}
+- {name: flows_to, domain: [DataFlow], range: [System, Service], reason: "Wohin die Daten gehen."}
