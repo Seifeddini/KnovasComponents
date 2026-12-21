@@ -75,6 +75,7 @@
     var processesApi = root.getAttribute('data-processes-api'), morningApi = root.getAttribute('data-morning-api');
     var meName = root.getAttribute('data-me-name') || '';
     var SIDE_MAX = 6;                       // rows per list on the left; the rest is behind «alle ansehen»
+    var DUE_MAX = 3;                        // cards under «Wartet auf Sie» on «Heute»; the rest stands on «Arbeit»
     var ASK = 'Fragen Sie Knovas, oder sagen Sie, was zu tun ist …';     // the one box, on every page
 
     function show(node, on) { if (node) node.hidden = !on; }
@@ -465,10 +466,18 @@
         r.addEventListener('click', function () { openThread(t.id); });
         return r;
     }
-    // One group of rows under its label; the rows stand in one list.
-    function group(label, rows, cls) {
+    // One group of rows under its label; the rows stand in one list. Where only the first rows are shown, the label
+    // counts all of them (count) and «alle ansehen» opens the whole list (all).
+    function group(label, rows, cls, count, all) {
         var sec = el('li', null, 'tov-group' + (cls ? ' ' + cls : ''));
-        sec.appendChild(el('div', label + ' · ' + rows.length, 'tov-label'));
+        var lab = el(all ? 'span' : 'div', label + ' · ' + (count || rows.length), 'tov-label');
+        if (all) {
+            var head = el('div', null, 'td-sec-head'), acts = el('span', null, 'td-acts');
+            head.appendChild(lab);
+            acts.appendChild(quiet('alle ansehen', all));
+            head.appendChild(acts);
+            sec.appendChild(head);
+        } else sec.appendChild(lab);
         var list = el('div', null, 'tov-list');
         rows.forEach(function (r) { list.appendChild(r); });
         sec.appendChild(list);
@@ -940,8 +949,9 @@
         // before the threads are read once the page claims nothing: not «nichts wartet», not «kein Brief»
         head.appendChild(el('p', listKnown ? sub : 'Knovas sieht nach, was heute ansteht …', 'td-sub' + (listKnown ? '' : ' pg-reading')));
         log.appendChild(head);
-        if (due.length) {
-            log.appendChild(group('Wartet auf Sie', due.map(jobRow), 'td-sec tov-due'));
+        if (due.length) {              // the newest three; the head counts all, the rest stands on «Arbeit»
+            log.appendChild(group('Wartet auf Sie', due.slice(0, DUE_MAX).map(jobRow), 'td-sec tov-due', due.length,
+                                  due.length > DUE_MAX ? openOverview : null));
         }
         var brief = drawBrief();
         if (brief) log.appendChild(brief);

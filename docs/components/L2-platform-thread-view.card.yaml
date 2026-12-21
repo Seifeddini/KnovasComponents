@@ -66,8 +66,9 @@ responsible_for:
     behind PLATFORM_ORCH_GRANTS_ENABLED).
 - id: L2-PLATFORM-THREAD-VIEW/R-9
   statement: The chat's pages «Heute», «Arbeit» and «Abläufe» (BET-2026-12-ai-center AIC-E11, SS-1242; Siran, 20 Dec
-    2026) - what waits for the person (a job's card, the chat's own question), the morning brief, the jobs by what they
-    need with their checklist as steps (each as the job ticked it, also on a finished job), and the company's
+    2026) - what waits for the person (a job's card, the chat's own question; «Heute» shows the first three and counts
+    all, the rest stands on «Arbeit»), the morning brief, the jobs by what they need with their checklist as steps
+    (each as the job ticked it, also on a finished job), and the company's
     processes read from the Brain as the person (Process and ProcessStep nodes joined by has_step; GET
     /chat/api/processes and /chat/api/processes/{id}), with one box on every page that sends to the project chat. A
     message from a process sheet names the process and carries its steps, for the checklist of the job the chat
