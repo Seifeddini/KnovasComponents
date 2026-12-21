@@ -806,16 +806,28 @@
         return got.busy ? undefined : null;
     }
     // A message from «Heute» takes the brief the person has in front of them with it, so «mach Vorschlag 1» is
-    // understood: the chat cannot read a thread of another project. Once per brief and conversation; the brief gets the
-    // room the 8000 characters of a message leave, and is cut if it is longer.
+    // understood: the chat cannot read a thread of another project. A message typed in the chat itself takes today's
+    // finished brief with it the same way: asked «Was steht heute an?» there, the chat started two jobs and took three
+    // minutes for what «Heute» showed (found 21 Dec 2026). Once per brief and conversation; the brief gets the room
+    // the 8000 characters of a message leave, and is cut if it is longer.
     var briefShown = null, BRIEF_ROOM = 7600;          // briefShown: {id, name, text} while «Heute» shows a brief's text
+    var briefGiven = null;                              // the last chat/brief pair, in memory too where there is no storage
+    function briefOfDay() {                             // today's finished brief, once its text is read (the list read asks)
+        var t = briefs().filter(function (x) { return sameDay(x.created_at); })[0] || null;
+        var got = t && t.state === 'done' ? briefRead[t.id] : null;
+        return got && got.result && got.result.text ? { id: t.id, name: title(t), text: String(got.result.text) } : null;
+    }
+    function briefKnownTo(chatId, briefId) {
+        var pair = chatId + '/' + briefId;
+        if (briefGiven === pair) return true;
+        try { return localStorage.getItem('knovas.chat.brief') === pair; } catch (e) { return false; }
+    }
     function briefFor(value) {
-        var b = cur && cur.today ? briefShown : null, mp = mainProject(), o = mp ? orchOf(mp.key) : null;
+        var here = !!(cur && cur.today), b = here ? briefShown : briefOfDay(), mp = mainProject(), o = mp ? orchOf(mp.key) : null;
         if (!b) return null;
-        try {
-            if (o && !ENDED[o.state] && localStorage.getItem('knovas.chat.brief') === o.id + '/' + b.id) return null;
-        } catch (e) { /* no storage: it goes with the message again */ }
-        var head = 'Zu «' + b.name + '», den ich auf «Heute» vor mir habe. Sein Text:\n<<<\n', tail = '\n>>>';
+        if (o && !ENDED[o.state] && briefKnownTo(o.id, b.id)) return null;
+        var head = (here ? 'Zu «' + b.name + '», den ich auf «Heute» vor mir habe.'
+            : 'Zur Kenntnis mein «' + b.name + '» von heute, wie er auf «Heute» steht.') + ' Sein Text:\n<<<\n', tail = '\n>>>';
         var room = BRIEF_ROOM - head.length - tail.length - value.length, body = b.text.replace(/^>>>$/gm, '> > >');
         if (room < 400) return null;
         if (body.length > room) body = body.slice(0, room) + '\n[… gekürzt]';
@@ -823,9 +835,12 @@
     }
     function briefTold(mine, chatId) {
         if (!mine.briefId) return;
-        try { localStorage.setItem('knovas.chat.brief', chatId + '/' + mine.briefId); } catch (e) { /* no storage */ }
+        briefGiven = chatId + '/' + mine.briefId;
+        try { localStorage.setItem('knovas.chat.brief', briefGiven); } catch (e) { /* no storage */ }
         mine.briefId = null;
     }
+    // The one chat: the person's own project MAIN_NAME, open or as a draft.
+    function inMain(c) { var mp = mainProject(); return c.draft ? c.name === MAIN_NAME : !!(mp && c.project === mp.key); }
     function drawBrief() {
         briefShown = null;
         if (!listKnown) return null;                                        // nothing is said before the threads are read
@@ -984,7 +999,11 @@
         return call('GET', chatApi, null, listTag).then(function (r) {
             if (r.status === 200) {
                 listKnown = true;
-                listTag = r.etag; threads = r.data.threads || []; drawSide(); drawThreadCards();
+                listTag = r.etag; threads = r.data.threads || [];
+                // today's finished brief is read once, also where «Heute» is not open: the chat takes it with a message
+                var day = briefs().filter(function (x) { return sameDay(x.created_at); })[0];
+                if (day && day.state === 'done' && !briefRead[day.id]) briefResult(day);
+                drawSide(); drawThreadCards();
                 if (cur && cur.overview) drawOverview();
                 if (cur && cur.today) drawToday();
             }
@@ -1164,8 +1183,8 @@
     }
     // What a page put before the person's words (a process, a finished job) shows as a quiet line under them.
     function said(value) {
-        var b = /^Zu «(Morgenbrief[^»]*)», den ich auf «Heute» vor mir habe[^\n]*\n<<<\n[\s\S]*?\n>>>\n\n([\s\S]*)$/.exec(String(value || ''));
-        if (b) return { text: b[2], about: 'zum ' + b[1] };
+        var b = /^(Zu|Zur Kenntnis mein) «(Morgenbrief[^»]*)»[^\n]*\n<<<\n[\s\S]*?\n>>>\n\n([\s\S]*)$/.exec(String(value || ''));
+        if (b) return { text: b[3], about: (b[1] === 'Zu' ? 'zum ' : 'mit dem ') + b[2] };
         var m = /^((?:Es geht um den )?Ablauf|Es geht um die beendete Arbeit) «([^»]*)»[^\n]*\n\n([\s\S]*)$/.exec(String(value || ''));
         if (!m) return { text: value, about: null };
         return { text: m[3], about: (/Arbeit$/.test(m[1]) ? 'zur Arbeit «' : 'nach dem Ablauf «') + m[2] + '»' };
@@ -1425,6 +1444,7 @@
                     if (!cur || cur.id !== o.id) openThread(o.id);
                     cur.kind = 'orch'; cur.project = o.project; cur.thread = cur.thread || o; cur.card = cur.card || cardOf(o);
                     cur.preamble = mine.preamble; cur.attached = mine.attached; cur.briefId = mine.briefId;
+                    if (mine.briefId && briefKnownTo(o.id, mine.briefId)) { cur.preamble = ''; cur.briefId = null; }   // it has that brief
                     return send(value, retried);
                 }
                 var body = { project: mine.project, kind: 'orch', goal: (mine.preamble ? mine.preamble + '\n\n' : '') + value };
@@ -1478,6 +1498,10 @@
         else if (cur.over && cur.thread) toChat('Es geht um die beendete Arbeit «' + title(cur.thread) + '».');
         setComposer(false, 'wird gesendet …');
         var fq = cur && !cur.draft && FREE(cur.card) && !(cur.thread && asksChat(cur.thread)) ? cur.card : null;
+        if (!fq && cur.kind === 'orch' && !cur.preamble && !cur.briefId && inMain(cur)) {
+            var day = briefFor(value);                  // to the one chat with nothing else before it: today's brief, once
+            if (day) { cur.preamble = day.text; cur.briefId = day.id; }
+        }
         var done = fq ? call('POST', tUrl(cur.id, '/answer'), { question_id: fq.question_id, answer: value }).then(function (r) {
             var ok = r.status === 200 || r.status === 202;
             if (!ok) say('[data-chat-error]', r.data.text || 'Die Antwort wurde nicht angenommen.');

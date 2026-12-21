@@ -434,8 +434,10 @@ and sends to the chat; from a process sheet it names the process and hands over 
 10 of 200 characters, the service's limit for a checklist), so the chat reads the process in the Brain, follows it and
 gives the job it starts those steps as its checklist.
 From «Heute» it carries the text of the brief shown there (once per brief and conversation, cut to what a message of
-8000 characters leaves), because the chat cannot read a thread of another project. A brief's text is read with its own
-thread, since the list of threads carries no result. A job the chat started asks the chat: its question is shown on the
+8000 characters leaves), because the chat cannot read a thread of another project. A message typed in the chat itself
+or on «Arbeit» carries today's finished brief the same way, so a question about the day is answered from the brief and
+needs no job (asked without it, the chat started two jobs and took three minutes). A brief's text is read with its own
+thread, since the list of threads carries no result; the page reads today's once the list shows it finished. A job the chat started asks the chat: its question is shown on the
 job's page and answered in the chat, in one place, unless that chat has ended. Sources show by name where the page
 knows one (a process, a file); six stand, the rest behind «+ N weitere». A new chat's first message is sent again by
 itself, up to three times six seconds apart, while the service does not know the chat's project yet (403), as for a
