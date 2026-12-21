@@ -53,7 +53,10 @@
     let height = 0;
     let pixelRatio = 1;
     let frame = 0;
-    let targetTiltX = 0.58;
+    // The disk's tilt; the pointer sways it by up to DISK_TILT_SWAY either way.
+    const DISK_TILT = 0.58;
+    const DISK_TILT_SWAY = 0.12;
+    let targetTiltX = DISK_TILT;
     let targetTiltY = 0.14;
     let tiltX = targetTiltX;
     let tiltY = targetTiltY;
@@ -3363,7 +3366,7 @@
         if (mapOn === Boolean(on)) return;
         mapOn = Boolean(on);
         document.documentElement.classList.toggle('in-map', mapOn);
-        targetTiltX = mapOn ? 1.5 : 0.58;
+        targetTiltX = mapOn ? 1.5 : DISK_TILT;
         targetTiltY = 0.14;
         if (reducedMotion.matches) tiltX = targetTiltX;
         goToTop();
@@ -3653,8 +3656,8 @@
         if (reducedMotion.matches || nodeDrag) return;
         targetTiltY = 0.14
             + ((event.clientX / Math.max(window.innerWidth, 1)) - 0.5) * 0.42;
-        targetTiltX = 0.58
-            + ((event.clientY / Math.max(window.innerHeight, 1)) - 0.5) * -0.24;
+        targetTiltX = DISK_TILT
+            + ((event.clientY / Math.max(window.innerHeight, 1)) - 0.5) * -2 * DISK_TILT_SWAY;
     }, { passive: true });
     document.addEventListener('visibilitychange', () => {
         if (document.hidden) window.cancelAnimationFrame(frame);
@@ -3848,29 +3851,128 @@
         renderGalaxyLayers();
     }
 
+    /* The foreground arranges itself by forces (21 Dec: spread evenly, not cramped, a calm shape): every pair of types
+       pushes apart, a relation pulls its two types to a comfortable length, a mild pull keeps the whole near the middle,
+       and a type's name counts as part of its size. Lengths are reckoned in screen pixels at the galaxy's own zoom and
+       turned into disk units at the end. It runs to rest here, once, from the same start, so the picture stands still
+       and is the same after a reload. */
+    const FOREGROUND_STEPS = 360;
+    const LABEL_CHAR_WIDTH = 7.4;         // px per character of a 600 12px monospace name, a little generous
+    const FOREGROUND_GAP_X = 14;          // px between two names side by side
+    const FOREGROUND_GAP_Y = 8;           // px between a name and the dot below it
+    // A relation's length in clearances of its two ends, and its stiffness. The chosen types hold their neighbours
+    // firmly around them; a relation between two neighbours only leans them together, else they drag the chosen type
+    // to the edge of the picture.
+    const FOREGROUND_LINK = { rest: 1.2, stiffness: 0.06 };
+    const FOREGROUND_SIDE_LINK = { rest: 1.5, stiffness: 0.012 };
+    const FOREGROUND_GRAVITY = 0.02;      // the pull to the middle, per step and pixel
+    const FOREGROUND_REACH_X = 0.4;       // the foreground's widest half, names included, as a share of the width
+    const FOREGROUND_REACH_Y = 0.25;      // and its tallest half on screen, as a share of the height
+
+    // How close two types may come, in pixels at depth 1. The disk turns, so a pair can stand side by side or one
+    // above the other: side by side their names need their half widths, one above the other the upper dot and its
+    // name need room, and the tilt shortens that direction to its sine. Both at once (a diagonal) is the sum of the
+    // squares. The pointer tilts the disk less by up to DISK_TILT_SWAY, the back of the disk shows things smaller.
+    function foregroundClearance(a, b, squash) {
+        const across = a.halfWidth + b.halfWidth + FOREGROUND_GAP_X;
+        const down = a.radius + b.radius + 21 + FOREGROUND_GAP_Y;
+        return Math.hypot(across, down / squash) / 0.86;
+    }
+
     function relaxDisk(definitions) {
-        const minX = 0.12;
-        const minZ = 0.16;
-        for (let pass = 0; pass < 6; pass += 1) {
-            for (let i = 0; i < definitions.length; i += 1) {
-                for (let j = i + 1; j < definitions.length; j += 1) {
-                    let dx = definitions[i].x - definitions[j].x;
-                    let dz = definitions[i].z - definitions[j].z;
-                    if (dx === 0 && dz === 0) { dx = 0.02; dz = 0.01; }
-                    const nx = dx / minX;
-                    const nz = dz / minZ;
-                    const ell = Math.hypot(nx, nz);
-                    if (ell >= 1 || ell === 0) continue;
-                    const push = (1 - ell) * 0.22;
-                    const ux = nx / ell;
-                    const uz = nz / ell;
-                    definitions[i].x += ux * minX * push;
-                    definitions[i].z += uz * minZ * push;
-                    definitions[j].x -= ux * minX * push;
-                    definitions[j].z -= uz * minZ * push;
+        const count = definitions.length;
+        if (count < 2 || !width || !height) return;
+        const scale = Math.min(width, height) * (width < 640 ? 0.32 : 0.3);
+        const squash = Math.sin(DISK_TILT - DISK_TILT_SWAY);
+        // Names are drawn in a 12px monospace (drawSun): counted, not measured, so the layout does not depend on
+        // whether the brand font has loaded yet, and a reload gives the same picture.
+        const nodes = definitions.map((definition) => {
+            const radius = definition.size * 1.1;
+            return {
+                x: definition.x * scale,
+                y: definition.z * scale,
+                radius,
+                halfWidth: Math.max((shortLabel(definition.label, 22).length * LABEL_CHAR_WIDTH) / 2, radius * 1.6),
+            };
+        });
+        const index = new Map(definitions.map((definition, at) => [definition.label, at]));
+        const clearance = nodes.map((a) => nodes.map((b) => foregroundClearance(a, b, squash)));
+        const links = new Map();
+        definitions.forEach((definition, from) => {
+            (definition.links || []).forEach((link) => {
+                const to = index.get(link.label);
+                if (to == null || to === from) return;
+                const key = from < to ? `${from}|${to}` : `${to}|${from}`;
+                const kind = definition.primary || definitions[to].primary ? FOREGROUND_LINK : FOREGROUND_SIDE_LINK;
+                links.set(key, [Math.min(from, to), Math.max(from, to), kind]);
+            });
+        });
+        // The length every pair would like to keep: a typical clearance. Repulsion is measured against it.
+        let sum = 0;
+        for (let i = 0; i < count; i += 1) for (let j = i + 1; j < count; j += 1) sum += clearance[i][j];
+        const ideal = sum / (count * (count - 1) / 2);
+        for (let step = 0; step < FOREGROUND_STEPS; step += 1) {
+            const cool = 1 - step / FOREGROUND_STEPS;
+            const fx = new Float64Array(count);
+            const fy = new Float64Array(count);
+            for (let i = 0; i < count; i += 1) {
+                for (let j = i + 1; j < count; j += 1) {
+                    let dx = nodes[i].x - nodes[j].x;
+                    let dy = nodes[i].y - nodes[j].y;
+                    if (dx === 0 && dy === 0) { dx = 0.5 + i * 0.1; dy = 0.3; }
+                    const dist = Math.hypot(dx, dy);
+                    const push = (ideal * ideal) / (dist * dist) * 0.6;
+                    fx[i] += (dx / dist) * push; fy[i] += (dy / dist) * push;
+                    fx[j] -= (dx / dist) * push; fy[j] -= (dy / dist) * push;
+                }
+            }
+            links.forEach(([i, j, kind]) => {
+                const rest = clearance[i][j] * kind.rest;
+                const force = band(nodes[i].x, nodes[i].y, nodes[j].x, nodes[j].y, rest, kind.stiffness);
+                fx[i] += force.x; fy[i] += force.y;
+                fx[j] -= force.x; fy[j] -= force.y;
+            });
+            nodes.forEach((node, i) => {
+                fx[i] -= node.x * FOREGROUND_GRAVITY;
+                fy[i] -= node.y * FOREGROUND_GRAVITY;
+                // Moves shrink as the layout cools, so it comes to rest instead of trembling.
+                const limit = 2 + 22 * cool;
+                const length = Math.hypot(fx[i], fy[i]);
+                const take = length > limit ? limit / length : 1;
+                node.x += fx[i] * take;
+                node.y += fy[i] * take;
+            });
+            // No two footprints overlap: pairs closer than their clearance are pushed apart, half each.
+            for (let pass = 0; pass < 2; pass += 1) {
+                for (let i = 0; i < count; i += 1) {
+                    for (let j = i + 1; j < count; j += 1) {
+                        const dx = nodes[i].x - nodes[j].x;
+                        const dy = nodes[i].y - nodes[j].y;
+                        const dist = Math.hypot(dx, dy) || 0.001;
+                        const short = clearance[i][j] - dist;
+                        if (short <= 0) continue;
+                        const half = short / 2 / dist;
+                        nodes[i].x += dx * half; nodes[i].y += dy * half;
+                        nodes[j].x -= dx * half; nodes[j].y -= dy * half;
+                    }
                 }
             }
         }
+        // The middle of the picture is the centre of mass of what it holds, so a lone hub stands in the middle, and a
+        // crowded foreground is drawn in to stay inside the frame (names may then come closer than their clearance).
+        const midX = nodes.reduce((total, node) => total + node.x, 0) / count;
+        const midY = nodes.reduce((total, node) => total + node.y, 0) / count;
+        // The disk turns, so any direction can face sideways: the farthest centre plus the widest name must fit.
+        const reach = Math.max(...nodes.map((node) => Math.hypot(node.x - midX, node.y - midY)), 1);
+        const widest = Math.max(...nodes.map((node) => node.halfWidth));
+        // The front of the disk shows things up to a fifth larger (project's perspective).
+        const room = Math.min(width * FOREGROUND_REACH_X - widest,
+            (height * FOREGROUND_REACH_Y) / Math.sin(DISK_TILT + DISK_TILT_SWAY)) / 1.2;
+        const fit = Math.min(1, Math.max(room, 1) / reach);
+        nodes.forEach((node, i) => {
+            definitions[i].x = ((node.x - midX) * fit) / scale;
+            definitions[i].z = ((node.y - midY) * fit) / scale;
+        });
     }
 
     function formatGalaxyCount(count) {
