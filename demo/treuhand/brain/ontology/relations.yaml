@@ -15,3 +15,9 @@ relations:
 - {name: has_step, domain: [Process], range: [ProcessStep], reason: "Die Schritte eines Ablaufs."}
 - {name: transitions_to, domain: [ProcessStep], range: [ProcessStep], reason: "Der nächste Schritt."}
 - {name: reworks_to, domain: [ProcessStep], range: [ProcessStep], reason: "Zurück zu einem früheren Schritt."}
+
+# Knovas Link at the firm's site (the page «Link» draws it from here)
+- {name: executes, domain: [Service], range: [Component], reason: "Der laufende Baustein führt diesen Knovas-Baustein aus."}
+- {name: deployed_in, domain: [Service], range: [Environment], reason: "Der Baustein läuft an diesem Standort."}
+- {name: flows_from, domain: [DataFlow], range: [System, Service], reason: "Woher die Daten kommen."}
+- {name: flows_to, domain: [DataFlow], range: [System, Service], reason: "Wohin die Daten gehen."}

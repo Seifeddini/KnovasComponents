@@ -1,0 +1,89 @@
+{
+ "_note": "Erfunden: wie Knovas Link am Standort der Firma steht. Die Seite «Link» zeichnet daraus.",
+ "knoten": [
+  {
+   "typ": "Component",
+   "key": "MOD-KNOVAS-LINK",
+   "name": "MOD-KNOVAS-LINK — Knovas Link"
+  },
+  {
+   "typ": "Component",
+   "key": "MOD-SYNC-COMPONENT",
+   "name": "MOD-SYNC-COMPONENT — Sync-Komponente"
+  },
+  {
+   "typ": "Environment",
+   "key": "ENV-arvenhof-winterthur",
+   "name": "Arvenhof Winterthur"
+  },
+  {
+   "typ": "System",
+   "key": "SYS-praxissoftware",
+   "name": "Praxissoftware"
+  },
+  {
+   "typ": "System",
+   "key": "SYS-knovas-brain",
+   "name": "Knovas Brain"
+  },
+  {
+   "typ": "Service",
+   "key": "SVC-knovas-link-arvenhof-winterthur",
+   "name": "Knovas Link · Arvenhof Winterthur",
+   "executes": "MOD-KNOVAS-LINK",
+   "deployed_in": "ENV-arvenhof-winterthur"
+  },
+  {
+   "typ": "Service",
+   "key": "SVC-sync-komponente-arvenhof-winterthur",
+   "name": "Sync-Komponente · Arvenhof Winterthur",
+   "executes": "MOD-SYNC-COMPONENT",
+   "deployed_in": "ENV-arvenhof-winterthur"
+  },
+  {
+   "typ": "DataFlow",
+   "key": "FLOW-mandate",
+   "name": "Kunden, Mandate und Aufträge",
+   "status": "live",
+   "notes": "Kunden, Mandate und Aufträge mit Schritt und Zieltermin, bei jeder Änderung.",
+   "von_system": "SYS-praxissoftware",
+   "an_service": "SVC-sync-komponente-arvenhof-winterthur"
+  },
+  {
+   "typ": "DataFlow",
+   "key": "FLOW-stunden",
+   "name": "Stunden und Rechnungen",
+   "status": "live",
+   "notes": "Erfasste Stunden und Honorarrechnungen, täglich.",
+   "von_system": "SYS-praxissoftware",
+   "an_service": "SVC-sync-komponente-arvenhof-winterthur"
+  },
+  {
+   "typ": "DataFlow",
+   "key": "FLOW-dokumente",
+   "name": "Abgelegte Dokumente",
+   "status": "live",
+   "notes": "Mandatsvereinbarungen, Notizen und E-Mails aus der Ablage.",
+   "von_system": "SYS-praxissoftware",
+   "an_service": "SVC-sync-komponente-arvenhof-winterthur"
+  },
+  {
+   "typ": "DataFlow",
+   "key": "FLOW-sync-an-link",
+   "name": "Änderungen an Knovas Link",
+   "status": "live",
+   "notes": "Was die Sync-Komponente gelesen hat, geht nur über Knovas Link hinaus.",
+   "von_service": "SVC-sync-komponente-arvenhof-winterthur",
+   "an_service": "SVC-knovas-link-arvenhof-winterthur"
+  },
+  {
+   "typ": "DataFlow",
+   "key": "FLOW-link-an-brain",
+   "name": "Verschlüsselt an das Knovas Brain",
+   "status": "live",
+   "notes": "Die einzige Verbindung nach aussen, mit dem Zertifikat der Firma.",
+   "von_service": "SVC-knovas-link-arvenhof-winterthur",
+   "an_system": "SYS-knovas-brain"
+  }
+ ]
+}

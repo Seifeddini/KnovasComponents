@@ -1,0 +1,54 @@
+id: link
+version: 1
+description: ontology/link.json -> Knovas Link am Standort der Firma, die Sync-Komponente dahinter und ihre Datenflüsse (die Seite «Link» zeichnet daraus).
+edit_policy: source_owned
+freshness:
+  window: 30 d
+deletion_guard:
+  max_retire_share: 0.5
+source:
+  extractor: json_file
+  path: ontology/link.json
+  select: data.knoten[?key]
+  as: x
+emits:
+- type: Component
+  identify: [key]
+  key: x.typ == 'Component' && x.key || null
+  name: str(x.name)
+  facts:
+    source: {value: "'ontology/link.json'", priority: 10}
+- type: Environment
+  identify: [key]
+  key: x.typ == 'Environment' && x.key || null
+  name: str(x.name)
+  facts:
+    source: {value: "'ontology/link.json'", priority: 10}
+- type: System
+  identify: [key]
+  key: x.typ == 'System' && x.key || null
+  name: str(x.name)
+  facts:
+    source: {value: "'ontology/link.json'", priority: 10}
+- type: Service
+  identify: [key]
+  key: x.typ == 'Service' && x.key || null
+  name: str(x.name)
+  facts:
+    source: {value: "'ontology/link.json'", priority: 10}
+  relations:
+  - {relation: executes, to_type: Component, to_key: "[x.executes]"}
+  - {relation: deployed_in, to_type: Environment, to_key: "[x.deployed_in]"}
+- type: DataFlow
+  identify: [key]
+  key: x.typ == 'DataFlow' && x.key || null
+  name: str(x.name)
+  facts:
+    status: {value: x.status, priority: 10}
+    notes: {value: x.notes, priority: 10}
+    source: {value: "'ontology/link.json'", priority: 10}
+  relations:
+  - {relation: flows_from, to_type: System, to_key: "x.von_system && [x.von_system] || `[]`"}
+  - {relation: flows_from, to_type: Service, to_key: "x.von_service && [x.von_service] || `[]`"}
+  - {relation: flows_to, to_type: System, to_key: "x.an_system && [x.an_system] || `[]`"}
+  - {relation: flows_to, to_type: Service, to_key: "x.an_service && [x.an_service] || `[]`"}

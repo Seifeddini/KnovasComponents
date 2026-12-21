@@ -19,7 +19,16 @@ import yaml
 
 def build(folder: pathlib.Path, today: dt.date) -> dict:
     src = yaml.safe_load((folder / "ontology" / "demotag.yaml").read_text(encoding="utf-8"))
-    day = lambda n: (today + dt.timedelta(days=int(n))).isoformat()  # noqa: E731
+    def day(n) -> str:
+        """``n`` working days after the demo day (a day back is a calendar day)."""
+        d, n = today, int(n)
+        if n < 0:
+            return (today + dt.timedelta(days=n)).isoformat()
+        while n > 0:
+            d += dt.timedelta(days=1)
+            n -= d.weekday() < 5
+        return d.isoformat()
+
     termine, fristen, seen = [], [], set()
     for t in src.get("termine") or []:
         if t["key"] in seen or not t["key"].startswith("TE-90"):
