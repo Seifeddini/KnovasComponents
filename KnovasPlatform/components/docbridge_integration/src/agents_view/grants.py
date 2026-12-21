@@ -12,6 +12,10 @@ itself, for exactly the account and Person it recorded at that start (``agents_v
 compromised Agents service cannot make the Platform sign for anybody. The start and answer routes sign one at once
 (``sign_and_put``), so a new or answered thread need not wait for the next round.
 
+Each grant names the thread's own agent in ``act.agent`` (the orchestrator chat runs as another agent than a task
+thread): the Agents service stores a grant and the Core honours it only for that agent. ``sign_and_put`` learns the
+thread's kind from its row, read back as the person, never from the due list or a caller's word.
+
 - a thread the Platform did not start, or whose account or person differs from the recorded pair, gets no grant;
 
 - an account that is disabled or gone gets no grant. Its threads' reads stop within 15 minutes (the broker answers
@@ -35,6 +39,7 @@ import uuid
 from typing import Any, Callable, Dict, Optional, Tuple
 
 from agents_view.client import AgentsClient, thread_path
+from identity.agents_caller import agent_of
 
 logger = logging.getLogger(__name__)
 
@@ -86,7 +91,8 @@ def linked_parent(*, agents: AgentsClient, tokens: Any, thread_id: str, account:
 
 def sign_and_put(*, agents: AgentsClient, tokens: Any, repo: Any, user: Any, person: str, thread_id: str) -> str:
     """Sign a grant for ``user`` acting as ``person`` on ``thread_id`` and put it: "sent", "skipped" or "failed".
-    The caller has checked that the Platform started this thread for this account and person."""
+    The caller has checked that the Platform started this thread for this account and person. The grant names the
+    thread's own agent, taken from the thread's row read back as the person: an unreadable row is "failed", no PUT."""
     if user is None or not getattr(user, "is_active", False):
         return "skipped"
     groups = repo.access_groups_of(user.id)
@@ -94,8 +100,13 @@ def sign_and_put(*, agents: AgentsClient, tokens: Any, repo: Any, user: Any, per
 
     if len(groups) > MAX_CLAIM_GROUPS:
         return "skipped"
+    tid = _norm(thread_id)
+    status, row, _ = agents.call("GET", thread_path(thread_id), template="/threads/{id}",
+                                 token=tokens.caller(subject=str(user.id), person=person))
+    if tid is None or status != 200 or not isinstance(row, dict) or _norm(row.get("id")) != tid:
+        return "failed"                                     # no row, no kind: never guess the agent
     grant = tokens.grant(subject=str(user.id), person=person, thread_id=thread_id, groups=groups,
-                         roles=sorted(getattr(user, "roles", ()) or ()))
+                         roles=sorted(getattr(user, "roles", ()) or ()), agent=agent_of(row.get("kind")))
     put_status, _, _ = agents.call("PUT", thread_path(thread_id, "/grant"), token=tokens.service(),
                                    body={"grant": grant}, template="/threads/{id}/grant")
     return "sent" if put_status in (200, 204) else "failed"

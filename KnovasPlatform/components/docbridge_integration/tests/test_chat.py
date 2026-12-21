@@ -158,6 +158,22 @@ class TestWiring:
         assert (method, endpoint) == ("POST", "/agents/v1/threads/{id}/messages")
         assert kw["json"] == {"text": "Und weiter?", "seen_question_id": q}     # never a person from the body
 
+    def test_a_chats_grant_names_the_orchestrator(self, monkeypatch):  # AIC-E11, SS-1242: 11 of 19 PUTs refused
+        import identity.users
+        from identity.agents_caller import ORCHESTRATOR_AGENT
+
+        monkeypatch.setattr(identity.users, "UserRepository", lambda conn: FakeUsers({}, {"acc-1": ("g1",)}))
+
+        api = FakeApi({("POST", f"/threads/{THREAD}/messages"): (202, {"message_id": "m1", "state": "queued"}),
+                       ("GET", f"/threads/{THREAD}"): (200, {"id": THREAD, "kind": "orch"}),
+                       ("PUT", f"/threads/{THREAD}/grant"): (204, {})}, BRAIN)
+        starts = FakeStarts()
+        starts.record(THREAD, "acc-1", "PERS-anna")
+        chat_app(api, ANNA, starts=starts).test_client().post(f"/chat/api/threads/{THREAD}/messages",
+                                                               json={"text": "Weiter", "kind": "task"})
+        (put,) = [kw for m, _, kw in api.sent if m == "PUT"]
+        assert decode(put["json"]["grant"])[1]["act"] == {"agent": ORCHESTRATOR_AGENT}
+
     @pytest.mark.parametrize("text", ["", "  ", "x" * 8001, None])
     def test_message_text_is_checked(self, text):
         api = FakeApi({}, BRAIN)
