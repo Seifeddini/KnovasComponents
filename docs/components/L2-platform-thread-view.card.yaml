@@ -90,7 +90,9 @@ responsible_for:
   statement: «Demo zurücksetzen» on «Heute» (demo installs, behind PLATFORM_DEMO_RESET_ENABLED; AIC-E11) - POST
     /chat/api/demo/reset stops the person's own open threads, stores the moment in settings demo_reset:<account>, and
     from then on the person's thread and artifact lists leave out what was created before it; a fresh morning brief
-    starts. Nothing is deleted and the Brain is not touched.
+    starts, and the processes named in PLATFORM_DEMO_RESET_PROCESSES start as task threads of the person in their
+    project «Abläufe» (read as the person from the Brain, steps as the checklist, behind the answer). Nothing is
+    deleted and the Brain is not touched.
 not_responsible_for:
 - 'Writing the brief or carrying out a process: the thread at the Agents service, from the Brain''s definition.'
 - 'The processes themselves: Process and ProcessStep nodes in the company''s Brain (demo/*/brain/ontology/ablaeufe.yaml for

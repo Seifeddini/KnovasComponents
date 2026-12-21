@@ -456,6 +456,11 @@ accounts that have signed in. Without that process in the Brain nothing starts. 
 `PLATFORM_DEMO_RESET_ENABLED=true` (demo installs only) shows «Demo zurücksetzen» at the foot of «Heute»: the
 signed-in person's open threads are stopped, their lists leave out everything created before that moment, and a
 fresh morning brief starts. Nothing is deleted and the Brain is not touched; a showing's approved Brain writes stay.
+`PLATFORM_DEMO_RESET_PROCESSES=<process key>` (up to three keys, separated by commas) also starts those processes
+after every reset, each as a job of the person in their project «Abläufe», so «Arbeit» is not empty: the process
+is read as the person from the Brain (name, `auftrag`, steps as the checklist; not runnable or not visible starts
+nothing), and the job asks the person at a step a person does. The demos set `PROC-honorarnote-vorbereiten`
+(Quarzfels) and `PROC-mwst-unterlagen-mahnen` (Arvenhof).
 
 A thread grant names the thread's own agent: the project chat runs as `AGENT-knovas-orchestrator`, every other thread
 as `AGENT-knovas-thread-runtime`. Both must be registered with the tenant's agent rights before

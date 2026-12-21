@@ -194,11 +194,12 @@ def goal_text(definition: Definition, *, person_name: str, person_key: str, day:
     return (head + definition.auftrag)[:MAX_GOAL]
 
 
-def _project(client: Any, person: str, create: Callable[..., Dict[str, str]]) -> str:
+def _project(client: Any, person: str, create: Callable[..., Dict[str, str]], name: str = PROJECT_NAME) -> str:
+    """The key of the person's project ``name``, created (written as the person) when they have none."""
     for p in projects_of(client, person):
-        if p["name"] == PROJECT_NAME and p["status"] != "archived":
+        if p["name"] == name and p["status"] != "archived":
             return p["key"]
-    return create(client, name=PROJECT_NAME, person=person)["key"]
+    return create(client, name=name, person=person)["key"]
 
 
 def brief_of_day(agents: AgentsClient, token: str, project: str, day: date) -> Optional[str]:
@@ -258,6 +259,15 @@ def start_for(user: Any, *, day: date, api_client: Any, agents: AgentsClient, to
     body = {"project": project, "kind": "task", "checklist": list(definition.steps)[:20],
             "goal": goal_text(definition, person_name=str(getattr(user, "display_name", "") or ""),
                               person_key=person, day=day)}
+    return start_task(user, person, body, agents=agents, tokens=tokens, starts=starts, grant=grant,
+                      what="Morning brief", pause=pause)
+
+
+def start_task(user: Any, person: str, body: Dict[str, Any], *, agents: AgentsClient, tokens: Any, starts: Any,
+               grant: Callable[[Any, str, str], Any], what: str,
+               pause: Callable[[float], None] = time.sleep) -> Dict[str, Any]:
+    """Start one thread with ``body`` as ``user`` (Person ``person``), record the start and sign its grant at once:
+    ``{"outcome": STARTED, "thread"}`` or ``{"outcome": REFUSED, "reason"}``. ``what`` names the starter in the log."""
     for attempt in range(START_ATTEMPTS):
         status, payload, _ = agents.call("POST", "/threads", token=tokens.caller(subject=str(user.id), person=person),
                                          body=body, template="/threads")
@@ -267,13 +277,13 @@ def start_for(user: Any, *, day: date, api_client: Any, agents: AgentsClient, to
         pause(START_PAUSE_SECONDS)
     thread_id = (payload or {}).get("id") if isinstance(payload, dict) else None
     if status != 201 or not isinstance(thread_id, str):
-        logger.warning("Morning brief: start refused (%s)", status)
+        logger.warning("%s: start refused (%s)", what, status)
         return {"outcome": REFUSED, "reason": (payload or {}).get("reason") if isinstance(payload, dict) else None}
     try:
         starts.record(thread_id, str(user.id), person)
         grant(user, person, thread_id)
     except Exception as exc:  # noqa: BLE001 - the thread runs; the grant job signs it at its next round
-        logger.warning("Morning brief: start not recorded or grant not signed (%s)", type(exc).__name__)
+        logger.warning("%s: start not recorded or grant not signed (%s)", what, type(exc).__name__)
     return {"outcome": STARTED, "thread": thread_id}
 
 

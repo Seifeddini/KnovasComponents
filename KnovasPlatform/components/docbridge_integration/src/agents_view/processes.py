@@ -121,10 +121,32 @@ def read_process(client: Any, node_id: str) -> Optional[Dict[str, Any]]:
     if node is None:
         return None
     facts = _facts(client, [_id(node)], types.get(PROCESS_TYPE)).get(_id(node), {})
+    return _with_steps(client, types, node, facts)
+
+
+def read_process_by_key(client: Any, key: str) -> Optional[Dict[str, Any]]:
+    """One process named by its ``key`` fact, as ``read_process`` gives it; None when the principal in force sees no
+    process with this key, or more than one. A key is a fact, so the facts of every process the person sees are
+    read (one batch), then this process's own steps."""
+    types = _types(client)
+    nodes = _nodes(client, types.get(PROCESS_TYPE)) if key else []
+    if not nodes:
+        return None
+    facts = _facts(client, [_id(n) for n in nodes], types.get(PROCESS_TYPE))
+    found = [n for n in nodes if facts.get(_id(n), {}).get("key") == key]
+    if len(found) != 1:
+        return None
+    return _with_steps(client, types, found[0], facts.get(_id(found[0]), {}))
+
+
+def _with_steps(client: Any, types: Dict[str, str], node: Dict[str, Any], facts: Dict[str, str]) -> Dict[str, Any]:
+    """The process ``node`` with its own steps in order and its ``auftrag`` (what Knovas is asked to do)."""
+    wanted = _id(node).lower()
     linked = _links(client, {wanted}, _id(node)).get(wanted, []) if types.get(STEP_TYPE) else []
     steps = [n for n in _nodes(client, types.get(STEP_TYPE)) if _id(n).lower() in linked] if linked else []
     step_facts = _facts(client, [_id(n) for n in steps], types.get(STEP_TYPE)) if steps else {}
     process = _process(node, facts, len(steps))
+    process["auftrag"] = str(facts.get("auftrag") or "").strip()
     mine = [_step(n, step_facts.get(_id(n), {}), process["name"], process["owner"]) for n in steps]
     mine.sort(key=lambda s: (s["order"], s["title"].lower()))
     for position, step in enumerate(mine, start=1):
