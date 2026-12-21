@@ -193,6 +193,8 @@ def install_chat(app: Flask, view: Dict[str, Any], *, page_context: Callable[[],
                                has_inbox=bool(_inbox_path()),
                                # the morning start has its own switch (morning_routes, installed after the chat)
                                has_morning="chat_morning_show" in app.view_functions,
+                               # «Demo zurücksetzen» (AIC-E11): its own switch (demo_reset_routes, installed last)
+                               has_demo_reset="chat_demo_reset" in app.view_functions,
                                # a demo's opening line, sent once when a fresh conversation opens (Siran, 13 Dec 2026)
                                chat_welcome=os.environ.get("CHAT_WELCOME_PROMPT", "").strip())
 
@@ -281,7 +283,7 @@ def install_chat(app: Flask, view: Dict[str, Any], *, page_context: Callable[[],
     @app.route("/chat/api/threads", methods=["GET"], endpoint="chat_threads")
     def list_threads():
         params = {k: request.args[k] for k in ("state", "project", "status") if request.args.get(k)}
-        resp = relay("GET", "/threads", "/threads", params=params or None)
+        resp = relay("GET", "/threads", "/threads", params=params or None, **view["demo_view"]("threads"))
         if children and not isinstance(resp, tuple) and resp.status_code == 200:
             nudge_children(resp.get_json(silent=True) or {})
         return resp
@@ -327,7 +329,7 @@ def install_chat(app: Flask, view: Dict[str, Any], *, page_context: Callable[[],
             params["project"] = request.args["project"]
         if request.args.get("thread"):
             params["thread"] = _uuid(request.args["thread"])
-        return relay("GET", "/artifacts", "/artifacts", params=params or None)
+        return relay("GET", "/artifacts", "/artifacts", params=params or None, **view["demo_view"]("artifacts"))
 
     def artifact_path(artifact_id: str) -> str:
         return "/artifacts/" + _uuid(artifact_id)
