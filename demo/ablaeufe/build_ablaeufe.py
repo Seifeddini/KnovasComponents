@@ -8,7 +8,7 @@ Checks what the process rules of KnowledgeBase ask of a runnable process (script
 so a definition that loads here also passes the process door later: every step names performer and effect, a step
 done by the assistant alone has an internal effect, the last step is a person's internal step, steps are reached
 in order. Adds each step's order and key (STEP-<slug>-<id>) and the transitions (one step after the other unless
-the file names them).
+the file names them). A top-level `regeln` text is appended to every process's `auftrag` except the morning brief's.
 """
 from __future__ import annotations
 
@@ -30,6 +30,7 @@ TIME = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 
 def build(brain: Path) -> dict:
     doc = yaml.safe_load((brain / "ontology/ablaeufe.yaml").read_text(encoding="utf-8"))
+    regeln = " ".join(str(doc.get("regeln") or "").split())
     out, seen = [], set()
     for p in doc["ablaeufe"]:
         key = p["key"]
@@ -69,13 +70,16 @@ def build(brain: Path) -> dict:
                                                  or not set(trigger.get("tage") or []) <= set(DAYS)
                                                  or not trigger.get("tage")):
                 sys.exit(f"{key}: a zeitplan needs tage (Mo..So) and zeit (HH:MM)")
-        if len(str(p.get("auftrag") or "").strip()) > 1900:
+        auftrag = str(p.get("auftrag") or "").strip()
+        if regeln and auftrag and key != "PROC-morgenbrief":
+            auftrag = f"{auftrag}\n{regeln}"
+        if len(auftrag) > 1900:
             sys.exit(f"{key}: auftrag has more than 1900 characters (the Brain holds a fact of at most 2000)")
         out.append({"key": key, "name": p["name"], "description": " ".join(str(p["description"]).split()),
                     "owner_role": p["owner_role"], "runnable": bool(p.get("runnable", True)),
                     "weisung": p.get("weisung") or "",
                     "ausloeser": " ".join(str(p.get("ausloeser") or "").split()),
-                    "trigger": trigger, "auftrag": str(p.get("auftrag") or "").strip(),
+                    "trigger": trigger, "auftrag": auftrag,
                     "steps": steps, "transitions": trans, "final": [ids[-1]]})
     return {"version": 1, "source": "ontology/ablaeufe.yaml", "processes": out}
 

@@ -8,6 +8,14 @@
 #
 # ablaeufe.yaml -> generated/ablaeufe.json (../../ablaeufe/build_ablaeufe.py) -> Mapping `ablaeufe`.
 version: 1
+# `regeln` hängt der Builder an den `auftrag` jedes Ablaufs (ausser Morgenbrief, der seine eigenen trägt),
+# bis die Agenten ihre Persona aus dem Brain lesen.
+regeln: >-
+  Regeln: Sprich die Person mit «Sie» an. Nenne Menschen, Kunden, Akten und Abläufe beim Namen, nie mit
+  Schlüsseln, Feld- oder Beziehungsnamen, auch nicht in Dokumenten. Bearbeite nur, was die fragende Person führt
+  oder bearbeitet, wenn sie nichts anderes sagt. Die Checkliste sind die Schritte dieses Ablaufs: markiere jeden
+  Schritt, wenn er beginnt und wenn er erledigt ist. Quellen stehen nur in finish(sources), beim Namen; im Text
+  steht keine Zeile «Quellen».
 ablaeufe:
 
 - key: PROC-morgenbrief

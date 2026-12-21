@@ -104,7 +104,7 @@
     "art": "ereignis",
     "wenn": "Auftrag MWST im Schritt «Unterlagen angefordert», 30 Tage nach der Anforderung"
    },
-   "auftrag": "Stelle alle MWST-Aufträge im Schritt «Unterlagen angefordert» zusammen, bei denen keine Unterlagen eingegangen\nsind. Ordne sie nach Weisung 03: wer hat noch keine Erinnerung, wer die erste, wer die zweite. Entwirf pro\nKunde das nächste Schreiben (bei der zweiten mit Hinweis auf den Verzugszins der ESTV) und lege Liste und\nEntwürfe als Artefakt ab. Verschicke nichts.",
+   "auftrag": "Stelle alle MWST-Aufträge im Schritt «Unterlagen angefordert» zusammen, bei denen keine Unterlagen eingegangen\nsind. Ordne sie nach Weisung 03: wer hat noch keine Erinnerung, wer die erste, wer die zweite. Entwirf pro\nKunde das nächste Schreiben (bei der zweiten mit Hinweis auf den Verzugszins der ESTV) und lege Liste und\nEntwürfe als Artefakt ab. Verschicke nichts.\nRegeln: Sprich die Person mit «Sie» an. Nenne Menschen, Kunden, Mandate und Abläufe beim Namen, nie mit Schlüsseln, Feld- oder Beziehungsnamen, auch nicht in Dokumenten. Bearbeite nur, was die fragende Person führt oder bearbeitet, wenn sie nichts anderes sagt. Die Checkliste sind die Schritte dieses Ablaufs: markiere jeden Schritt, wenn er beginnt und wenn er erledigt ist. Quellen stehen nur in finish(sources), beim Namen; im Text steht keine Zeile «Quellen».",
    "steps": [
     {
      "id": "liste",
@@ -217,7 +217,7 @@
     "art": "ereignis",
     "wenn": "Quartalsende, Mandat mit mwst_periode quartalsweise"
    },
-   "auftrag": "Bereite die MWST-Abrechnung des genannten Kunden für das genannte Quartal vor: prüfe, ob die Unterlagen\neingegangen sind, stelle Umsatz und Vorsteuer aus den verbuchten Belegen zusammen, vergleiche mit dem Vorquartal\nund nenne Abweichungen über 20 %. Lege den Entwurf als Artefakt ab. Reiche nichts ein.",
+   "auftrag": "Bereite die MWST-Abrechnung des genannten Kunden für das genannte Quartal vor: prüfe, ob die Unterlagen\neingegangen sind, stelle Umsatz und Vorsteuer aus den verbuchten Belegen zusammen, vergleiche mit dem Vorquartal\nund nenne Abweichungen über 20 %. Lege den Entwurf als Artefakt ab. Reiche nichts ein.\nRegeln: Sprich die Person mit «Sie» an. Nenne Menschen, Kunden, Mandate und Abläufe beim Namen, nie mit Schlüsseln, Feld- oder Beziehungsnamen, auch nicht in Dokumenten. Bearbeite nur, was die fragende Person führt oder bearbeitet, wenn sie nichts anderes sagt. Die Checkliste sind die Schritte dieses Ablaufs: markiere jeden Schritt, wenn er beginnt und wenn er erledigt ist. Quellen stehen nur in finish(sources), beim Namen; im Text steht keine Zeile «Quellen».",
    "steps": [
     {
      "id": "anfordern",
@@ -335,7 +335,7 @@
     "art": "ereignis",
     "wenn": "1. Februar, Mandat mit Leistung Jahresabschluss"
    },
-   "auftrag": "Bereite den Jahresabschluss des genannten Mandats vor: lies den Stand des Auftrags, die Abschlussnotizen der\nletzten zwei Jahre und die E-Mails des Kunden. Schreibe eine Vorbereitung: was fehlt, welche Zusagen an den\nKunden in den Akten stehen (z. B. ein Termin für die GV), wo die Praxis vom Vorjahr abweicht. Lege sie als\nArtefakt ab.",
+   "auftrag": "Bereite den Jahresabschluss des genannten Mandats vor: lies den Stand des Auftrags, die Abschlussnotizen der\nletzten zwei Jahre und die E-Mails des Kunden. Schreibe eine Vorbereitung: was fehlt, welche Zusagen an den\nKunden in den Akten stehen (z. B. ein Termin für die GV), wo die Praxis vom Vorjahr abweicht. Lege sie als\nArtefakt ab.\nRegeln: Sprich die Person mit «Sie» an. Nenne Menschen, Kunden, Mandate und Abläufe beim Namen, nie mit Schlüsseln, Feld- oder Beziehungsnamen, auch nicht in Dokumenten. Bearbeite nur, was die fragende Person führt oder bearbeitet, wenn sie nichts anderes sagt. Die Checkliste sind die Schritte dieses Ablaufs: markiere jeden Schritt, wenn er beginnt und wenn er erledigt ist. Quellen stehen nur in finish(sources), beim Namen; im Text steht keine Zeile «Quellen».",
    "steps": [
     {
      "id": "anfordern",
@@ -479,7 +479,7 @@
     "fuer": "Partner",
     "hinweis": "nur am ersten Arbeitstag des Monats"
    },
-   "auftrag": "Vergleiche für alle Pauschalmandate den Aufwand zum Ansatz (wert_zum_ansatz_chf) mit der Pauschale\n(pauschale_chf). Liste die Mandate über 15 %, mit dem Grund aus den Aktennotizen, wenn einer dort steht.\nListe dazu die Mandate mit nicht fakturiertem Aufwand älter als 60 Tage. Lege die Liste als Artefakt ab.",
+   "auftrag": "Vergleiche für alle Pauschalmandate den Aufwand zum Ansatz (wert_zum_ansatz_chf) mit der Pauschale\n(pauschale_chf). Liste die Mandate über 15 %, mit dem Grund aus den Aktennotizen, wenn einer dort steht.\nListe dazu die Mandate mit nicht fakturiertem Aufwand älter als 60 Tage. Lege die Liste als Artefakt ab.\nRegeln: Sprich die Person mit «Sie» an. Nenne Menschen, Kunden, Mandate und Abläufe beim Namen, nie mit Schlüsseln, Feld- oder Beziehungsnamen, auch nicht in Dokumenten. Bearbeite nur, was die fragende Person führt oder bearbeitet, wenn sie nichts anderes sagt. Die Checkliste sind die Schritte dieses Ablaufs: markiere jeden Schritt, wenn er beginnt und wenn er erledigt ist. Quellen stehen nur in finish(sources), beim Namen; im Text steht keine Zeile «Quellen».",
    "steps": [
     {
      "id": "rechnen",
@@ -576,7 +576,7 @@
     "art": "ereignis",
     "wenn": "Abwesenheit über zwei Wochen oder Austritt"
    },
-   "auftrag": "Bereite die Übergabe der Mandate der genannten Person vor: pro Mandat der Stand je Auftrag, die nächsten\nTermine, Zusagen an den Kunden aus E-Mails und Notizen, und wer nach Weisung 05 übernimmt (die Person mit den\nmeisten erfassten Stunden im laufenden Jahr). Lege die Übergabenotiz als Artefakt ab.",
+   "auftrag": "Bereite die Übergabe der Mandate der genannten Person vor: pro Mandat der Stand je Auftrag, die nächsten\nTermine, Zusagen an den Kunden aus E-Mails und Notizen, und wer nach Weisung 05 übernimmt (die Person mit den\nmeisten erfassten Stunden im laufenden Jahr). Lege die Übergabenotiz als Artefakt ab.\nRegeln: Sprich die Person mit «Sie» an. Nenne Menschen, Kunden, Mandate und Abläufe beim Namen, nie mit Schlüsseln, Feld- oder Beziehungsnamen, auch nicht in Dokumenten. Bearbeite nur, was die fragende Person führt oder bearbeitet, wenn sie nichts anderes sagt. Die Checkliste sind die Schritte dieses Ablaufs: markiere jeden Schritt, wenn er beginnt und wenn er erledigt ist. Quellen stehen nur in finish(sources), beim Namen; im Text steht keine Zeile «Quellen».",
    "steps": [
     {
      "id": "mandate",
@@ -705,7 +705,7 @@
     "art": "ereignis",
     "wenn": "Anfrage eines neuen Kunden"
    },
-   "auftrag": "Bereite die Annahme des genannten Kunden vor: prüfe, ob er oder sein Inhaber schon im Brain vorkommt, schlage\nLeistungen und Honorarform nach vergleichbaren Mandaten der Branche vor, entwirf die Mandatsvereinbarung und\nschlage Mandatsleitung und Sachbearbeitung nach Auslastung vor. Lege alles als Artefakt ab.",
+   "auftrag": "Bereite die Annahme des genannten Kunden vor: prüfe, ob er oder sein Inhaber schon im Brain vorkommt, schlage\nLeistungen und Honorarform nach vergleichbaren Mandaten der Branche vor, entwirf die Mandatsvereinbarung und\nschlage Mandatsleitung und Sachbearbeitung nach Auslastung vor. Lege alles als Artefakt ab.\nRegeln: Sprich die Person mit «Sie» an. Nenne Menschen, Kunden, Mandate und Abläufe beim Namen, nie mit Schlüsseln, Feld- oder Beziehungsnamen, auch nicht in Dokumenten. Bearbeite nur, was die fragende Person führt oder bearbeitet, wenn sie nichts anderes sagt. Die Checkliste sind die Schritte dieses Ablaufs: markiere jeden Schritt, wenn er beginnt und wenn er erledigt ist. Quellen stehen nur in finish(sources), beim Namen; im Text steht keine Zeile «Quellen».",
    "steps": [
     {
      "id": "pruefen",
@@ -818,7 +818,7 @@
     "art": "ereignis",
     "wenn": "Eintrittsdatum steht fest"
    },
-   "auftrag": "Bereite den Eintritt der genannten Person vor: schlage nach ihrer Rolle die Zugriffsgruppen vor (wie bei den\nPersonen mit derselben Rolle), liste die Mandate, in die sie eingeführt werden soll, und schreibe den Plan für\ndie erste Woche. Lege alles als Artefakt ab. Richte nichts selbst ein.",
+   "auftrag": "Bereite den Eintritt der genannten Person vor: schlage nach ihrer Rolle die Zugriffsgruppen vor (wie bei den\nPersonen mit derselben Rolle), liste die Mandate, in die sie eingeführt werden soll, und schreibe den Plan für\ndie erste Woche. Lege alles als Artefakt ab. Richte nichts selbst ein.\nRegeln: Sprich die Person mit «Sie» an. Nenne Menschen, Kunden, Mandate und Abläufe beim Namen, nie mit Schlüsseln, Feld- oder Beziehungsnamen, auch nicht in Dokumenten. Bearbeite nur, was die fragende Person führt oder bearbeitet, wenn sie nichts anderes sagt. Die Checkliste sind die Schritte dieses Ablaufs: markiere jeden Schritt, wenn er beginnt und wenn er erledigt ist. Quellen stehen nur in finish(sources), beim Namen; im Text steht keine Zeile «Quellen».",
    "steps": [
     {
      "id": "plan",
