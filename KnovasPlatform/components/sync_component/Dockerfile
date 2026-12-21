@@ -46,8 +46,9 @@ RUN pip install --no-cache-dir -r requirements.txt
 # 0.3.5 (17 Dec 2026) adds the SS-1673 speed-ups: four writers, weekly last_seen, a spread provenance refresh.
 # 0.3.7 (18 Dec 2026, SS-1717) pulls the company's package from the Brain (`package pull`, SYNC_PACKAGE_FROM_BRAIN);
 # 0.3.6 (SS-1706) names the mappings an apply left undone (`retry`), so the others count as synced.
-ARG BRAIN_RUNNER_VERSION=0.3.7
-ARG BRAIN_RUNNER_GIT_REF=de834a3eed8734bc01dbb441df91d618e93ffd99
+# 0.3.8 (21 Dec 2026, SS-1706) continues a stopped apply (`apply --resume`) and says at once when a long read or apply starts.
+ARG BRAIN_RUNNER_VERSION=0.3.8
+ARG BRAIN_RUNNER_GIT_REF=6e4cc1f9bb99e2192215a040a96ec878206a3c60
 RUN --mount=type=secret,id=kb_read_token,required=true \
     git config --global url."https://x-access-token:$(cat /run/secrets/kb_read_token)@github.com/".insteadOf "https://github.com/" \
     && pip install --no-cache-dir --no-deps \
