@@ -420,7 +420,7 @@ with its children, each of which opens with its own values. The places: «Link»
 feeds the Brain on the left, what reads from it on the right) and «Brain» (the star view of the Brain, `/ontology`,
 shown while `web.cortex_enabled` is on). Over both stands the chat's input at the bottom; its answers open in a pop-up
 at the side. The Builder's data access, people and agents have no entry there: `/chat#builder`. Beside the chat stands one column: «Heute», «Chat», the open jobs («Arbeit»), the processes
-Knovas carries out («Abläufe»), the artifacts (the newest five, the rest behind «N weitere») and «Suchen»; the other old pages (Suche, KI-Threads, KI-Modelle, Builder, ...) are not reachable as pages, their APIs stay.
+Knovas carries out («Abläufe»), the artifacts (the newest five, the rest behind «N weitere»; the morning briefs' own are left out, they stand on «Heute») and «Suchen»; the other old pages (Suche, KI-Threads, KI-Modelle, Builder, ...) are not reachable as pages, their APIs stay.
 `PLATFORM_SINGLE_SHELL=false` in `knovas.env` keeps the old pages (opt-out). Without the chat switches nothing
 changes.
 

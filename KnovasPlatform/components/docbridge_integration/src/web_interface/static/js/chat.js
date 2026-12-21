@@ -259,10 +259,17 @@
         Array.prototype.forEach.call(node.querySelectorAll('th, td'), function (c) { if (c.textContent.length <= 18) c.classList.add('md-keep'); });
     }
     function mdInto(node, value) { node.innerHTML = window.KnovasMarkdown.render(value || ''); node.classList.add('chat-md'); tidyTables(node); }
+    // A morning brief's own artifact: the brief stands on «Heute», and one a day would push the person's work out of
+    // the newest few. Known by its thread; before the threads are read, by its title «Morgenbrief TT.MM.JJJJ».
+    function briefArt(a) {
+        var t = threads.filter(function (x) { return x.id === a.thread_id; })[0];
+        return t ? isBrief(t) : /^Morgenbrief \d{2}\.\d{2}\.\d{4}/.test(a.title || '');
+    }
     function myArtifacts() {
         // all of the person's artifacts (the service lists only theirs); the chat project's key changes with
-        // «Neu beginnen» and between Platform versions, so filtering by it hid real artifacts (Siran, 13 Dec 2026)
-        return artifacts.slice();
+        // «Neu beginnen» and between Platform versions, so filtering by it hid real artifacts (Siran, 13 Dec 2026).
+        // The briefs' own are left out, except one that is open (its page behind «Verlauf» shows it as a card).
+        return artifacts.filter(function (a) { return !briefArt(a) || !!(cur && cur.artifact === a.id); });
     }
     // The newest few stand on the left (the service lists them newest first), the one that is open among them; the
     // rest opens in place behind «N weitere», so a month of work does not make the column a long list.
