@@ -328,7 +328,10 @@
     function openArtifact(id) {
         if (cur && cur.artifactDirty && !window.confirm('Ungespeicherte Änderungen verwerfen?')) return;
         call('GET', artifactsApi + '/' + encodeURIComponent(id)).then(function (r) {
-            if (r.status !== 200) { say('[data-chat-error]', r.data.text || 'Das Artefakt ist nicht lesbar.'); return; }
+            if (r.status !== 200) {
+                if (cur && cur.loading) openToday();           // named by the address and not there: the day, not an empty page
+                say('[data-chat-error]', r.data.text || 'Das Artefakt ist nicht lesbar.'); return;
+            }
             var a = r.data;
             clearTimeout(openTimer);
             cur = { artifact: a.id, version: a.version };
@@ -971,6 +974,8 @@
             }
             drawSide();
             if (cur && cur.today) drawToday();     // the chat's own question shows once its project is known
+            // a chat opened by its address stands there before its project is read: its name comes now
+            if (cur && cur.id && cur.thread && cur.thread.kind === 'orch') $('[data-chat-title]').textContent = projectName(cur.thread.project);
         });
         return projectsBusy;
     }
@@ -1572,19 +1577,25 @@
     var avatar = root.querySelector('.shell-avatar');
     if (avatar && meName) avatar.textContent = initials(meName);
     var q = new URLSearchParams(location.search);       // read before a page rewrites the address
-    // The page opens on «Heute» unless the address names something else; then nothing is drawn before it is known.
-    var named = ['artefakt', 'thread', 'threads', 'arbeit', 'ablauf', 'ablaeufe', 'chat'].some(function (k) { return q.get(k); });
-    if (!cur) { if (named) { cur = { loading: true }; reset(false); show($('[data-chat-head]'), false); show(composer, false); } else openToday(); }
+    // The page opens on «Heute» unless the address names something else. That opens as soon as what it needs is read:
+    // a process at once (it reads itself), a job, an artifact or «Arbeit» with the threads (the Agents service), the
+    // chat with the person's projects too. The projects come from the Brain and take seconds while a job reads there:
+    // a job's page opened by its address stood empty for 18 s behind them (found 21 Dec 2026).
+    var asked = ['artefakt', 'thread', 'threads', 'arbeit', 'ablauf', 'ablaeufe', 'chat'].filter(function (k) { return q.get(k); })[0] || '';
+    if (!cur) { if (asked) { cur = { loading: true }; reset(false); show($('[data-chat-head]'), false); show(composer, false); } else openToday(); }
+    // What the address names opens once, and only while nothing else was opened meanwhile (by the person or the shell).
+    function opensNow(k) { if (asked !== k || !cur || !cur.loading) return false; asked = ''; return true; }
+    if (opensNow('ablauf')) openProcess(q.get('ablauf')); else if (opensNow('ablaeufe')) openProcesses();
     loadProcesses();
-    Promise.all([loadProjects(), pollList()]).then(function () {
+    var listed = pollList().then(function () {
         pollArtifacts();
-        if (cur && !cur.loading && !cur.today && !cur.draft) return;       // the shell already opened something
-        if (q.get('artefakt')) openArtifact(q.get('artefakt'));
-        else if (q.get('thread')) openThread(q.get('thread'));
-        else if (q.get('threads') || q.get('arbeit')) openOverview();
-        else if (q.get('ablauf')) openProcess(q.get('ablauf'));
-        else if (q.get('ablaeufe')) openProcesses();
-        else if (q.get('chat') || (cur && cur.draft && !cur.preamble)) openNew();
+        if (opensNow('artefakt')) openArtifact(q.get('artefakt'));
+        else if (opensNow('thread')) openThread(q.get('thread'));
+        else if (opensNow('threads') || opensNow('arbeit')) openOverview();
+    });
+    Promise.all([loadProjects(), listed]).then(function () {
+        // the chat, also for a draft that was opened before it was known which chat is there
+        if (opensNow('chat') || (cur && cur.draft && !cur.id && !cur.preamble)) openNew();
         else if (cur && cur.today) drawToday(true);
     });
 })();

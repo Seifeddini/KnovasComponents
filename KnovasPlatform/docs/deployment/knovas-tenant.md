@@ -441,6 +441,9 @@ knows one (a process, a file); six stand, the rest behind «+ N weitere». A new
 itself, up to three times six seconds apart, while the service does not know the chat's project yet (403), as for a
 busy service (429, 5xx); nothing is sent once the person has opened something else.
 Addresses: `/chat` («Heute»), `?chat=1`, `?arbeit=1`, `?ablaeufe=1`, `?ablauf=<key>`, `?thread=<id>`, `?artefakt=<id>`.
+What an address names opens as soon as what it needs is read: a process at once, a job, an artifact or «Arbeit» with
+the list of threads, the chat with the person's projects too (a Brain read, seconds while a job reads there). An
+artifact that is not there opens «Heute» with the reason.
 Cost and model stand under a job's «Details» for administrators only.
 
 `PLATFORM_MORNING_BRIEF_ENABLED=true` starts the morning brief: each workday, from the time the Brain's process
