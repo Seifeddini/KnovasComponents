@@ -177,6 +177,8 @@ class SyncRunResult:
     #: Removals the deletion guard held this cycle (SS-1184): counts, share,
     #: reasons, whether a person approved; never a path. None when none.
     removals_held: Optional[dict[str, Any]] = None
+    #: Documents this cycle removed from Knovas.
+    files_removed: int = 0
 
 
 #: At most this many unknown keys / suggestions are kept per cycle.
@@ -1143,7 +1145,7 @@ def _guarded_prune(
     if verdict.tripped:
         logger.warning("Deletion guard: removing %d approved document(s)", verdict.removals)
     held.clear()
-    remove_documents(sync_body, uploader, state, removals, result)
+    result.files_removed = remove_documents(sync_body, uploader, state, removals, result)
     _report_kept(kept, result)
 
 

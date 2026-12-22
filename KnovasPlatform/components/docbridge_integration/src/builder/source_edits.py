@@ -144,8 +144,8 @@ def _source_switches(edit: _Edit, op: Mapping[str, Any]) -> None:
     if "fetch" in op:
         if not isinstance(op["fetch"], bool):
             raise EditError(f"«{S.SWITCHES['fetch']}»: an oder aus.")
-        # A kind the Builder has no form for: the serving component's declaration decides (the route's check).
-        if op["fetch"] and not S.generic_kind(new.get("kind")):
+        # Where the serving component decides, the route checks it.
+        if op["fetch"] and not S.fetch_by_component(new.get("kind")):
             why = S.fetch_offered(new.get("kind"))
             if why:
                 raise EditError(why)

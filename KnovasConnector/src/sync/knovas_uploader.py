@@ -47,6 +47,20 @@ from sync.extraction_stamp import (
 
 logger = logging.getLogger(__name__)
 
+#: Behind Knovas Link (platform_link.knovas_link): the calls go through Link's relay instead of this connector's own
+#: certificate, and an upload names the Platform source its original belongs to. None: not behind Link.
+_link_request: Optional[Callable[..., requests.Response]] = None
+_link_source_ref: Optional[Callable[[Path], Optional[dict[str, Any]]]] = None
+
+
+def use_link(
+    request: Optional[Callable[..., requests.Response]],
+    source_ref: Optional[Callable[[Path], Optional[dict[str, Any]]]],
+) -> None:
+    global _link_request, _link_source_ref
+    _link_request, _link_source_ref = request, source_ref
+
+
 RETRY_STATUS = {429, 503, 504}
 MAX_BACKOFF = 30.0
 INIT_PATH = "/secured/init_document_transmission"
@@ -207,14 +221,17 @@ class SemantixUploader:
             self._on_ingest()
             started = time.monotonic()
             try:
-                resp = requests.request(
-                    method,
-                    url,
-                    json=json_body,
-                    cert=self._cert,
-                    verify=self._verify,
-                    timeout=120,
-                )
+                if _link_request is not None:
+                    resp = _link_request(method, path, json=json_body, timeout=120)
+                else:
+                    resp = requests.request(
+                        method,
+                        url,
+                        json=json_body,
+                        cert=self._cert,
+                        verify=self._verify,
+                        timeout=120,
+                    )
             except requests.RequestException as exc:
                 last_exc = exc
                 if self._rate_metrics is not None:
@@ -372,6 +389,10 @@ class SemantixUploader:
             # folder rule for this pointer; an explicit [] would mean
             # "deliberately unrestricted" and would override it.
             init_body["access_groups"] = list(access_groups)
+        if _link_source_ref is not None:
+            source_ref = _link_source_ref(file_path)
+            if source_ref is not None:
+                init_body["source_ref"] = source_ref
 
         # Knovas document fields (spec 3.6): only with a source, only while
         # RC_DOC_FIELDS is on, and only when there is something to send --

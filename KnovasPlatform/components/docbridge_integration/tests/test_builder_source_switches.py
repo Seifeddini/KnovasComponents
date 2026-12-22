@@ -144,3 +144,12 @@ def test_the_sources_page_says_what_is_switched_and_what_is_published(world):
 def test_switching_needs_edit(world):
     world["gate"].user = StandInUser({"builder_viewer"})
     assert _switch(world, key="akten", fetch=True).status_code == 403
+
+
+@pytest.mark.parametrize("capabilities,status", [(["dry_run", "apply", "fetch:knovas_connector"], 200), (["dry_run", "apply"], 409)])
+def test_a_file_shares_originals_only_from_a_connector_that_hands_them_out(world, capabilities, status):
+    reader, _ = _child(world["http"], world["store"], capabilities, site="Kanzlei Zug")
+    world["store"].edit(world["workspace"], world["admin"].id, lambda m: editing.apply(
+        m, {"op": "source.create", "key": "ablage", "name": "Ablage", "kind": "knovas_connector", "component": reader["id"],
+            "settings": {"folder": "", "access_groups": "alle"}}))
+    assert _switch(world, key="ablage", fetch=True).status_code == status

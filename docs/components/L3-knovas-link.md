@@ -439,6 +439,7 @@ card_hash: sha256:6a2c3c6708ce5a76
 | `L2-BRAIN-BUILDER` | `cli.knovas_link.__main__` | `L3-KNOVAS-LINK/cli.knovas_link.__main__/N-1`; `L3-KNOVAS-LINK/heartbeat-loop/P-1`; `L3-KNOVAS-LINK/local.config/P-1` |
 | `L2-IMAGE-RELEASE` |  | KnovasLink/Dockerfile builds the knovas-link image, and `import knovas_link` gives its VERSION. |
 | `L3-JIRA-CONNECTOR` | `local.register`; `local.heartbeat`; `local.command-done`; `local.config`; `local.jobs`; `local.job-result`; `local.report` | `L3-KNOVAS-LINK/local.register/P-1`; `L3-KNOVAS-LINK/local.register/P-3`; `L3-KNOVAS-LINK/local.jobs/P-1`; `L3-KNOVAS-LINK/cli.knovas_link.__main__/P-5` |
+| `L3-KNOVAS-CONNECTOR` | `local.register`; `local.heartbeat`; `local.command-done`; `local.config`; `local.jobs`; `local.job-part`; `local.job-result`; `local.brain-relay`; `local.report` | `L3-KNOVAS-LINK/local.brain-relay/P-1`; `L3-KNOVAS-LINK/local.heartbeat/P-1`; `L3-KNOVAS-LINK/local.report/P-1` |
 | `L3-SYNC-COMPONENT` | `local.register`; `local.heartbeat`; `local.command-done`; `local.config`; `local.package`; `local.jobs`; `local.job-part`; `local.job-result`; `local.brain-relay`; `local.report` | `L3-KNOVAS-LINK/*/N-1`; `L3-KNOVAS-LINK/local.register/P-1`; `L3-KNOVAS-LINK/local.config/P-1`; `L3-KNOVAS-LINK/local.jobs/P-1`; `L3-KNOVAS-LINK/local.job-part/P-1`; `L3-KNOVAS-LINK/local.brain-relay/P-1`; `L3-KNOVAS-LINK/local.heartbeat/P-2`; `L3-KNOVAS-LINK/local.heartbeat/P-3` |
 
 ## Hides

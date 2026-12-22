@@ -3027,12 +3027,12 @@ def create_builder_blueprint(
 
     def _check_switch_op(store, current, op) -> None:
         """Writing back is switched on only where the component serving the source can write to its kind (MVP-25); a
-        staging (protocol 2, C-Q1) is chosen only where that component declared it for the kind; for a kind the
-        Builder has no form for, fetching originals only where that component declared ``fetch``."""
+        staging (protocol 2, C-Q1) is chosen only where that component declared it for the kind; fetching originals
+        only where that component can, for a kind the Builder has no form for and for a file share."""
         if isinstance(op, Mapping) and op.get("op") == "source.switches" and op.get("fetch") is True:
             source = next((s for s in (store.model(current.id) or {}).get("sources") or []
                            if s.get("key") == op.get("key")), None)
-            if source is not None and source_kinds.generic_kind(source.get("kind")):
+            if source is not None and source_kinds.fetch_by_component(source.get("kind")):
                 tenant = _platform_tenant()
                 component = store.component(tenant, str(source.get("component"))) if tenant else None
                 why = source_kinds.fetch_offered(source.get("kind"), component)
