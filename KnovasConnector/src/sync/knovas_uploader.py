@@ -50,6 +50,17 @@ logger = logging.getLogger(__name__)
 RETRY_STATUS = {429, 503, 504}
 MAX_BACKOFF = 30.0
 INIT_PATH = "/secured/init_document_transmission"
+#: The document inventory the reconcile with Knovas walks (SS-875).
+DOCUMENTS_PATH = "/secured/documents"
+
+
+class KnovasListError(Exception):
+    """A page of the document inventory did not come back as a 200 listing."""
+
+    def __init__(self, status: int):
+        super().__init__(f"document inventory answered {status}")
+        self.status = status
+
 #: The capability probe (spec F5). While Document fields are off, Knovas
 #: answers every ``/secured/graph/doc-*`` route with its unknown-route 404.
 DOC_FIELDS_PROBE_PATH = "/secured/graph/doc-fields"
@@ -533,6 +544,33 @@ class SemantixUploader:
         if resp.status_code in (200, 404):
             return True, None
         return False, f"delete failed: {resp.status_code}"
+
+    def list_documents_page(self, after: Optional[str] = None,
+                            limit: int = 1000) -> tuple[list[str], Optional[str]]:
+        """One page of ``GET /secured/documents?status=active``: every pointer
+        of each listed document, and the ``next_after`` cursor (None: the walk
+        is over). A page may be short or empty with a cursor; keep walking.
+        Raises ``KnovasListError`` on any answer but 200, so a reconcile never
+        reads a failed page as "Knovas holds nothing" (SS-875)."""
+        from urllib.parse import urlencode
+
+        params: dict[str, Any] = {"status": "active", "limit": max(1, min(int(limit), 1000))}
+        if after:
+            params["after"] = after
+        resp = self._request("GET", f"{DOCUMENTS_PATH}?{urlencode(params)}")
+        if resp.status_code != 200:
+            raise KnovasListError(resp.status_code)
+        body = _json_or_none(resp)
+        if not isinstance(body, dict) or not isinstance(body.get("documents"), list):
+            raise KnovasListError(resp.status_code)
+        pointers: list[str] = []
+        for doc in body["documents"]:
+            if not isinstance(doc, dict):
+                continue
+            listed = doc.get("pointers") or [doc.get("pointer")]
+            pointers.extend(str(p) for p in listed if p)
+        nxt = body.get("next_after")
+        return pointers, (str(nxt) if nxt else None)
 
     def probe_doc_fields(self) -> Optional[bool]:
         """Whether Knovas takes document fields now (spec F5).
