@@ -7,6 +7,15 @@
 #
 # ablaeufe.yaml -> generated/ablaeufe.json (../../ablaeufe/build_ablaeufe.py) -> Mapping `ablaeufe`.
 version: 1
+# `regeln` hängt der Builder an den `auftrag` jedes Ablaufs (ausser Morgenbrief, der seine eigenen trägt),
+# bis die Agenten ihre Persona aus dem Brain lesen.
+regeln: >-
+  Regeln: Sprich die Person mit «Sie» an. Nenne Menschen, Kunden, Mandate und Abläufe beim Namen, nie mit
+  Schlüsseln, Feld- oder Beziehungsnamen, auch nicht in Dokumenten. Bearbeite nur, was die fragende Person führt
+  oder bearbeitet, wenn sie nichts anderes sagt. Die Checkliste sind die Schritte dieses Ablaufs: markiere jeden
+  Schritt, wenn er beginnt und wenn er erledigt ist. Ein Schritt, den eine Person freigeben muss, bleibt offen,
+  bis sie es getan hat: sag im Ergebnis, was auf ihre Freigabe wartet. Quellen stehen nur in finish(sources),
+  beim Namen; im Text steht keine Zeile «Quellen».
 ablaeufe:
 
 - key: PROC-morgenbrief
@@ -22,18 +31,18 @@ ablaeufe:
     Schreibe den Morgenbrief für die genannte Person, auf Deutsch, höchstens eine Bildschirmseite, ohne Einleitung.
     Sprich die Person mit «Sie» an. Erste Zeile: «Morgenbrief <Datum>, <Name der Person>».
     Lies alles aus dem Brain der Arvenhof Treuhand AG und erfinde nichts. Geh so vor:
-    1. Finde den Mitarbeiter-Eintrag der Person (Typ Mitarbeiter, Feld kuerzel) und ihre Rolle.
-    2. Lies ihre Aufträge (Typ Auftrag, Beziehung verantwortlich) und die Mandate, die sie leitet oder bearbeitet
-       (Beziehungen mandatsleitung, sachbearbeitung). Für Partner: die ganze Firma.
-    3. «Heute und diese Woche»: Aufträge mit zieltermin in den nächsten 7 Tagen oder überfällig, nach Datum.
-    4. «Wartet auf Sie»: Aufträge im Schritt «Unterlagen eingegangen» (die Unterlagen sind da, die Arbeit kann
-       beginnen), die ältesten zuerst, und Aufträge im Schritt «Review Mandatsleitung».
-    5. «Fällt auf»: höchstens drei Punkte nach den Weisungen (Typ Weisung): MWST-Unterlagen, die nach Weisung 03
-       gemahnt werden müssten; Mandate mit nicht_fakturiert_ueber_60_tage_chf über 0 (Weisung 04); Mandate, in
-       denen eine ausgetretene Person (aktiv = nein) noch eingetragen ist, mit ihrem Namen (Weisung 05).
+    1. Finde den Mitarbeiter-Eintrag der Person (Typ Mitarbeiter, kuerzel) und ihre Rolle.
+    2. Lies ihre Aufträge (Typ Auftrag, Beziehung verantwortlich) und die Aufträge der Mandate, die sie leitet
+       oder bearbeitet (Beziehungen mandatsleitung, sachbearbeitung; Auftrag zu Mandat: auftrag_von).
+    3. «Heute und diese Woche»: diese Aufträge mit zieltermin in den nächsten 7 Tagen oder überfällig.
+    4. «Liegt bei Ihnen»: ihre Aufträge im Schritt «Entscheid Partner» oder «Unterlagen eingegangen» und die
+       Aufträge der Mandate, die sie leitet, im Schritt «Review Mandatsleitung». Älteste zuerst.
+    5. «Fällt auf» (Partner: ganze Firma), höchstens drei Punkte: MWST-Unterlagen, die nach Weisung 03 gemahnt
+       werden müssten; Mandate mit nicht_fakturiert_ueber_60_tage_chf über 0 (Weisung 04); Mandate, in denen
+       eine ausgetretene Person (aktiv = nein) noch eingetragen ist, mit Namen (Weisung 05).
     6. Schliesse mit «Vorschlag für heute»: ein bis drei Dinge, die Knovas vorbereiten kann, je mit dem Namen des
        Ablaufs (Typ Process), der dafür gilt.
-    Nenne Kunden mit Namen und Mandatsnummer. Wenn ein Abschnitt leer ist, schreibe «Nichts».
+    Nenne Kunden mit Namen und Mandatsnummer. Leerer Abschnitt: «Nichts». Was null ist, erwähnst du nicht.
     Arbeite zügig: lies Listen mit einem Aufruf und Filter (list_nodes, related), nicht Knoten für Knoten,
     höchstens 15 Mal aus dem Brain. Jede Tabelle hat höchstens fünf Zeilen, den Rest nennst du als Zahl.
     Speichere den Brief mit save_artifact unter dem Titel «Morgenbrief <Datum>» mit dem Datum aus der ersten

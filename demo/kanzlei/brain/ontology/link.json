@@ -1,0 +1,89 @@
+{
+ "_note": "Erfunden: wie Knovas Link am Standort der Firma steht. Die Seite «Link» zeichnet daraus.",
+ "knoten": [
+  {
+   "typ": "Component",
+   "key": "MOD-KNOVAS-LINK",
+   "name": "MOD-KNOVAS-LINK — Knovas Link"
+  },
+  {
+   "typ": "Component",
+   "key": "MOD-SYNC-COMPONENT",
+   "name": "MOD-SYNC-COMPONENT — Sync-Komponente"
+  },
+  {
+   "typ": "Environment",
+   "key": "ENV-kanzlei-winterthur",
+   "name": "Kanzlei Winterthur"
+  },
+  {
+   "typ": "System",
+   "key": "SYS-kanzleisoftware",
+   "name": "Kanzleisoftware"
+  },
+  {
+   "typ": "System",
+   "key": "SYS-knovas-brain",
+   "name": "Knovas Brain"
+  },
+  {
+   "typ": "Service",
+   "key": "SVC-knovas-link-kanzlei-winterthur",
+   "name": "Knovas Link · Kanzlei Winterthur",
+   "executes": "MOD-KNOVAS-LINK",
+   "deployed_in": "ENV-kanzlei-winterthur"
+  },
+  {
+   "typ": "Service",
+   "key": "SVC-sync-komponente-kanzlei-winterthur",
+   "name": "Sync-Komponente · Kanzlei Winterthur",
+   "executes": "MOD-SYNC-COMPONENT",
+   "deployed_in": "ENV-kanzlei-winterthur"
+  },
+  {
+   "typ": "DataFlow",
+   "key": "FLOW-akten",
+   "name": "Akten und Parteien",
+   "status": "live",
+   "notes": "Akten, Parteien und ihre Rollen, bei jeder Änderung.",
+   "von_system": "SYS-kanzleisoftware",
+   "an_service": "SVC-sync-komponente-kanzlei-winterthur"
+  },
+  {
+   "typ": "DataFlow",
+   "key": "FLOW-fristen",
+   "name": "Fristen und Termine",
+   "status": "live",
+   "notes": "Fristen und Termine aus der Agenda, bei jeder Änderung.",
+   "von_system": "SYS-kanzleisoftware",
+   "an_service": "SVC-sync-komponente-kanzlei-winterthur"
+  },
+  {
+   "typ": "DataFlow",
+   "key": "FLOW-leistungen",
+   "name": "Leistungen und Honorarnoten",
+   "status": "live",
+   "notes": "Erfasste Leistungen und Honorarnoten, täglich.",
+   "von_system": "SYS-kanzleisoftware",
+   "an_service": "SVC-sync-komponente-kanzlei-winterthur"
+  },
+  {
+   "typ": "DataFlow",
+   "key": "FLOW-sync-an-link",
+   "name": "Änderungen an Knovas Link",
+   "status": "live",
+   "notes": "Was die Sync-Komponente gelesen hat, geht nur über Knovas Link hinaus.",
+   "von_service": "SVC-sync-komponente-kanzlei-winterthur",
+   "an_service": "SVC-knovas-link-kanzlei-winterthur"
+  },
+  {
+   "typ": "DataFlow",
+   "key": "FLOW-link-an-brain",
+   "name": "Verschlüsselt an das Knovas Brain",
+   "status": "live",
+   "notes": "Die einzige Verbindung nach aussen, mit dem Zertifikat der Firma.",
+   "von_service": "SVC-knovas-link-kanzlei-winterthur",
+   "an_system": "SYS-knovas-brain"
+  }
+ ]
+}
