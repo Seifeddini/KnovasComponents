@@ -204,7 +204,10 @@ class TestContinuousSync:
     def test_it_starts_with_the_first_heartbeat_and_follows_the_pause(self, agent):
         beats = agent.client.session.answers
         with patch.object(sync_scheduler, "maybe_auto_start") as start, \
-                patch("platform_link.operations.stop_continuous") as stop:
+                patch("platform_link.operations.stop_continuous") as stop, \
+                patch.object(sync_scheduler, "worker_alive", return_value=False) as alive:
+            start.side_effect = lambda: setattr(alive, "return_value", True)
+            stop.side_effect = lambda: setattr(alive, "return_value", False)
             agent.tick()
             agent.tick()
             assert (start.call_count, stop.call_count) == (1, 0)
@@ -215,6 +218,47 @@ class TestContinuousSync:
             beats["/heartbeat"] = Answer(200, {"paused": False})
             agent.tick()
             assert start.call_count == 2
+
+    def test_a_pause_and_its_end_in_one_answer_leave_the_sync_running(self, agent):
+        beats = agent.client.session.answers
+        with patch.object(sync_scheduler, "maybe_auto_start") as start, \
+                patch("platform_link.operations.stop_continuous") as stop, \
+                patch.object(sync_scheduler, "worker_alive", return_value=False) as alive:
+            start.side_effect = lambda: setattr(alive, "return_value", True)
+            stop.side_effect = lambda: setattr(alive, "return_value", False)
+            agent.tick()
+            beats["/heartbeat"] = Answer(200, {"paused": False, "commands": [{"id": "1", "command": "pause"},
+                                                                            {"id": "2", "command": "resume"}]})
+            agent.tick()
+            assert not alive.return_value
+            beats["/heartbeat"] = Answer(200, {"paused": False})
+            agent.tick()
+            assert alive.return_value and start.call_count == 2
+
+    def test_a_bad_sync_configuration_does_not_end_the_heartbeat(self, agent):
+        with patch.object(sync_scheduler, "maybe_auto_start", side_effect=ValueError("mode")), \
+                patch.object(sync_scheduler, "worker_alive", return_value=False):
+            agent.tick()
+            agent.tick()
+        beats = agent.client.session.sent("/heartbeat")
+        assert [b["state"] for b in beats] == ["online", "degraded"]
+
+    def test_an_apply_beside_the_running_sync_wakes_it(self, agent):
+        with patch.object(sync_scheduler, "worker_alive", return_value=True), \
+                patch.object(sync_scheduler, "request_cycle_now") as wake:
+            assert agent.operations.apply({}).status == "ok"
+        assert wake.call_count == 1
+
+    def test_a_dry_run_makes_its_folder(self, share, tmp_path):
+        operations = LinkOperations(tmp_path / "state" / "platform-link")
+        outcome = operations.dry_run({"sources": [_source()]})
+        assert (outcome.status, outcome.added) == ("ok", 1) and operations.plan_path.is_file()
+
+    def test_start_reports_the_continuous_cycles(self, tmp_path):
+        with patch("platform_link.knovas_link.threading.Thread"):
+            agent = knovas_link.start(_client(), tmp_path, 30)
+        assert sync_scheduler._cycle_listener == agent.cycle
+        sync_scheduler.set_cycle_listener(None)
 
     def test_a_connector_paused_before_it_started_sends_nothing(self, agent):
         agent.client.session.answers["/heartbeat"] = Answer(200, {"paused": True})

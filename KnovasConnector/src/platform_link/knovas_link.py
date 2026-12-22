@@ -285,6 +285,13 @@ class LinkOperations(ConnectorOperations):
         saved = sync_scheduler.load_last_sync_body()
         return super()._body({**config, "sources": []} if saved else config)
 
+    def apply(self, config: Mapping[str, Any]) -> Outcome:
+        if not sync_scheduler.worker_alive():
+            return super().apply(config)
+        self.plan_path.unlink(missing_ok=True)
+        sync_scheduler.request_cycle_now()               # the continuous sync sends it now, and reports what it did
+        return Outcome()
+
     def approve(self, config: Mapping[str, Any]) -> Outcome:
         held = HeldRemovals()
         found = held.read()
@@ -303,20 +310,29 @@ class LinkAgent(Agent):
 
     def __init__(self, *args: Any, **kwargs: Any):
         super().__init__(*args, **kwargs)
-        self._syncing: Optional[bool] = None
+        self._stopped = False
         self._cycle_errors = 0
 
     def after_heartbeat(self) -> None:
-        if self.paused and self._syncing is not False:
-            self._syncing = False
-            self.operations.stop()
-        elif not self.paused and not self._syncing:
-            try:
-                self.client.config()                     # the sources first: an upload names the one it belongs to
-            except (Refused, OSError) as exc:
-                log.warning("the sources were not read (%s)", getattr(exc, "code", None) or type(exc).__name__)
+        if self.paused:
+            if not self._stopped:
+                self._stopped = True
+                self.operations.stop()
+            return
+        self._stopped = False
+        # On every heartbeat, not only after a pause: a pause and its end in one answer, or a file that outlasts the
+        # stop, would otherwise leave the sync off while the connector shows online.
+        if sync_scheduler.worker_alive():
+            return
+        try:
+            self.client.config()                     # the sources first: an upload names the one it belongs to
+        except (Refused, OSError) as exc:
+            log.warning("the sources were not read (%s)", getattr(exc, "code", None) or type(exc).__name__)
+        try:
             sync_scheduler.maybe_auto_start()
-            self._syncing = True
+        except Exception as exc:  # noqa: BLE001 - a bad sync configuration must not end the heartbeat
+            log.warning("the continuous sync did not start (%s)", type(exc).__name__)
+            self.open_errors = max(self.open_errors, 1)
 
     def cycle(self, started: dt.datetime, result: SyncRunResult) -> None:
         """A continuous cycle ended: report it when it did something, held removals, or its errors changed."""

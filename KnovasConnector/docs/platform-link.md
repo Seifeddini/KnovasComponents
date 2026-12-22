@@ -19,7 +19,7 @@ What changes: it no longer starts sending by itself (`RC_SYNC_AUTO_START_CONTINU
 
 At a site with Knovas Link the connector talks to Link only (`RC_LINK_URL`, instead of `RC_PLATFORM_URL`): no enrolment, no Knovas certificate, no published port. Uploads and removals pass Link's relay to the Brain; status, commands and reports pass Link to the Platform. `deploy/docker-compose.documents.yml` runs it beside the site's package.
 
-- **The sync stays as it is configured.** The saved folder list, its access groups and `RC_SYNC_AUTO_START_CONTINUOUS` are kept. It starts with Link's first answer; *Pausieren* in the Platform stops it, *Fortsetzen* starts it again.
+- **The sync stays as it is configured.** The saved folder list, its access groups and `RC_SYNC_AUTO_START_CONTINUOUS` are kept. It starts with Link's first answer; *Pausieren* in the Platform stops it, *Fortsetzen* starts it again. *Jetzt anwenden* starts its next cycle at once.
 - **Every cycle that sent, removed or held something is reported** as a run: counts only. Held removals are approved in the Platform; the next cycle removes exactly the set that was shown.
 - **Originals.** With a source *Dateiablage / DMS* on this connector, each upload records which source its original belongs to, and Link can fetch it once *Agenten dürfen Originale abrufen* is on. Documents sent before have no such reference until they are sent again. Not for Microsoft 365 folders read directly (`M365_FOLDER_URL`).
 - **The folder list of an existing installation wins** over the source's folder. A new connector without a saved list uses the source, with *Probelauf* and *Jetzt anwenden*.
