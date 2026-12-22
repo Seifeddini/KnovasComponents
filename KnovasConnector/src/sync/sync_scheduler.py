@@ -579,6 +579,11 @@ def _wait_between_cycles(interval: int) -> None:
         remaining -= 1
 
 
+def worker_alive() -> bool:
+    """Whether the continuous sync's worker runs (also while it ends after a stop)."""
+    return bool(_worker_thread and _worker_thread.is_alive())
+
+
 def request_cycle_now() -> None:
     """Ask a running worker to stop waiting and start its next cycle.
 
