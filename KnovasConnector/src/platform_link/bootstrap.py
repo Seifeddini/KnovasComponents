@@ -32,8 +32,12 @@ def enabled(environ: MutableMapping[str, str] = os.environ) -> bool:
     return bool((environ.get("RC_PLATFORM_URL") or "").strip())
 
 
-def _folder(environ: MutableMapping[str, str]) -> Path:
+def state_folder(environ: MutableMapping[str, str]) -> Path:
     return Path(environ.get("RC_SYNC_STATE_PATH") or ".rc-sync-state.json").parent / "platform-link"
+
+
+def interval(environ: MutableMapping[str, str]) -> float:
+    return float(environ.get("RC_LINK_INTERVAL_SECONDS") or 30)
 
 
 def enrolled(client: PlatformClient, store: Store, token: str, name: str) -> Enrolled:
@@ -51,7 +55,7 @@ def prepare(environ: MutableMapping[str, str] = os.environ, *, session=None) -> 
     if not enabled(environ):
         return None
     client = PlatformClient(environ["RC_PLATFORM_URL"].strip(), ca_file=environ.get("RC_PLATFORM_CA") or None, session=session)
-    store = Store(_folder(environ))
+    store = Store(state_folder(environ))
     try:
         found = enrolled(client, store, (environ.get("RC_ENROL_TOKEN") or "").strip(),
                          environ.get("RC_ENROL_NAME") or "knovas-connector")
@@ -85,8 +89,8 @@ def start(linked: tuple[PlatformClient, Enrolled], environ: MutableMapping[str, 
     from platform_link.operations import ConnectorOperations
 
     client, found = linked
-    agent = Agent(client, ConnectorOperations(_folder(environ)))
-    thread = threading.Thread(target=agent.forever, args=(float(environ.get("RC_LINK_INTERVAL_SECONDS") or 30),), daemon=True,
+    agent = Agent(client, ConnectorOperations(state_folder(environ)))
+    thread = threading.Thread(target=agent.forever, args=(interval(environ),), daemon=True,
                               name="platform-link")
     thread.start()
     log.info("linked to the Platform as component %s", found.component)

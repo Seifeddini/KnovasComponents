@@ -82,6 +82,8 @@ _body_file_lock = threading.Lock()
 #: worker or waits for a one-time run to end (up to 120 s); a one-time run
 #: holds it only to start, so a stop can still interrupt the run.
 _control_lock = threading.Lock()
+#: Told when a continuous cycle ended: (started, result). Set behind Knovas Link (platform_link.knovas_link).
+_cycle_listener: Optional[Callable[[datetime, SyncRunResult], None]] = None
 
 
 @dataclass
@@ -525,10 +527,26 @@ def _reloaded_context(ctx: SyncRunContext) -> SyncRunContext:
     return SyncRunContext(sync_body=body, sync_config=cfg_doc)
 
 
+def set_cycle_listener(listener: Optional[Callable[[datetime, SyncRunResult], None]]) -> None:
+    global _cycle_listener
+    _cycle_listener = listener
+
+
+def _tell_listener(started: datetime, result: SyncRunResult) -> None:
+    if _cycle_listener is None:
+        return
+    try:
+        _cycle_listener(started, result)
+    except Exception as exc:  # noqa: BLE001 - a report never stops the sync; an exception's text may name a file
+        logger.warning("Cycle report failed (%s)", type(exc).__name__)
+
+
 def _continuous_worker(ctx: SyncRunContext) -> None:
     while not _stop_event.is_set():
         ctx = _reloaded_context(ctx)
+        started = datetime.now(timezone.utc)
         result = _run_once(ctx)
+        _tell_listener(started, result)
         if (ctx.sync_config or {}).get("mode") != "continuous":
             # A one_time config arrived (the console's "manual" preset, or an
             # employee edit): this cycle was the run; do not keep looping on it.

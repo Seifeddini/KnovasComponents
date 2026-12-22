@@ -1,0 +1,54 @@
+# The Knovas Connector at a company's site, behind Knovas Link (SS-1702; docs/platform-link.md, "Behind Knovas Link").
+# Added to the Builder's install package, never instead of it: copy this file next to the package's docker-compose.yml
+# and name it last in COMPOSE_FILE in the site's .env, with:
+#
+#   KNOVAS_CONNECTOR_IMAGE=<the connector's image>
+#   KNOVAS_DOCUMENTS_PATH=<the folder with the documents>
+#
+# A connector that already runs keeps its state volumes, or it would send every document again. Name them:
+#
+#   KNOVAS_CONNECTOR_STATE_VOLUME=<project>_rc-state
+#   KNOVAS_CONNECTOR_CONFIG_VOLUME=<project>_rc-config
+#
+# A new one: `docker volume create` both first (default names below). Its other settings (KNOVAS_IDENTIFIER_PREFIX, RC_*)
+# go into knovas-connector.env beside this file; it may be empty and holds no certificate and no secret.
+#
+# It reaches Knovas Link only (network knovas-site) and publishes no port. Never run a second connector on the same volumes.
+services:
+  knovas-connector:
+    image: ${KNOVAS_CONNECTOR_IMAGE:?KNOVAS_CONNECTOR_IMAGE in .env}
+    restart: unless-stopped
+    env_file:
+      - knovas-connector.env
+    environment:
+      RC_LINK_URL: http://knovas-link:8460
+      RC_WATCH_ROOTS: /mnt/documents
+      RC_SYNC_STATE_PATH: /var/rc-state/.rc-sync-state.json
+      SEARCH_CONTEXT_STORE_PATH: /var/rc-state/search_context
+    volumes:
+      - ${KNOVAS_DOCUMENTS_PATH:?KNOVAS_DOCUMENTS_PATH in .env}:/mnt/documents:ro
+      - rc-config:/app/config
+      - rc-state:/var/rc-state
+      - type: volume
+        source: link-tokens
+        target: /link
+        read_only: true
+        volume:
+          subpath: knovas-connector
+    tmpfs:
+      - /tmp:size=1g,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - knovas-site
+    depends_on:
+      - knovas-link
+volumes:
+  rc-config:
+    external: true
+    name: ${KNOVAS_CONNECTOR_CONFIG_VOLUME:-knovas-connector-config}
+  rc-state:
+    external: true
+    name: ${KNOVAS_CONNECTOR_STATE_VOLUME:-knovas-connector-state}

@@ -33,13 +33,14 @@ responsible_for:
   - KnovasConnector/src/routes
   - KnovasConnector/src/app.py
 - id: L3-KNOVAS-CONNECTOR/R-3
-  statement: Being run by the Platform under connector protocol v1 - enrolment, heartbeat, dry run, apply, held plans.
+  statement: Being run by the Platform under connector protocol v1 - enrolment, heartbeat, dry run, apply, held plans -
+    or behind Knovas Link, through Link's local API (SS-1702).
   code:
   - KnovasConnector/src/platform_link
 not_responsible_for:
 - The Brain's own deletion of a document; the Brain removes what it is asked to (EXT-BRAIN-API).
 - Approving a held plan in the Platform; a person does, in the Builder (L2-BRAIN-BUILDER component-plan).
-- Moving behind Knovas Link; until SS-580 it talks to the Brain with a tenant certificate of its own.
+- The site's certificate and its way out, when it runs behind Knovas Link; both are Link's.
 terms:
 - tracked document (a file the connector uploaded and keeps a row for in its state store)
 - removal (a tracked document a complete scan no longer found, to be removed from the Brain)
@@ -280,13 +281,40 @@ contract:
         checks:
         - TestConnectorLink::test_held_removals_wait_for_a_persons_approval_in_the_builder
         - TestConnectorLink::test_a_rejected_hold_drops_the_removals
+    - id: L3-KNOVAS-CONNECTOR/cli.app/P-2
+      statement: Behind Knovas Link (RC_LINK_URL) every call to the Brain and the Platform goes to Link with Link's
+        token and no certificate; a pause in the Platform stops the continuous sync and a resume starts it; a cycle that
+        sent, removed or held something is reported in counts (SS-1702).
+      risk_class: critical
+      evidence:
+      - kind: test
+        ref: KnovasConnector/tests/unit/test_knovas_link.py
+        checks:
+        - TestStart::test_it_needs_no_certificate_and_no_enrolment
+        - TestUpload::test_every_call_goes_to_link_with_its_token_and_no_certificate
+        - TestUpload::test_a_removal_goes_through_link
+        - TestContinuousSync::test_it_starts_with_the_first_heartbeat_and_follows_the_pause
+        - TestContinuousSync::test_only_a_cycle_with_news_is_reported_and_never_a_name
+        - TestContinuousSync::test_a_held_set_that_changed_is_not_approved
+    - id: L3-KNOVAS-CONNECTOR/cli.app/P-3
+      statement: A fetch job gets the original in parts with its SHA-256 as version, only from a source whose fetch
+        switch is on and only a regular file that lies in that source's folder (SS-1702).
+      risk_class: critical
+      evidence:
+      - kind: test
+        ref: KnovasConnector/tests/unit/test_knovas_link.py
+        checks:
+        - TestFetch::test_the_original_goes_in_parts_with_its_own_version
+        - TestFetch::test_a_source_switched_off_hands_out_nothing
+        - TestFetch::test_nothing_outside_the_folder_is_read
 uses:
 - component: EXT-BRAIN-API
   operations:
   - ingest-routes
   expects:
   - EXT-BRAIN-API/ingest-routes/P-1
-  method: HTTPS with a tenant certificate of its own (knovas_uploader.py, semantix_cert.py), not through Knovas Link
+  method: HTTPS with a tenant certificate of its own (knovas_uploader.py, semantix_cert.py), or through Knovas Link's
+    relay (platform_link/knovas_link.py)
 - component: L2-BRAIN-BUILDER
   operations:
   - protocol-enrol
@@ -300,6 +328,22 @@ uses:
   - L2-BRAIN-BUILDER/protocol-heartbeat/P-1
   - L2-BRAIN-BUILDER/protocol-runs/P-1
   method: connector protocol v1 over HTTPS (platform_link/client.py), when the Platform runs it
+- component: L3-KNOVAS-LINK
+  operations:
+  - local.register
+  - local.heartbeat
+  - local.command-done
+  - local.config
+  - local.jobs
+  - local.job-part
+  - local.job-result
+  - local.brain-relay
+  - local.report
+  expects:
+  - L3-KNOVAS-LINK/local.brain-relay/P-1
+  - L3-KNOVAS-LINK/local.heartbeat/P-1
+  - L3-KNOVAS-LINK/local.report/P-1
+  method: HTTP on the site's own network with the token Link wrote (platform_link/knovas_link.py), behind Knovas Link
 hides:
 - The removal lists (paths) of a dry run and of a held apply, on its state volume (plan.json, held_removals.json, 0600).
 review:

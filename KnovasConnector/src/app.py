@@ -11,6 +11,7 @@ from config import get_config, load_config
 from m365.source import m365_configured, remove_stale_temp_copies
 from onedrive_mirror import start_mirror_thread_if_configured
 from platform_link import bootstrap as platform_link
+from platform_link import knovas_link
 from routes.discover import discover_bp
 from routes.health import health_bp
 from routes.m365 import m365_bp
@@ -26,8 +27,10 @@ logger = logging.getLogger(__name__)
 
 def create_app(*, skip_validation: bool = False) -> Flask:
     # Before the configuration is read: an enrolled connector's certificate and Brain address come from its enrolment.
-    linked = platform_link.prepare()
-    load_config(validate=not skip_validation, force_reload=linked is not None)
+    # Behind Knovas Link both are Link's.
+    link = knovas_link.prepare() if knovas_link.enabled() else None
+    linked = platform_link.prepare() if link is None else None
+    load_config(validate=not skip_validation, force_reload=link is not None or linked is not None)
 
     # The Platform's broker key directory is mounted here for its public half;
     # the private half is in the same directory. If this process can read it,
@@ -62,7 +65,8 @@ def create_app(*, skip_validation: bool = False) -> Flask:
 
     with app.app_context():
         try:
-            maybe_auto_start()
+            if link is None:                 # behind Link the first heartbeat starts it, unless the Platform paused it
+                maybe_auto_start()
         except Exception as exc:
             logger.warning("Auto-start continuous sync skipped: %s", exc)
 
@@ -83,6 +87,8 @@ def create_app(*, skip_validation: bool = False) -> Flask:
 
     if linked is not None:
         platform_link.start(linked)
+    if link is not None:
+        knovas_link.start(link, platform_link.state_folder(os.environ), platform_link.interval(os.environ))
 
     return app
 
