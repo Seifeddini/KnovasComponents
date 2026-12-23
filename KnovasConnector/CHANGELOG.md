@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **The image starts whatever the checkout's permissions are** (SS-1702). Built from a checkout made with umask 077, the container could not read its own code and restarted for ever; the build now makes the copied files readable.
+
 - **Behind Knovas Link** (SS-1702). With `RC_LINK_URL` the Knovas Connector talks to the site's Knovas Link only: uploads and removals through its relay, status, commands and reports to the Platform, no certificate and no enrolment of its own. The continuous sync stays as configured and follows the Platform's pause; Link can fetch an original from the documents folder. *Probelauf* works without an enrolment folder, *Jetzt anwenden* beside the running sync starts its next cycle, and every heartbeat starts a sync that should run and doesn't. `deploy/docker-compose.documents.yml` runs it beside the site's package. Without `RC_LINK_URL` nothing changes. See [docs/platform-link.md](docs/platform-link.md#behind-knovas-link).
 
 - **Deletion guard** (SS-1184, GI-CONN-02). A cycle that would remove more than 20 % and at least 3 of the tracked documents (`RC_DELETE_GUARD_MAX_SHARE`, `RC_DELETE_GUARD_MIN`), or remove anything while a source came back empty, now removes nothing and waits for a person: `GET /sync/status` → `removals_held`, `POST /sync/removals/approve {"count": n}`. Before, a folder moved by mistake, or one empty source of two, emptied that part of the index in one cycle. Run by the Platform, the Knovas Connector now removes what a dry run listed as `retired` after the apply's uploads (it removed nothing before, so documents deleted at the source stayed searchable); a held set is a held plan in the Platform, approved or rejected there (capability `held_plans`).

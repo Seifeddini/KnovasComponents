@@ -28,3 +28,11 @@ def test_the_image_runs_one_gthread_worker_with_four_threads():
 
 def test_the_worker_timeout_is_configurable_with_the_old_default():
     assert '--timeout "${RC_GUNICORN_TIMEOUT:-120}"' in _cmd()
+
+
+def test_copied_code_is_readable_for_the_runtime_user():
+    """COPY keeps the checkout's permissions; one made with umask 077 left the code unreadable (SS-1702)."""
+    text = DOCKERFILE.read_text(encoding="utf-8")
+    runtime = text[text.index(" AS runtime"):]
+    readable = runtime.index("RUN chmod -R a+rX src contracts scripts\n")
+    assert max(runtime.index(f"COPY {name}") for name in ("src ", "contracts ", "scripts/")) < readable < runtime.index("USER rcuser")
