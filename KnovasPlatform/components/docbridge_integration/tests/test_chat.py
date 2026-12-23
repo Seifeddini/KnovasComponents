@@ -610,3 +610,163 @@ class TestThreadsBelowTheChat:
 
     def test_a_question_is_never_folded_away(self):
         assert self._fold("running", *["waiting"] * 5) == [[1, 2, 3, 4, 5], [0], "1 läuft"]
+
+
+class TestProcessRuns:
+    """SS-1769 (S6 of SS-1241, AI center E10): the start from a process sheet, and a run in the parts the chat has. Test
+    ids: KnowledgeBase docs/epics/SS-1241/test-plan.md. Runs the page's own functions in node."""
+
+    SHEET = {"id": "n1", "key": "PROC-brief", "name": "Brief schreiben", "runnable": True,
+             "steps": [{"title": "Akte lesen"}, {"title": "Entwurf"}, {"title": "Durchsicht"}]}
+    OFFERS = {"models": [{"key": "MODEL-x", "efforts": ["low"]}]}
+    # a page without a browser: an element keeps its text, its children and who listens
+    DOM = """
+        function El(tag) { this.tag = tag; this.children = []; this.own = ''; this.on = {}; this.attrs = {}; this.className = ''; }
+        El.prototype = {
+            appendChild: function (c) { this.children.push(c); c.parentNode = this; return c; },
+            setAttribute: function (k, v) { this.attrs[k] = v; }, removeAttribute: function (k) { delete this.attrs[k]; },
+            getAttribute: function (k) { return k in this.attrs ? this.attrs[k] : null; },
+            addEventListener: function (k, f) { this.on[k] = f; },
+            querySelectorAll: function () { return []; },
+            find: function (cls) {
+                var hit = this.className.split(' ').indexOf(cls) >= 0 ? [this] : [];
+                return this.children.reduce(function (all, c) { return all.concat(c.find(cls)); }, hit);
+            }
+        };
+        Object.defineProperty(El.prototype, 'textContent', {
+            get: function () { return this.own + this.children.map(function (c) { return c.textContent; }).join(''); },
+            set: function (v) { this.own = String(v); this.children = []; }
+        });
+        var window = globalThis, document = { createElement: function (tag) { return new El(tag); } }, parts = {};
+        function $(sel) { return parts[sel] || (parts[sel] = new El(sel)); }
+        function show(node, on) { if (node) node.hidden = !on; }"""
+
+    def _page(self, functions, body, lines=(), **world):
+        """The named functions and one-line definitions of chat.js, and ``body``, which calls ``out`` with its result."""
+        import json
+        import re
+        import shutil
+        import subprocess
+
+        node = shutil.which("node")
+        if node is None:
+            pytest.skip("node is not installed")
+        static = SRC / "web_interface" / "static" / "js"
+        js = (static / "chat.js").read_text(encoding="utf-8")
+        real = "".join(re.search(rf"^    {line}.*?;\n", js, re.M | re.S).group(0) for line in lines)
+        real += "".join(re.search(rf"^    function {name}\([^\n]*(?:}}\n|\n.*?^    }}\n)", js, re.M | re.S).group(0)
+                        for name in functions)
+        script = f"""{self.DOM}
+            {(static / "ki_cards.js").read_text(encoding="utf-8")}
+            var el = window.KnovasCards.el, w = {json.dumps(world)};
+            function out(value) {{ process.stdout.write(JSON.stringify(value)); }}
+            {real}
+            {body}"""
+        done = subprocess.run([node, "-e", script], capture_output=True, text=True)
+        assert done.returncode == 0, done.stderr[-2000:]
+        return json.loads(done.stdout)
+
+    def _start(self, answer, sheet=None, admin=False, status=200):
+        """What the chat is told when the person writes «Bitte an Frau Muster» under the sheet, how it shows, and
+        whether the model choice stays the administrator's."""
+        return self._page(["readRuns", "loadModels", "processPreamble", "said"], """
+            var isAdmin = w.admin, modelsApi = '/chat/api/models', models = [], sheets = {}, x = w.sheet;
+            var modelSel = $('model'), modelLabel = function (m) { return m.key; }, fillEfforts = function () {};
+            modelSel.hidden = true;
+            sheets[x.id] = { data: x };
+            function call() { return Promise.resolve({ status: w.status, data: w.answer }); }
+            loadModels();
+            setTimeout(function () {
+                var sent = processPreamble(x) + '\\n\\nBitte an Frau Muster';
+                out({ sent: sent, said: said(sent), picker: !modelSel.hidden });
+            }, 0);""", lines=["var CHECKLIST_MAX", "var runsOn"], answer=answer, sheet=sheet or self.SHEET, admin=admin,
+                          status=status)
+
+    def test_kc_1_with_runs_on_the_start_sends_the_key_and_the_words_and_no_steps(self):
+        for admin in (False, True):
+            out = self._start({**self.OFFERS, "process_runs": True}, admin=admin)
+            assert out["sent"] == "Ablauf «Brief schreiben» (PROC-brief) aus dem Brain: starte ihn.\n\nBitte an Frau Muster"
+            assert out["said"] == {"text": "Bitte an Frau Muster", "about": "nach dem Ablauf «Brief schreiben»"}
+            assert out["picker"] is admin
+
+    TODAY = ("Ablauf «Brief schreiben» (PROC-brief) aus dem Brain (Typ Process, key PROC-brief): lies ihn dort und geh "
+             "nach seinen Schritten und seinem Auftrag vor. Seine Schritte laut Brain: 1. Akte lesen; 2. Entwurf; "
+             "3. Durchsicht. Startest du dafür eine Arbeit, gib ihr genau diese Schritte in dieser Reihenfolge als "
+             "Checkliste mit; sie markiert jeden Schritt, wenn sie ihn beginnt und wenn er erledigt ist.")
+
+    @pytest.mark.parametrize("answer,status", [
+        ({**OFFERS, "process_runs": False}, 200), (OFFERS, 200),       # off, and an Agents service without the field
+        ({"text": "Der KI-Dienst ist gerade nicht erreichbar.", "process_runs": True}, 503)])
+    def test_kc_2_with_runs_off_it_sends_what_it_sends_today(self, answer, status):
+        assert self._start(answer, status=status)["sent"] == self.TODAY + "\n\nBitte an Frau Muster"
+
+    @pytest.mark.parametrize("change,begin", [
+        ({"runnable": False}, "Es geht um den Ablauf «Brief schreiben» (PROC-brief) aus dem Brain"),
+        ({"key": None}, "Ablauf «Brief schreiben» aus dem Brain (Typ Process): lies ihn dort und geh")])
+    def test_kc_2_a_process_the_chat_cannot_start_is_sent_as_today(self, change, begin):
+        out = self._start({**self.OFFERS, "process_runs": True}, sheet={**self.SHEET, **change})
+        assert out["sent"].startswith(begin) and "starte ihn" not in out["sent"]
+
+    @pytest.mark.parametrize("then,status,start", [
+        ({**OFFERS, "process_runs": True}, 200, True),                 # switched on, or not read when the page opened
+        ({**OFFERS, "process_runs": False}, 200, False), (OFFERS, 503, False)])
+    def test_kc_2_an_open_page_asks_again_when_a_sheet_opens(self, then, status, start):
+        sent = self._page(["readRuns", "openProcess", "processPreamble"], """
+            var modelsApi = '/chat/api/models', x = w.sheet, sheets = { n1: { data: x } }, cur, processes = [x];
+            var location = { pathname: '/chat', hash: '' }, history = { replaceState: function () {} };
+            function openPage() {} function processOf() { return x; } function loadSheet() {} function drawSide() {}
+            function drawProcess() {}
+            function call(method, url) { return Promise.resolve(url === modelsApi ? { status: w.status, data: w.then } : {}); }
+            runsOn = !w.start;
+            openProcess(x.key);
+            setTimeout(function () { out(processPreamble(x)); }, 0);""", lines=["var CHECKLIST_MAX", "var runsOn"],
+            sheet=self.SHEET, then=then, status=status, start=start)
+        assert sent == ("Ablauf «Brief schreiben» (PROC-brief) aus dem Brain: starte ihn." if start else self.TODAY)
+
+    def test_kc_3_the_chat_shows_the_steps_with_their_state(self):
+        steps = [{"text": "Akte lesen", "state": "done"}, {"text": "Entwurf", "state": "current"},
+                 {"text": "Durchsicht", "state": "open"}]
+        out = self._page(["drawPanel"], """
+            var isAdmin = false, models = [];
+            drawPanel({ kind: 'orch', checklist: w.steps, goal: 'x', steps: 3 });
+            out($('[data-chat-checklist]').children.map(function (li) { return [li.textContent, li.className, li.getAttribute('aria-current')]; }));
+            """, steps=steps)
+        assert out == [["Akte lesen", "ki-step ki-step-done", None], ["Entwurf", "ki-step ki-step-current", "step"],
+                       ["Durchsicht", "ki-step ki-step-open", None]]
+
+    def _card(self, card):
+        """The run's card in the chat: its texts in order, its options, and what a click on the second one sends."""
+        return self._page(["reasonText", "cardOf", "asksChat", "drawCard"], """
+            var cur = { id: 'o1' }, threads = [], card = $('card'), composer = $('composer'), text = $('text'), sent = [];
+            function setComposer() {} function toBottom() {} function say() {} function refreshOpen() {} function pollList() {}
+            function tUrl(id, tail) { return id + tail; }
+            function call(method, url, body) { sent.push([method, url, body]); return Promise.resolve({ status: 200, data: {} }); }
+            drawCard({ id: 'o1', kind: 'orch', state: 'waiting', open_question: w.card });
+            var rows = card.find('ki-choice-label');
+            rows[1].parentNode.on.click();
+            out({ texts: card.children.map(function (c) { return c.textContent; }).slice(0, -1), sent: sent,
+                  options: rows.map(function (r) { return r.textContent; }) });
+            """, lines=["var STATES", "var ENDED", "var WAITS", "var REASONS", "var FREE", "var PERSON_ONLY"], card=card)
+
+    CARD = {"v": 1, "question_id": "q1", "kind": "choice", "question": "Entwurf\n\nDie Arbeit ist gescheitert.",
+            "options": ["Noch einmal machen", "Zurück: Akte lesen", "Zurück: Fristen prüfen", "Erneut versuchen",
+                        "Ablauf beenden"]}
+
+    def test_kc_3_the_card_shows_every_option_and_sends_the_chosen_one(self):
+        out = self._card(self.CARD)
+        assert out["texts"] == [self.CARD["question"]] and out["options"] == self.CARD["options"]
+        assert out["sent"] == [["POST", "o1/answer", {"question_id": "q1", "option": 1}]]
+
+    # why the thread of a step ended (agents store.FAIL_REASONS, «stopped», and the two store.sweep writes) and why the
+    # process cannot be run (agents broker/processes.py why_not)
+    CODES = ("provider_error model_refused tool_refused step_limit cost_ceiling budget_exhausted no_endpoint internal_error "
+             "no_grant model_not_offered model_mismatch model_not_allowed policy_unavailable brain_unavailable brain_busy "
+             "broker_unavailable tools_unavailable stopped too_many_restarts tenant_disabled key_not_usable "
+             "not_marked_runnable step_not_listed too_many_steps way_leaves_the_process way_on_goes_back no_single_first_step no_final_step step_without_role "
+             "agent_alone_outside").split()
+
+    @pytest.mark.parametrize("code", CODES)
+    def test_kc_3_the_card_says_the_reason_in_german(self, code):
+        question, why = self._card({**self.CARD, "reason": code})["texts"]
+        assert question == self.CARD["question"]
+        assert why.startswith("Grund: ") and why.endswith(".") and "_" not in why and len(why) > 12
