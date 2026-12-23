@@ -8,11 +8,22 @@ from __future__ import annotations
 
 import itertools
 import json
+import threading
+import time
 import uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from types import SimpleNamespace
+from urllib.parse import parse_qsl, urlparse
 
 import pytest
+import requests
+import tenacity
+from conftest import PLATFORM_DB_TEST_DSN, platform_db_reachable
 
 from agents_view.approved_writes import UNDO_WAIT_SECONDS, WAIT_SECONDS, ApprovedWrites, CoreGraph, card_changes
+from web_interface.agents_view_routes import approving, write_text_de
+
+needs_db = pytest.mark.skipif(not platform_db_reachable(), reason="no platform database")
 
 PERSON = "PERS-anna"
 
@@ -48,7 +59,7 @@ class FakeCore:
     def node_by_key(self, key):
         return next((n for n in self.nodes if self.open_facts(n).get("key") == key), None)
 
-    def _graph_request(self, method, path, data=None, params=None):
+    def _graph_request(self, method, path, data=None, params=None, once=False):
         self.calls.append((method, path))
         if self.fail_on and self.fail_on(method, path):
             raise CoreError(500)
@@ -305,12 +316,12 @@ class BrainAndCore(FakeCore):
         return self.people.graph_facts_batch(ids)
 
 
-def _route_app(view, answer=(200, {"state": "queued"})):
+def _route_app(view, answer=(200, {"state": "queued"}), connect=None):
     from test_agents_view import ANNA, THREAD, FakeApi, make_app
 
     core = BrainAndCore()
     api = FakeApi({("GET", f"/threads/{THREAD}"): (200, view), ("POST", f"/threads/{THREAD}/answer"): answer}, core)
-    return make_app(api, ANNA).test_client(), api, core, THREAD
+    return make_app(api, ANNA, connect=connect).test_client(), api, core, THREAD
 
 
 class TestRoute:
@@ -468,7 +479,7 @@ class TestRateLimitIsWaitedOut:
     def _busy(self, core, when, times, retry_after=2.0):
         real, left, waits = core._graph_request, {"n": times}, []
 
-        def request(method, path, data=None, params=None):
+        def request(method, path, data=None, params=None, once=False):
             if left["n"] and when(method, path):
                 left["n"] -= 1
                 exc = CoreError(429)
@@ -506,7 +517,7 @@ class TestRateLimitIsWaitedOut:
         real = core._graph_request
         undo = {"n": 2}
 
-        def request(method, path, data=None, params=None):
+        def request(method, path, data=None, params=None, once=False):
             if method == "DELETE" and undo["n"]:
                 undo["n"] -= 1
                 raise CoreError(429)
@@ -542,3 +553,277 @@ class TestRateLimitIsWaitedOut:
         with pytest.raises(GraphError) as caught:
             client._graph_request("POST", "/nodes", data={})
         assert (caught.value.status, caught.value.retry_after) == (429, 4.0)
+
+
+class TestAWriteIsSentOnce:
+    """SS-1599, check of KnovasComponents PR 123: a write without an answer may have happened. It is not repeated, and
+    nobody is told that nothing was written."""
+
+    CREATE = [{"op": "create_node", "type": "Flow", "key": "FLOW-new", "name": "New"}]
+
+    @staticmethod
+    def lost(core, when, exc=None, written=True, times=1):
+        """The Core writes, its answer is lost (or, with ``written=False``, the call never arrives)."""
+        real, left = core._graph_request, {"n": times}
+
+        def request(method, path, data=None, params=None, once=False):
+            if method != "GET" and path != "/facts/batch":
+                assert once, "a write must ask the client not to repeat it"
+            if left["n"] and when(method, path):
+                left["n"] -= 1
+                if written:
+                    real(method, path, data=data, params=params)
+                raise exc or requests.exceptions.ReadTimeout("no answer")
+            return real(method, path, data=data, params=params)
+
+        core._graph_request = request
+        return core
+
+    def test_the_real_client_sends_a_timed_out_write_once_and_repeats_a_read(self):
+        from knovas_client import KnovasAPIClient
+
+        core, sent = FakeCore(), []
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *_args):
+                pass
+
+            def _any(self):
+                url = urlparse(self.path)
+                raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                path = url.path[len("/secured/graph"):]
+                sent.append((self.command, path))
+                body = json.dumps(core._graph_request(self.command, path, data=json.loads(raw or b"null"),
+                                                      params=dict(parse_qsl(url.query)))).encode()
+                if sent.count((self.command, path)) == 1 and (self.command, path) in slow:
+                    time.sleep(1.2)                                  # done, but answered too late
+                try:
+                    self.send_response(200)
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                except OSError:
+                    pass
+
+            do_GET = do_POST = do_PATCH = do_DELETE = _any
+
+        slow = {("POST", "/nodes"), ("GET", "/node-types")}
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        config = SimpleNamespace(
+            get=lambda key, default=None: f"http://127.0.0.1:{server.server_port}" if key == "api.base_url" else default,
+            get_int=lambda key, default=0: default, get_bool=lambda key, default=False: default)
+        try:
+            api = KnovasAPIClient(config)
+            api.http_read_timeout = 0.6
+            out = ApprovedWrites(CoreGraph(api), writer=PERSON).apply(self.CREATE)
+        finally:
+            server.shutdown()
+            server.server_close()
+        assert sent.count(("GET", "/node-types")) == 2
+        assert sent.count(("POST", "/nodes")) == 1 and len(core.nodes) == 1
+        assert out["reason"] == "rollback_incomplete" and out["unanswered"] is True
+
+    @pytest.mark.parametrize("exc", [requests.exceptions.ReadTimeout("x"), requests.exceptions.ConnectionError("x"),
+                                     requests.exceptions.ChunkedEncodingError("x"), CoreError(502), CoreError(503),
+                                     CoreError(504)])
+    def test_an_unanswered_write_is_never_reported_as_not_written(self, exc):
+        core = self.lost(FakeCore(), lambda m, p: (m, p) == ("POST", "/nodes"), exc)
+        out = run(core, self.CREATE)
+        assert out == {"status": "failed", "reason": "rollback_incomplete", "steps_applied": 1, "unanswered": True,
+                       "at_change": 0}
+        assert "Nichts geschrieben" not in write_text_de(out) and "nicht geantwortet" in write_text_de(out)
+        assert core.calls.count(("POST", "/nodes")) == 1
+
+    def test_the_steps_before_it_are_undone(self):
+        core = self.lost(FakeCore(), lambda m, p: (m, p) == ("POST", "/nodes") and len(core.nodes) == 1)
+        out = run(core, self.CREATE + [{"op": "create_node", "type": "Flow", "key": "FLOW-2", "name": "Second"}])
+        assert (out["reason"], out["steps_applied"], out["at_change"]) == ("rollback_incomplete", 1, 1)
+        assert core.node_by_key("FLOW-new") is None
+        assert [n["name"] for n in core.nodes.values()] == ["Second"]       # the one nobody can know about
+
+    def test_a_lost_mark_is_unanswered_too(self):
+        core = self.lost(FakeCore(), lambda m, p: m == "POST" and p.endswith("/facts") and any(
+            core.open_facts(n).get("key") for n in core.nodes))
+        out = run(core, self.CREATE)
+        assert out["unanswered"] is True and "at_change" not in out and out["steps_applied"] == 1
+
+    @pytest.mark.parametrize("make", [
+        lambda: requests.exceptions.ConnectTimeout("x"), lambda: PermissionError("nobody signed in"),
+        lambda: setattr(e := requests.exceptions.ConnectionError("x"), "knovas_never_sent", True) or e])
+    def test_a_write_that_never_left_wrote_nothing(self, make):
+        core = self.lost(FakeCore(), lambda m, p: (m, p) == ("POST", "/nodes"), make(), written=False)
+        out = run(core, self.CREATE)
+        assert out == {"status": "failed", "reason": "core_unavailable", "steps_applied": 0, "at_change": 0}
+        assert write_text_de(out).startswith("Nichts geschrieben.")
+
+    def _undo_after_a_failed_link(self, when, times):
+        core = FakeCore()
+        real = core._graph_request
+
+        def gone_is_404(method, path, **kwargs):                 # as the client answers for a node that is gone: None
+            if method == "DELETE" and path.startswith("/nodes/") and path.split("/")[2] not in core.nodes:
+                return None
+            return real(method, path, **kwargs)
+
+        core._graph_request = gone_is_404
+        core.add_node("Project", "PROJ-x")
+        core.fail_on = lambda m, p: (m, p) == ("POST", "/edges")
+        self.lost(core, when, times=times)
+        out = run(core, self.CREATE + [{"op": "link", "type": "Flow", "key": "FLOW-new", "relation": "part_of",
+                                        "target": "PROJ-x", "target_type": "Project"}])
+        return core, out
+
+    def test_an_undo_whose_answer_is_lost_is_sent_once_more(self):
+        core, out = self._undo_after_a_failed_link(lambda m, p: m == "DELETE" and p.startswith("/nodes/"), 1)
+        assert out == {"status": "failed", "reason": "core_unavailable", "steps_applied": 0, "at_change": 1}
+        assert core.node_by_key("FLOW-new") is None
+
+    def test_an_undo_that_stays_unanswered_is_reported(self):
+        _core, out = self._undo_after_a_failed_link(lambda m, p: m == "DELETE", 99)
+        assert out["reason"] == "rollback_incomplete" and out["steps_applied"] == 1
+
+    REMOVE_LINK = {"op": "unlink", "type": "Flow", "key": "FLOW-a", "relation": "part_of", "target": "PROJ-x",
+                   "target_type": "Project"}
+
+    def _linked(self):
+        core = FakeCore()
+        core.add_node("Flow", "FLOW-a")
+        core.add_node("Project", "PROJ-x")
+        assert run(core, [{**self.REMOVE_LINK, "op": "link"}])["status"] == "applied"
+        return core
+
+    @staticmethod
+    def _sent(core, method, start):
+        return [c for c in core.calls if c[0] == method and c[1].startswith(start)]
+
+    def test_a_lost_delete_that_is_a_change_is_not_repeated(self):
+        core = self._linked()
+        self.lost(core, lambda m, p: m == "DELETE" and p.startswith("/edges/"))
+        out = run(core, [self.REMOVE_LINK])
+        assert out["unanswered"] is True and len(self._sent(core, "DELETE", "/edges/")) == 1
+
+    def test_after_an_undo_the_next_change_set_is_sent_once_again(self):
+        core = self._linked()
+        core.fail_on = lambda m, p: (m, p) == ("POST", "/edges")
+        first = ApprovedWrites(CoreGraph(core, sleep=lambda _s: None), writer=PERSON)
+        assert first.apply(self.CREATE + [{**self.REMOVE_LINK, "op": "link", "key": "FLOW-new"}])["status"] == "failed"
+        core.fail_on = None
+        self.lost(core, lambda m, p: m == "DELETE" and p.startswith("/edges/"))
+        assert first.again().apply([self.REMOVE_LINK])["unanswered"] is True
+        assert len(self._sent(core, "DELETE", "/edges/")) == 1
+
+    def test_an_undo_that_would_write_twice_is_not_repeated(self):
+        core = self._linked()                                        # taking an unlink back writes the edge again
+        core.fail_on = lambda m, p: (m, p) == ("POST", "/nodes")
+        self.lost(core, lambda m, p: (m, p) == ("POST", "/edges"))
+        before = len(self._sent(core, "POST", "/edges"))
+        out = run(core, [self.REMOVE_LINK] + self.CREATE)
+        assert out["reason"] == "rollback_incomplete"
+        assert len(self._sent(core, "POST", "/edges")) == before + 1 and len(core.edges) == 1
+
+    def test_a_read_that_fails_wrote_nothing(self):
+        core = self.lost(FakeCore(), lambda m, p: p == "/facts/batch", tenacity.RetryError(None), written=False)
+        core.add_node("Flow", "FLOW-old")
+        out = run(core, self.CREATE)
+        assert out == {"status": "failed", "reason": "core_unavailable", "steps_applied": 0}
+
+
+class TestOneBudgetOfWaits:
+    def test_change_sets_of_one_request_share_the_waits(self):
+        core, waits = FakeCore(), []
+        real = core._graph_request
+
+        def request(method, path, data=None, params=None, once=False):
+            if (method, path) == ("POST", "/nodes"):
+                exc = CoreError(429)
+                exc.retry_after = 10
+                raise exc
+            return real(method, path, data=data, params=params)
+
+        core._graph_request = request
+        first = ApprovedWrites(CoreGraph(core, sleep=waits.append), writer=PERSON)
+        for writes in (first, first.again(), first.again().again()):
+            assert writes.apply(TestAWriteIsSentOnce.CREATE)["reason"] == "core_429"
+        assert sum(waits) == WAIT_SECONDS and first.again().change_id != first.change_id
+
+    def test_a_key_scan_reads_fewer_nodes_at_once_than_the_burst(self):
+        core, sizes = FakeCore(), []
+        for i in range(250):
+            core.add_node("Flow", f"FLOW-{i}")
+        real = core._graph_request
+
+        def request(method, path, data=None, params=None, once=False):
+            if path == "/facts/batch":
+                sizes.append(len(data["node_ids"]))
+            return real(method, path, data=data, params=params)
+
+        core._graph_request = request
+        assert run(core, [{"op": "create_node", "type": "Flow", "key": "FLOW-249"}])["reason"] == "node_exists"
+        assert sizes == [100, 100, 50]
+
+
+def test_a_busy_brain_has_its_own_text():
+    text = write_text_de({"status": "failed", "reason": "core_429", "steps_applied": 0})
+    assert text.startswith("Nichts geschrieben.") and "ausgelastet" in text and "nochmals" in text
+
+
+@needs_db
+class TestOneApprovalAtATime:
+    """Two workers of the web server share the database, not their memory: each app here has its own connections."""
+
+    Q = str(uuid.uuid4())
+
+    @staticmethod
+    def connect():
+        import psycopg
+
+        return psycopg.connect(PLATFORM_DB_TEST_DSN, autocommit=True)
+
+    def _post(self, client, thread):
+        return client.post(f"/ki-threads/api/threads/{thread}/answer",
+                           json={"question_id": self.Q, "confirm": True, "digest": "sha256:d"})
+
+    def _view(self):
+        return {"open_question": {"kind": "confirm_write", "question_id": self.Q, "digest": "sha256:d",
+                                  "changes": TestAWriteIsSentOnce.CREATE}}
+
+    @pytest.mark.parametrize("moment", ["while the first one writes", "written, the card not yet answered"])
+    def test_a_second_approval_in_another_worker_writes_nothing(self, moment):
+        one, api_1, core_1, thread = _route_app(self._view(), connect=self.connect)
+        two, _api_2, core_2, _ = _route_app(self._view(), connect=self.connect)
+        second = []
+        owner, name, hit = (core_1, "_graph_request", ("POST", "/nodes")) if moment.startswith("while") else \
+            (api_1, "_send", ("POST", "/agents/v1/threads/{id}/answer"))
+        real = getattr(owner, name)
+
+        def call(method, path, **kwargs):
+            if (method, path) == hit:
+                second.append(self._post(two, thread))
+            return real(method, path, **kwargs)
+
+        setattr(owner, name, call)
+        assert self._post(one, thread).status_code == 200
+        assert second[0].status_code == 409 and second[0].get_json()["reason"] == "already_used"
+        assert core_2.nodes == {} and core_1.node_by_key("FLOW-new") is not None
+        assert self._post(two, thread).status_code == 200                                   # the lock is free again
+
+    def test_the_lock_is_the_threads_own_and_its_connection_is_closed(self):
+        opened = []
+
+        def connect():
+            opened.append(self.connect())
+            return opened[-1]
+
+        with approving(connect, "thread-a") as a, approving(connect, "thread-b") as b, \
+                approving(connect, "thread-a") as again:
+            assert (a, b, again) == (True, True, False)
+        assert len(opened) == 3 and all(conn.closed for conn in opened)
+
+    def test_a_page_save_is_refused_while_another_approval_runs(self):
+        client, api, _core, thread = _route_app(self._view(), connect=self.connect)
+        with approving(self.connect, thread) as held:
+            assert held
+            r = client.post(f"/ki-threads/api/threads/{thread}/answer",
+                            json={"question_id": self.Q, "save": True, "digest": "sha256:d"})
+        assert r.status_code == 409 and r.get_json()["reason"] == "already_used"

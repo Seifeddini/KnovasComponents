@@ -260,7 +260,9 @@ class TestBrain:
         record_in_brain(store, page["id"], _writes(core))
         _save(store, people.anna, thread, draft(files={**FILES, "app.js": "v2();"}))
         assert store.get(page["id"], people.anna)["brain_written"] is False
-        assert record_in_brain(store, page["id"], _writes(core))["status"] == "applied"
+        writes, started = _writes(core), []
+        assert record_in_brain(store, page["id"], lambda: started.append(1) or writes())["status"] == "applied"
+        assert started == [1]                            # its three change sets share one budget of waits
         facts = core.open_facts(core.node_by_key(page["brain_key"]))
         assert facts["version"] == "2" and facts["bundle_sha256"] != DIGEST
 
