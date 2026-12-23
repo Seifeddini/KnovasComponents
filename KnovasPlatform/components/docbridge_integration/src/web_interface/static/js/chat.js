@@ -1021,9 +1021,11 @@
     // up the screen"). A card stands only for what is open: every thread that has a question, then the newest that run,
     // CARDS_MAX together. All others are one line that counts them; it opens their newest FOLD_MAX as rows.
     var CARDS_MAX = 3, FOLD_MAX = 8, foldOpen = false;
-    function foldThreads(subs) {                            // subs: newest first
+    // Running threads stand in the order they were started: updated_at moves with every step, and the cards with it.
+    function foldThreads(subs) {                            // subs: last changed first
         var asks = subs.filter(function (t) { return !!cardOf(t) && !ENDED[t.state]; });
-        var busy = subs.filter(function (t) { return !ENDED[t.state] && asks.indexOf(t) < 0; });
+        var busy = subs.filter(function (t) { return !ENDED[t.state] && asks.indexOf(t) < 0; })
+            .sort(function (a, b) { return when(b.created_at) - when(a.created_at); });
         var cards = asks.concat(busy.slice(0, Math.max(0, CARDS_MAX - asks.length)));
         return { cards: cards, rest: subs.filter(function (t) { return cards.indexOf(t) < 0; }) };
     }
@@ -1371,6 +1373,7 @@
         call('GET', tUrl(mine.id, '/transcript')).then(function (r) {
             if (cur !== mine || n !== mine.reads || r.status !== 200) return;      // an older read answering late
             mine.lastSteps = r.data.steps || [];
+            var held = onFold();
             log.textContent = '';
             drawJobSteps(mine.thread);
             // a chat's first question is the goal it was started with, never a step of its own
@@ -1417,7 +1420,7 @@
             }
             if (mine.thread) threadArtifacts(mine.thread);
             drawPending(mine.thread);
-            drawThreadCards();
+            drawThreadCards(held);
             if (mine.attached && mine.preamble) log.appendChild(mine.attached);
             // A finished job opens where its answer begins, not at its end; a conversation follows its last line.
             if (answer && n === 1 && ENDED[mine.thread.state]) {
@@ -1426,9 +1429,10 @@
             } else toBottom();
         });
     }
-    function drawThreadCards() {
+    function onFold() { return !!document.activeElement && document.activeElement.classList.contains('chat-fold'); }
+    function drawThreadCards(kept) {                        // kept: the log was emptied while the fold line had the focus
         // the list is drawn anew every few seconds while something runs: the keyboard stays on the line that folds
-        var held = document.activeElement && document.activeElement.classList.contains('chat-fold');
+        var held = kept || onFold();
         Array.prototype.forEach.call(log.querySelectorAll('.chat-threads:not(.chat-arts)'), function (n) { n.remove(); });
         if (!cur || cur.kind !== 'orch' || !cur.id) return;
         var cards = threadCards(cur.id);
