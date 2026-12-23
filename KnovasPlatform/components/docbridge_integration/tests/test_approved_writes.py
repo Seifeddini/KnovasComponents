@@ -12,7 +12,7 @@ import uuid
 
 import pytest
 
-from agents_view.approved_writes import ApprovedWrites, CoreGraph, card_changes
+from agents_view.approved_writes import UNDO_WAIT_SECONDS, WAIT_SECONDS, ApprovedWrites, CoreGraph, card_changes
 
 PERSON = "PERS-anna"
 
@@ -458,3 +458,87 @@ class TestOntology:
         assert out["status"] == "failed" and out["at_change"] == 1
         core.fail_on = None
         assert "Contract" not in core.types and core.node_by_key("TERM-type-Contract") is None
+
+
+class TestRateLimitIsWaitedOut:
+    """SS-1599, 23 Dec 2026: an approved card with 36 changes ended ``core_429``; the Core refuses a 429 before it runs."""
+
+    CHANGES = [{"op": "create_node", "type": "Flow", "key": f"FLOW-{i}", "name": f"F{i}"} for i in range(3)]
+
+    def _busy(self, core, when, times, retry_after=2.0):
+        real, left, waits = core._graph_request, {"n": times}, []
+
+        def request(method, path, data=None, params=None):
+            if left["n"] and when(method, path):
+                left["n"] -= 1
+                exc = CoreError(429)
+                exc.retry_after = retry_after
+                raise exc
+            return real(method, path, data=data, params=params)
+
+        core._graph_request = request
+        return ApprovedWrites(CoreGraph(core, sleep=waits.append), writer=PERSON), waits
+
+    def test_a_busy_read_and_a_busy_write_are_sent_again_and_nothing_is_written_twice(self):
+        for busy in (lambda m, p: p == "/facts/batch", lambda m, p: (m, p) == ("POST", "/nodes")):
+            core = FakeCore()
+            core.add_node("Flow", "FLOW-old")
+            writes, waits = self._busy(core, busy, 2)
+            assert writes.apply(self.CHANGES)["status"] == "applied"
+            assert waits == [2.0, 2.0] and len(core.nodes) == 4
+
+    def test_the_wait_is_bounded_and_the_reason_stays(self):
+        core = FakeCore()
+        writes, waits = self._busy(core, lambda m, p: (m, p) == ("POST", "/nodes"), 10_000, retry_after=600)
+        out = writes.apply(self.CHANGES)
+        assert out == {"status": "failed", "reason": "core_429", "steps_applied": 0, "at_change": 0}
+        assert sum(waits) <= WAIT_SECONDS and core.nodes == {}
+
+    def test_an_undo_waits_too_so_no_half_change_set_stays(self):
+        core = FakeCore()
+        seen = {"posts": 0}
+
+        def busy(method, path):
+            seen["posts"] += (method, path) == ("POST", "/nodes")
+            return seen["posts"] >= 3 and (method, path) == ("POST", "/nodes")
+
+        writes, waits = self._busy(core, busy, 10_000, retry_after=10)
+        real = core._graph_request
+        undo = {"n": 2}
+
+        def request(method, path, data=None, params=None):
+            if method == "DELETE" and undo["n"]:
+                undo["n"] -= 1
+                raise CoreError(429)
+            return real(method, path, data=data, params=params)
+
+        core._graph_request = request
+        out = writes.apply(self.CHANGES)
+        assert (out["status"], out["reason"], out["steps_applied"]) == ("failed", "core_429", 0)
+        assert core.nodes == {} and sum(waits) <= WAIT_SECONDS + UNDO_WAIT_SECONDS
+
+    def test_no_other_failure_is_sent_again(self):
+        core = FakeCore()
+        core.fail_on = lambda m, p: (m, p) == ("POST", "/nodes")
+        waits = []
+        out = ApprovedWrites(CoreGraph(core, sleep=waits.append), writer=PERSON).apply(self.CHANGES)
+        assert out["reason"] == "core_unavailable" and waits == []
+        assert core.calls.count(("POST", "/nodes")) == 1
+
+    def test_the_client_hands_on_the_retry_after(self):
+        import requests
+
+        from knovas_client import GraphError, KnovasAPIClient
+
+        response = requests.Response()
+        response.status_code, response._content = 429, b'{"error": "too_many_requests", "status": 429}'
+        response.headers["Retry-After"] = "4"
+        client = object.__new__(KnovasAPIClient)
+
+        def make(**_kwargs):
+            raise requests.exceptions.HTTPError(response=response)
+
+        client._make_request = make
+        with pytest.raises(GraphError) as caught:
+            client._graph_request("POST", "/nodes", data={})
+        assert (caught.value.status, caught.value.retry_after) == (429, 4.0)

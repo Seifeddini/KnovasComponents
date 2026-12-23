@@ -1228,6 +1228,12 @@ class KnowledgeGraphDisabled(RuntimeError):
     """
 
 
+def _seconds(raw: Any) -> Optional[float]:
+    """A ``Retry-After`` in seconds; None for none, a date or garbage."""
+    text = str(raw or "").strip()
+    return float(text) if text.isdigit() else None
+
+
 class GraphError(Exception):
     """A Knowledge Graph API call failed in a way the caller can act on.
 
@@ -1247,8 +1253,10 @@ class GraphError(Exception):
     """
 
     def __init__(self, status: int, error_code: Optional[str], message: str = "",
-                 *, details: Optional[Dict[str, Any]] = None, request_id: Optional[str] = None):
+                 *, details: Optional[Dict[str, Any]] = None, request_id: Optional[str] = None,
+                 retry_after: Optional[float] = None):
         self.status = status
+        self.retry_after = retry_after          # seconds, from a 429's Retry-After
         self.error_code = _code_or_none(error_code)
         self.request_id = request_id if request_id and request_id != '-' else None
         self.message = ""
@@ -3102,6 +3110,7 @@ class KnovasAPIClient:
                     failure.get('error_code'),
                     details=failure,
                     request_id=_request_id(response),
+                    retry_after=_seconds(response.headers.get('Retry-After')) if response.status_code == 429 else None,
                 ) from exc
             body: Dict[str, Any] = {}
             try:
