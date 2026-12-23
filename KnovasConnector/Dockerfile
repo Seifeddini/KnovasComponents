@@ -87,6 +87,9 @@ COPY --from=builder /usr/local/bin /usr/local/bin
 COPY src ./src
 COPY contracts ./contracts
 COPY scripts/backfill_partial_ocr.py scripts/build_context_sidecars.py ./scripts/
+# COPY keeps the checkout's permissions: one made with umask 077 left /app/src unreadable for rcuser, and the container
+# restarted for ever (SS-1702, 23 Dec 2026).
+RUN chmod -R a+rX src contracts scripts
 # Create writable data dirs for the unprivileged runtime user. This also seeds
 # the rc-config and rc-state named volumes with rcuser ownership when they are
 # mounted, so no post-start chown is required.
