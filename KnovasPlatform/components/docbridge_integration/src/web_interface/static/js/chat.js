@@ -56,7 +56,18 @@
                     no_grant: 'die Berechtigung fehlt', model_not_offered: 'das KI-Modell steht nicht zur Verfügung',
                     model_mismatch: 'das KI-Modell steht nicht zur Verfügung',
                     model_not_allowed: 'das KI-Modell ist für diese Daten nicht zugelassen',
-                    policy_unavailable: 'die Regeln für die KI-Modelle sind gerade nicht lesbar', done: '', stopped: '' };
+                    policy_unavailable: 'die Regeln für die KI-Modelle sind gerade nicht lesbar', done: '', stopped: '',
+                    // SS-1769: why a process of the Brain cannot be run (agents broker/processes.py why_not), «er» = the process
+                    key_not_usable: 'sein Schlüssel oder der eines Schritts ist nicht verwendbar',
+                    not_marked_runnable: 'er ist nicht als ausführbar markiert',
+                    step_not_listed: 'seine Schritte stimmen nicht mit seiner Liste der Schritte überein',
+                    too_many_steps: 'er hat mehr als 20 Schritte',
+                    way_leaves_the_process: 'ein Weg führt aus ihm hinaus',
+                    way_on_goes_back: 'ein Weg nach vorn führt zu einem früheren Schritt',
+                    no_single_first_step: 'sein erster Schritt ist nicht eindeutig',
+                    no_final_step: 'er hat keinen letzten Schritt',
+                    step_without_role: 'einem Schritt fehlt die Rolle',
+                    agent_alone_outside: 'ein Schritt, den Knovas allein ausführt, wirkt nach aussen' };
     function reasonText(code) {
         if (!code) return '';
         return REASONS.hasOwnProperty(code) ? REASONS[code] : (WAITS[code] || code);
@@ -676,12 +687,15 @@
         text.placeholder = x.runnable ? 'Was steht an? Knovas geht nach diesem Ablauf vor …' : 'Fragen Sie Knovas zu diesem Ablauf …';
     }
     function plain(v) { return String(v || '').toLowerCase().replace(/[\s.:;,!?]+$/, '').replace(/\s+/g, ' ').trim(); }
-    // What the chat is told with the person's words when they write under a process. The steps go with it as the
+    // What the chat is told with the person's words when they write under a process. Where the Agents service runs
+    // processes (SS-1769), the key is enough: the run reads the steps itself. Elsewhere the steps go with it as the
     // sheet read them in the Brain, so the job the chat starts carries the process's own steps as its checklist and
     // the job's page shows where it is in them (the service takes at most 10 items of 200 characters). One line:
     // ``said`` shows the person's words alone.
+    var runsOn = false;                                    // GET models says it (loadModels)
     var CHECKLIST_MAX = 10, CHECKLIST_ITEM = 200;
     function processPreamble(x) {
+        if (runsOn && x.runnable && x.key) return 'Ablauf «' + x.name + '» (' + x.key + ') aus dem Brain: starte ihn.';
         var where = 'Ablauf «' + x.name + '»' + (x.key ? ' (' + x.key + ')' : '') + ' aus dem Brain (Typ Process' +
             (x.key ? ', key ' + x.key : '') + ')';
         if (!x.runnable) return 'Es geht um den ' + where + ': lies ihn dort.';
@@ -1125,9 +1139,10 @@
         });
     }
     function loadModels() {
-        if (!isAdmin) return;
         call('GET', modelsApi).then(function (r) {
             if (r.status !== 200) return;
+            runsOn = r.data.process_runs === true;
+            if (!isAdmin) return;
             models = r.data.models || [];
             modelSel.textContent = '';
             models.forEach(function (m) {
@@ -1510,7 +1525,7 @@
                 else say('[data-chat-error]', (r.data.write && r.data.write.text) || (r.data.page && r.data.page.text) || '');   // E15/E16: what was written or saved
                 card.removeAttribute('data-q'); mine.tag = null; refreshOpen(); listTag = null; pollList();
             });
-        }, { threadId: mine.id });
+        }, { threadId: mine.id, reason: reasonText(q.reason) || STATES[q.reason] });
         toBottom();
     }
 
