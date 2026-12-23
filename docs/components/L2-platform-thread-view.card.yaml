@@ -262,14 +262,16 @@ contract:
       - kind: test
         ref: KnovasPlatform/components/docbridge_integration/tests/test_approved_writes.py::TestRateLimitIsWaitedOut::test_no_other_failure_is_sent_again
     - id: L2-PLATFORM-THREAD-VIEW/*/P-14
-      statement: A process sheet leaves the steps out only while the Agents service says that it runs processes; an
-        answer without that field, or none, counts as no (SS-1769).
+      statement: A process sheet leaves the steps out only while the Agents service says that it runs processes, asked
+        again whenever a sheet opens; an answer without that field, or none, counts as no (SS-1769).
       risk_class: standard
       evidence:
       - kind: test
         ref: KnovasPlatform/components/docbridge_integration/tests/test_chat.py::TestProcessRuns::test_kc_1_with_runs_on_the_start_sends_the_key_and_the_words_and_no_steps
       - kind: test
         ref: KnovasPlatform/components/docbridge_integration/tests/test_chat.py::TestProcessRuns::test_kc_2_with_runs_off_it_sends_what_it_sends_today
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_chat.py::TestProcessRuns::test_kc_2_an_open_page_asks_again_when_a_sheet_opens
     limits:
     - id: L2-PLATFORM-THREAD-VIEW/*/L-2
       statement: The processes list costs a fixed number of Brain reads (types, processes, has_step edges, facts in

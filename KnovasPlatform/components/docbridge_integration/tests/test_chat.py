@@ -669,7 +669,7 @@ class TestProcessRuns:
     def _start(self, answer, sheet=None, admin=False, status=200):
         """What the chat is told when the person writes «Bitte an Frau Muster» under the sheet, how it shows, and
         whether the model choice stays the administrator's."""
-        return self._page(["loadModels", "processPreamble", "said"], """
+        return self._page(["readRuns", "loadModels", "processPreamble", "said"], """
             var isAdmin = w.admin, modelsApi = '/chat/api/models', models = [], sheets = {}, x = w.sheet;
             var modelSel = $('model'), modelLabel = function (m) { return m.key; }, fillEfforts = function () {};
             modelSel.hidden = true;
@@ -707,6 +707,22 @@ class TestProcessRuns:
         out = self._start({**self.OFFERS, "process_runs": True}, sheet={**self.SHEET, **change})
         assert out["sent"].startswith(begin) and "starte ihn" not in out["sent"]
 
+    @pytest.mark.parametrize("then,status,start", [
+        ({**OFFERS, "process_runs": True}, 200, True),                 # switched on, or not read when the page opened
+        ({**OFFERS, "process_runs": False}, 200, False), (OFFERS, 503, False)])
+    def test_kc_2_an_open_page_asks_again_when_a_sheet_opens(self, then, status, start):
+        sent = self._page(["readRuns", "openProcess", "processPreamble"], """
+            var modelsApi = '/chat/api/models', x = w.sheet, sheets = { n1: { data: x } }, cur, processes = [x];
+            var location = { pathname: '/chat', hash: '' }, history = { replaceState: function () {} };
+            function openPage() {} function processOf() { return x; } function loadSheet() {} function drawSide() {}
+            function drawProcess() {}
+            function call(method, url) { return Promise.resolve(url === modelsApi ? { status: w.status, data: w.then } : {}); }
+            runsOn = !w.start;
+            openProcess(x.key);
+            setTimeout(function () { out(processPreamble(x)); }, 0);""", lines=["var CHECKLIST_MAX", "var runsOn"],
+            sheet=self.SHEET, then=then, status=status, start=start)
+        assert sent == ("Ablauf «Brief schreiben» (PROC-brief) aus dem Brain: starte ihn." if start else self.TODAY)
+
     def test_kc_3_the_chat_shows_the_steps_with_their_state(self):
         steps = [{"text": "Akte lesen", "state": "done"}, {"text": "Entwurf", "state": "current"},
                  {"text": "Durchsicht", "state": "open"}]
@@ -741,12 +757,12 @@ class TestProcessRuns:
         assert out["texts"] == [self.CARD["question"]] and out["options"] == self.CARD["options"]
         assert out["sent"] == [["POST", "o1/answer", {"question_id": "q1", "option": 1}]]
 
-    # why the thread of a step ended (agents store.FAIL_REASONS, «stopped») and why the process cannot be run
-    # (agents broker/processes.py why_not)
+    # why the thread of a step ended (agents store.FAIL_REASONS, «stopped», and the two store.sweep writes) and why the
+    # process cannot be run (agents broker/processes.py why_not)
     CODES = ("provider_error model_refused tool_refused step_limit cost_ceiling budget_exhausted no_endpoint internal_error "
              "no_grant model_not_offered model_mismatch model_not_allowed policy_unavailable brain_unavailable brain_busy "
-             "broker_unavailable tools_unavailable stopped key_not_usable not_marked_runnable step_not_listed "
-             "too_many_steps way_leaves_the_process way_on_goes_back no_single_first_step no_final_step step_without_role "
+             "broker_unavailable tools_unavailable stopped too_many_restarts tenant_disabled key_not_usable "
+             "not_marked_runnable step_not_listed too_many_steps way_leaves_the_process way_on_goes_back no_single_first_step no_final_step step_without_role "
              "agent_alone_outside").split()
 
     @pytest.mark.parametrize("code", CODES)

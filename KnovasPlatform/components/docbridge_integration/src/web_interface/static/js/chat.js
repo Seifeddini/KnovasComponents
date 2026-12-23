@@ -57,6 +57,8 @@
                     model_mismatch: 'das KI-Modell steht nicht zur Verfügung',
                     model_not_allowed: 'das KI-Modell ist für diese Daten nicht zugelassen',
                     policy_unavailable: 'die Regeln für die KI-Modelle sind gerade nicht lesbar', done: '', stopped: '',
+                    too_many_restarts: 'die Arbeit wurde zu oft unterbrochen',
+                    tenant_disabled: 'der KI-Dienst ist für die Firma ausgeschaltet',
                     // SS-1769: why a process of the Brain cannot be run (agents broker/processes.py why_not), «er» = the process
                     key_not_usable: 'sein Schlüssel oder der eines Schritts ist nicht verwendbar',
                     not_marked_runnable: 'er ist nicht als ausführbar markiert',
@@ -692,7 +694,8 @@
     // sheet read them in the Brain, so the job the chat starts carries the process's own steps as its checklist and
     // the job's page shows where it is in them (the service takes at most 10 items of 200 characters). One line:
     // ``said`` shows the person's words alone.
-    var runsOn = false;                                    // GET models says it (loadModels)
+    var runsOn = false;                                    // GET models says it, read again whenever a sheet opens
+    function readRuns(r) { runsOn = r.status === 200 && r.data.process_runs === true; }
     var CHECKLIST_MAX = 10, CHECKLIST_ITEM = 200;
     function processPreamble(x) {
         if (runsOn && x.runnable && x.key) return 'Ablauf «' + x.name + '» (' + x.key + ') aus dem Brain: starte ihn.';
@@ -714,6 +717,7 @@
         history.replaceState(null, '', location.pathname + '?ablauf=' + encodeURIComponent(ref) + location.hash);
         var x = processOf(ref);
         if (x) loadSheet(x);                               // a sheet read before shows at once and is read again
+        call('GET', modelsApi).then(readRuns);
         drawSide(); drawProcess();
         if (processes === null) loadProcesses();           // opened by its address: the list first, then the sheet
     }
@@ -1140,9 +1144,8 @@
     }
     function loadModels() {
         call('GET', modelsApi).then(function (r) {
-            if (r.status !== 200) return;
-            runsOn = r.data.process_runs === true;
-            if (!isAdmin) return;
+            readRuns(r);
+            if (r.status !== 200 || !isAdmin) return;
             models = r.data.models || [];
             modelSel.textContent = '';
             models.forEach(function (m) {
