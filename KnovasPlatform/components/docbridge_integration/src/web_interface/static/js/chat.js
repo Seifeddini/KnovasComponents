@@ -1,6 +1,6 @@
 /* «KI-Chat» (SS-1242 E11; web_interface/chat_routes.py). 12 Dec 2026 (Siran: "one orchestrator chat that can spawn
  * independent threads, just like claude"): each person has ONE chat, the orchestrator of their own project MAIN_NAME.
- * The threads it starts are listed under it on the left and as cards in the chat; each opens on its own. A finished
+ * The threads it starts are listed on the left and below the chat: a card for each that is open, one line for all others; each opens on its own. A finished
  * orchestrator is followed by a new one in the same project with the next message. Older chats are not listed.
  *
  * 20 Dec 2026 (Siran: "a mini Peter in every employee's hands"; BET-2026-12-ai-center): the page opens on «Heute»: what
@@ -1017,19 +1017,58 @@
         if (!morning.known) loadMorning();
     }
 
-    // The threads the orchestrator started, as cards in its chat (newest last).
+    // The threads the orchestrator started, below its chat (Siran, 23 Dec 2026: "the threads in the chat start filling
+    // up the screen"). A card stands only for what is open: every thread that has a question, then the newest that run,
+    // CARDS_MAX together. All others are one line that counts them; it opens their newest FOLD_MAX as rows.
+    var CARDS_MAX = 3, FOLD_MAX = 8, foldOpen = false;
+    // Running threads stand in the order they were started: updated_at moves with every step, and the cards with it.
+    function foldThreads(subs) {                            // subs: last changed first
+        var asks = subs.filter(function (t) { return !!cardOf(t) && !ENDED[t.state]; });
+        var busy = subs.filter(function (t) { return !ENDED[t.state] && asks.indexOf(t) < 0; })
+            .sort(function (a, b) { return when(b.created_at) - when(a.created_at); });
+        var cards = asks.concat(busy.slice(0, Math.max(0, CARDS_MAX - asks.length)));
+        return { cards: cards, rest: subs.filter(function (t) { return cards.indexOf(t) < 0; }) };
+    }
+    function countThreads(rest) {
+        function n(state) { return rest.filter(function (t) { return t.state === state; }).length; }
+        var done = n('done'), failed = n('failed'), stopped = n('stopped'), busy = rest.length - done - failed - stopped;
+        return [[busy, busy === 1 ? 'läuft' : 'laufen'], [done, 'fertig'], [failed, 'abgebrochen'], [stopped, 'angehalten']]
+            .filter(function (x) { return x[0]; }).map(function (x) { return x[0] + ' ' + x[1]; }).join(' · ');
+    }
+    function threadCard(t, cls) {
+        var c = el('button', null, cls); c.type = 'button';
+        var n = el('span', title(t), 'chat-thread-title'); n.setAttribute('dir', 'auto'); n.title = title(t);
+        c.appendChild(n);
+        var how = stand(t);
+        c.appendChild(el('span', how[0], 'chat-thread-state ' + how[1]));
+        c.addEventListener('click', function () { openThread(t.id); });
+        return c;
+    }
     function threadCards(orchId) {
-        var subs = threads.filter(function (t) { return t.started_by === orchId && t.kind !== 'orch'; }).slice().reverse();
+        var subs = threads.filter(function (t) { return t.started_by === orchId && t.kind !== 'orch'; })
+            .sort(function (a, b) { return when(b.updated_at || b.created_at) - when(a.updated_at || a.created_at); });
         if (!subs.length) return null;
-        var li = el('li', null, 'chat-threads');
-        subs.forEach(function (t) {
-            var c = el('button', null, 'chat-thread-card'); c.type = 'button';
-            c.appendChild(el('span', title(t), 'chat-thread-title'));
-            var how = stand(t);
-            c.appendChild(el('span', how[0], 'chat-thread-state ' + how[1]));
-            c.addEventListener('click', function () { openThread(t.id); });
-            li.appendChild(c);
+        var parts = foldThreads(subs), li = el('li', null, 'chat-threads');
+        parts.cards.forEach(function (t) { li.appendChild(threadCard(t, 'chat-thread-card')); });
+        if (!parts.rest.length) return li;
+        var fold = el('button', null, 'chat-fold'); fold.type = 'button';
+        fold.setAttribute('aria-expanded', foldOpen ? 'true' : 'false');
+        fold.appendChild(svg(['M9 6l6 6-6 6'], 'chat-fold-icon'));
+        fold.appendChild(el('span', (parts.cards.length ? 'Weitere Arbeiten: ' : 'Arbeiten: ') + countThreads(parts.rest)));
+        fold.addEventListener('click', function () {
+            foldOpen = !foldOpen; drawThreadCards(); toBottom();     // at the end of the chat the rows come into view
         });
+        li.appendChild(fold);
+        if (foldOpen) {
+            var list = el('div', null, 'chat-fold-list');
+            parts.rest.slice(0, FOLD_MAX).forEach(function (t) { list.appendChild(threadCard(t, 'chat-fold-row')); });
+            if (parts.rest.length > FOLD_MAX) {
+                var all = el('button', 'alle ansehen', 'mp-more'); all.type = 'button';
+                all.addEventListener('click', openOverview);
+                list.appendChild(all);
+            }
+            li.appendChild(list);
+        }
         return li;
     }
 
@@ -1334,6 +1373,7 @@
         call('GET', tUrl(mine.id, '/transcript')).then(function (r) {
             if (cur !== mine || n !== mine.reads || r.status !== 200) return;      // an older read answering late
             mine.lastSteps = r.data.steps || [];
+            var held = onFold();
             log.textContent = '';
             drawJobSteps(mine.thread);
             // a chat's first question is the goal it was started with, never a step of its own
@@ -1380,7 +1420,7 @@
             }
             if (mine.thread) threadArtifacts(mine.thread);
             drawPending(mine.thread);
-            drawThreadCards();
+            drawThreadCards(held);
             if (mine.attached && mine.preamble) log.appendChild(mine.attached);
             // A finished job opens where its answer begins, not at its end; a conversation follows its last line.
             if (answer && n === 1 && ENDED[mine.thread.state]) {
@@ -1389,13 +1429,18 @@
             } else toBottom();
         });
     }
-    function drawThreadCards() {
+    function onFold() { return !!document.activeElement && document.activeElement.classList.contains('chat-fold'); }
+    function drawThreadCards(kept) {                        // kept: the log was emptied while the fold line had the focus
+        // the list is drawn anew every few seconds while something runs: the keyboard stays on the line that folds
+        var held = kept || onFold();
         Array.prototype.forEach.call(log.querySelectorAll('.chat-threads:not(.chat-arts)'), function (n) { n.remove(); });
         if (!cur || cur.kind !== 'orch' || !cur.id) return;
         var cards = threadCards(cur.id);
         if (!cards) return;
         var pend = log.querySelector('.chat-pending');
         if (pend) log.insertBefore(cards, pend); else log.appendChild(cards);
+        var line = held && cards.querySelector('.chat-fold');
+        if (line) line.focus({ preventScroll: true });
     }
     function drawPending(t) {
         Array.prototype.forEach.call(log.querySelectorAll('.chat-pending'), function (n) { n.remove(); });

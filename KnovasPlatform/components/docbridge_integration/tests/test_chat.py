@@ -565,3 +565,48 @@ class TestTheTurnMovedOnWhileTyping:
         r = chat_app(api, ANNA).test_client().post(f"/chat/api/threads/{THREAD}/messages",
                                                    json={"text": "x", "seen_question_id": self.OLD})
         assert r.status_code == 409 and r.get_json()["reason"] == "question_changed"
+
+
+class TestThreadsBelowTheChat:
+    """23 Dec 2026 (Siran: "the threads in the chat start filling up the screen"; SS-1561): a card only for what is open,
+    one line for all others. Runs the page's own functions in node."""
+
+    def _fold(self, *states, order=None):
+        """``order``: the ids as the page hands them over (last changed first); a lower id was started later."""
+        import json
+        import re
+        import shutil
+        import subprocess
+
+        node = shutil.which("node")
+        if node is None:
+            pytest.skip("node is not installed")
+        js = (SRC / "web_interface" / "static" / "js" / "chat.js").read_text(encoding="utf-8")
+        real = "".join(re.search(rf"^    {start}.*\n", js, re.M).group(0)
+                       for start in ("var ENDED = ", "var CARDS_MAX = ", r"function cardOf\(", r"function when\("))
+        real += "".join(re.search(rf"^    function {name}\(.*?^    }}\n", js, re.M | re.S).group(0)
+                        for name in ("foldThreads", "countThreads"))
+        subs = [{"id": i, "state": s, "open_question": {"kind": "text"} if s == "waiting" else None,
+                 "created_at": f"2026-12-23T10:{59 - i:02d}:00Z"} for i, s in enumerate(states)]
+        subs = [subs[i] for i in order or range(len(subs))]
+        script = f"""{real}
+            var p = foldThreads({json.dumps(subs)}), id = function (t) {{ return t.id; }};
+            process.stdout.write(JSON.stringify([p.cards.map(id), p.rest.map(id), countThreads(p.rest)]));"""
+        return json.loads(subprocess.run([node, "-e", script], capture_output=True, text=True, check=True).stdout)
+
+    def test_finished_threads_are_one_line(self):
+        assert self._fold("done", "done", "failed", "stopped") == [
+            [], [0, 1, 2, 3], "2 fertig · 1 abgebrochen · 1 angehalten"]
+
+    def test_open_threads_keep_a_card_and_questions_come_first(self):
+        assert self._fold("running", "done", "waiting", "queued") == [[2, 0, 3], [1], "1 fertig"]
+
+    def test_running_threads_beyond_three_cards_are_counted(self):
+        assert self._fold("running", "running", "running", "running", "done") == [[0, 1, 2], [3, 4], "1 läuft · 1 fertig"]
+
+    def test_a_step_in_one_running_thread_moves_no_card(self):
+        for order in ([0, 1, 2, 3], [3, 0, 1, 2], [2, 3, 0, 1]):
+            assert self._fold(*["running"] * 4, order=order)[:2] == [[0, 1, 2], [3]]
+
+    def test_a_question_is_never_folded_away(self):
+        assert self._fold("running", *["waiting"] * 5) == [[1, 2, 3, 4, 5], [0], "1 läuft"]
