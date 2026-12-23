@@ -21,7 +21,7 @@ import tenacity
 from conftest import PLATFORM_DB_TEST_DSN, platform_db_reachable
 
 from agents_view.approved_writes import UNDO_WAIT_SECONDS, WAIT_SECONDS, ApprovedWrites, CoreGraph, card_changes
-from web_interface.agents_view_routes import write_text_de
+from web_interface.agents_view_routes import approving, write_text_de
 
 needs_db = pytest.mark.skipif(not platform_db_reachable(), reason="no platform database")
 
@@ -683,6 +683,45 @@ class TestAWriteIsSentOnce:
         _core, out = self._undo_after_a_failed_link(lambda m, p: m == "DELETE", 99)
         assert out["reason"] == "rollback_incomplete" and out["steps_applied"] == 1
 
+    REMOVE_LINK = {"op": "unlink", "type": "Flow", "key": "FLOW-a", "relation": "part_of", "target": "PROJ-x",
+                   "target_type": "Project"}
+
+    def _linked(self):
+        core = FakeCore()
+        core.add_node("Flow", "FLOW-a")
+        core.add_node("Project", "PROJ-x")
+        assert run(core, [{**self.REMOVE_LINK, "op": "link"}])["status"] == "applied"
+        return core
+
+    @staticmethod
+    def _sent(core, method, start):
+        return [c for c in core.calls if c[0] == method and c[1].startswith(start)]
+
+    def test_a_lost_delete_that_is_a_change_is_not_repeated(self):
+        core = self._linked()
+        self.lost(core, lambda m, p: m == "DELETE" and p.startswith("/edges/"))
+        out = run(core, [self.REMOVE_LINK])
+        assert out["unanswered"] is True and len(self._sent(core, "DELETE", "/edges/")) == 1
+
+    def test_after_an_undo_the_next_change_set_is_sent_once_again(self):
+        core = self._linked()
+        core.fail_on = lambda m, p: (m, p) == ("POST", "/edges")
+        first = ApprovedWrites(CoreGraph(core, sleep=lambda _s: None), writer=PERSON)
+        assert first.apply(self.CREATE + [{**self.REMOVE_LINK, "op": "link", "key": "FLOW-new"}])["status"] == "failed"
+        core.fail_on = None
+        self.lost(core, lambda m, p: m == "DELETE" and p.startswith("/edges/"))
+        assert first.again().apply([self.REMOVE_LINK])["unanswered"] is True
+        assert len(self._sent(core, "DELETE", "/edges/")) == 1
+
+    def test_an_undo_that_would_write_twice_is_not_repeated(self):
+        core = self._linked()                                        # taking an unlink back writes the edge again
+        core.fail_on = lambda m, p: (m, p) == ("POST", "/nodes")
+        self.lost(core, lambda m, p: (m, p) == ("POST", "/edges"))
+        before = len(self._sent(core, "POST", "/edges"))
+        out = run(core, [self.REMOVE_LINK] + self.CREATE)
+        assert out["reason"] == "rollback_incomplete"
+        assert len(self._sent(core, "POST", "/edges")) == before + 1 and len(core.edges) == 1
+
     def test_a_read_that_fails_wrote_nothing(self):
         core = self.lost(FakeCore(), lambda m, p: p == "/facts/batch", tenacity.RetryError(None), written=False)
         core.add_node("Flow", "FLOW-old")
@@ -768,3 +807,23 @@ class TestOneApprovalAtATime:
         assert second[0].status_code == 409 and second[0].get_json()["reason"] == "already_used"
         assert core_2.nodes == {} and core_1.node_by_key("FLOW-new") is not None
         assert self._post(two, thread).status_code == 200                                   # the lock is free again
+
+    def test_the_lock_is_the_threads_own_and_its_connection_is_closed(self):
+        opened = []
+
+        def connect():
+            opened.append(self.connect())
+            return opened[-1]
+
+        with approving(connect, "thread-a") as a, approving(connect, "thread-b") as b, \
+                approving(connect, "thread-a") as again:
+            assert (a, b, again) == (True, True, False)
+        assert len(opened) == 3 and all(conn.closed for conn in opened)
+
+    def test_a_page_save_is_refused_while_another_approval_runs(self):
+        client, api, _core, thread = _route_app(self._view(), connect=self.connect)
+        with approving(self.connect, thread) as held:
+            assert held
+            r = client.post(f"/ki-threads/api/threads/{thread}/answer",
+                            json={"question_id": self.Q, "save": True, "digest": "sha256:d"})
+        assert r.status_code == 409 and r.get_json()["reason"] == "already_used"
