@@ -247,8 +247,8 @@ contract:
         ref: KnovasPlatform/components/docbridge_integration/tests/test_morning.py::test_only_accounts_with_a_session_have_signed_in
     - id: L2-PLATFORM-THREAD-VIEW/*/P-11
       statement: An approved change set the Brain refuses for the company's rate (429) is sent on after the pause the
-        Brain names, for at most 80 s in all; nothing is written twice, and an undo has its own 40 s, so no half change
-        set stays. No other failure is sent again.
+        Brain names, for at most 80 s in all per request, a page save's three change sets together; an undo has its own
+        40 s. No other failed write is sent again, except an undo that can be repeated without harm, once.
       risk_class: critical
       evidence:
       - kind: test
@@ -257,6 +257,28 @@ contract:
         ref: KnovasPlatform/components/docbridge_integration/tests/test_approved_writes.py::TestRateLimitIsWaitedOut::test_an_undo_waits_too_so_no_half_change_set_stays
       - kind: test
         ref: KnovasPlatform/components/docbridge_integration/tests/test_approved_writes.py::TestRateLimitIsWaitedOut::test_no_other_failure_is_sent_again
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_approved_writes.py::TestOneBudgetOfWaits::test_change_sets_of_one_request_share_the_waits
+    - id: L2-PLATFORM-THREAD-VIEW/*/P-12
+      statement: An approved write goes out once. When no answer comes back (a timeout, a lost connection, a 502, 503 or
+        504), the steps before it are undone and the person reads that it may be written and should be checked, never
+        that nothing was written; the thread gets rollback_incomplete.
+      risk_class: critical
+      evidence:
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_approved_writes.py::TestAWriteIsSentOnce::test_the_real_client_sends_a_timed_out_write_once_and_repeats_a_read
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_approved_writes.py::TestAWriteIsSentOnce::test_an_unanswered_write_is_never_reported_as_not_written
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_approved_writes.py::TestAWriteIsSentOnce::test_the_steps_before_it_are_undone
+    - id: L2-PLATFORM-THREAD-VIEW/*/P-13
+      statement: One approval per thread at a time, across the web server's workers, from before the open card is read
+        until its answer is relayed (an advisory lock in the platform database); a second one gets 409 and writes
+        nothing.
+      risk_class: critical
+      evidence:
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_approved_writes.py::TestOneApprovalAtATime::test_a_second_approval_in_another_worker_writes_nothing
     limits:
     - id: L2-PLATFORM-THREAD-VIEW/*/L-2
       statement: The processes list costs a fixed number of Brain reads (types, processes, has_step edges, facts in

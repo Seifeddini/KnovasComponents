@@ -3080,8 +3080,13 @@ class KnovasAPIClient:
         path: str,
         data: Optional[Dict[str, Any]] = None,
         params: Optional[Dict[str, Any]] = None,
+        once: bool = False,
     ) -> Optional[Dict[str, Any]]:
         """Graph-Aufruf. Gibt den geparsten Body zurueck.
+
+        ``once=True`` sendet genau einmal: ein Schreibaufruf ohne Antwort kann
+        geschrieben haben, und eine Wiederholung schriebe ihn doppelt
+        (SS-1599). Sonst wiederholt ``_make_request`` nach einem Timeout.
 
         404 bedeutet laut Spezifikation entweder 'Feature aus' (error_code
         knowledge_graph_disabled) oder 'Id unbekannt bzw. nicht deine' -
@@ -3089,8 +3094,8 @@ class KnovasAPIClient:
         """
         endpoint = f"/secured/graph{path}"
         try:
-            response = self._make_request(method=method, endpoint=endpoint,
-                                          data=data, params=params)
+            send = self._request_no_retry if once else self._make_request
+            response = send(method=method, endpoint=endpoint, data=data, params=params)
         except requests.exceptions.HTTPError as exc:
             response = exc.response
             if response is None:

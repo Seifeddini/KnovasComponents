@@ -18,10 +18,10 @@ see is counted, never named.
 from __future__ import annotations
 
 import logging
-import threading
 import time
 import uuid
-from typing import Any, Callable, Dict, Optional
+from contextlib import contextmanager
+from typing import Any, Callable, Dict, Iterator, Optional
 
 from flask import Flask, abort, jsonify, render_template, request
 
@@ -74,15 +74,44 @@ WRITE_REASONS_DE = {
     "agent_cannot_administer": "Dafür fehlen Ihnen die Rechte.",
     "conflict": "Der Brain hat sich inzwischen geändert.",
     "core_unavailable": "Knovas ist gerade nicht erreichbar.",
+    "core_429": "Der Brain ist gerade ausgelastet. Lassen Sie sich die Änderungen in ein paar Minuten nochmals vorlegen.",
     "rollback_incomplete": "Der Fehler konnte nicht vollständig rückgängig gemacht werden. Bitte prüfen.",
 }
-_approving_lock = threading.Lock()
-_approving: set = set()         # threads whose approved set is being written right now (a double click writes once)
+#: A write went out and no answer came back: neither "written" nor "not written" would be true.
+UNANSWERED_DE = ("Der Brain hat auf eine Änderung nicht geantwortet. Sie kann trotzdem geschrieben sein. Bitte prüfen "
+                 "Sie die betroffenen Einträge, bevor Sie die Änderungen nochmals bestätigen.")
+#: One approval per thread at a time, across the web server's workers: a session advisory lock of the platform database.
+_APPROVE_LOCK = "ki-threads:approve:"
+
+
+@contextmanager
+def approving(connect: Callable[[], Any], thread_id: str) -> Iterator[bool]:
+    """Hold the thread's approval lock for the block; yields False, without waiting, when another approval has it.
+
+    It is held from before the open card is read until the answer is relayed, so a second click finds either the lock
+    taken or the card answered, and an approved set is written once. A connection that ends releases it."""
+    conn = connect()
+    try:
+        name = _APPROVE_LOCK + thread_id
+        row = conn.execute("SELECT pg_try_advisory_lock(hashtextextended(%s, 0))", (name,)).fetchone()
+        held = bool(row and row[0])
+        try:
+            yield held
+        finally:
+            if held:
+                try:
+                    conn.execute("SELECT pg_advisory_unlock(hashtextextended(%s, 0))", (name,))
+                except Exception as exc:  # noqa: BLE001 - the write and its answer stand; the lock ends with conn
+                    logger.warning("KI-Threads: approval lock not released (%s)", type(exc).__name__)
+    finally:
+        conn.close()
 
 
 def write_text_de(outcome: Dict[str, Any]) -> str:
     if outcome.get("status") == "applied":
         return f"{outcome.get('steps_applied', 0)} Änderungen im Brain übernommen."
+    if outcome.get("unanswered"):
+        return UNANSWERED_DE
     reason = WRITE_REASONS_DE.get(str(outcome.get("reason")), "Die Änderungen konnten nicht geschrieben werden.")
     if outcome.get("reason") == "rollback_incomplete":
         return reason
@@ -309,16 +338,8 @@ def install_agents_view(app: Flask, *, gate: Any, api_client: Any, tokens: Any,
         changes = card_changes(view, out.get("question_id"), out.get("digest"))
         if changes is None:
             return jsonify({"reason": "digest_mismatch", "text": REASONS_DE["digest_mismatch"]}), 409
-        with _approving_lock:
-            if tid in _approving:
-                return jsonify({"reason": "already_used", "text": REASONS_DE["already_used"]}), 409
-            _approving.add(tid)
-        try:
-            writes = ApprovedWrites(CoreGraph(api_client), writer=key)
-            outcome = writes.apply(changes)
-        finally:
-            with _approving_lock:
-                _approving.discard(tid)
+        writes = ApprovedWrites(CoreGraph(api_client), writer=key)
+        outcome = writes.apply(changes)
         logger.info("KI-Threads: approved write %s on thread %s -> %s (%s, %d of %d)", writes.change_id, tid,
                     outcome["status"], outcome.get("reason", "-"), outcome.get("steps_applied", 0), len(changes))
         out["outcome"] = outcome
@@ -356,10 +377,6 @@ def install_agents_view(app: Flask, *, gate: Any, api_client: Any, tokens: Any,
         digest = q.get("page")
         if str(q.get("question_id") or "") != str(out.get("question_id")) or out.get("digest") != digest:
             return jsonify({"reason": "digest_mismatch", "text": PAGE_REASONS_DE["digest_mismatch"]}), 409
-        with _approving_lock:
-            if tid in _approving:
-                return jsonify({"reason": "already_used", "text": REASONS_DE["already_used"]}), 409
-            _approving.add(tid)
         try:
             try:
                 draft = check_draft(load_draft(user, tid, digest), digest)
@@ -381,9 +398,6 @@ def install_agents_view(app: Flask, *, gate: Any, api_client: Any, tokens: Any,
             logger.warning("KI-Threads: page not saved on thread %s (%s)", tid, type(exc).__name__)
             out["outcome"] = {"status": "failed", "reason": "platform_error"}
             return None
-        finally:
-            with _approving_lock:
-                _approving.discard(tid)
         logger.info("KI-Threads: page %s v%d saved from thread %s (brain %s)", saved["id"], saved["version"], tid,
                     brain.get("status"))
         out["outcome"] = {"status": "saved", "page_id": saved["id"], "version": saved["version"]}
@@ -396,6 +410,16 @@ def install_agents_view(app: Flask, *, gate: Any, api_client: Any, tokens: Any,
         out = {k: body[k] for k in ("question_id", "option", "answer", "form", "confirm", "digest", "budget_chf",
                                     "save") if k in body}
         tid = _uuid(thread_id)
+        if out.get("confirm") is not True and out.get("save") is not True:
+            return answered(tid, out)
+        person_or_404()
+        with approving(connect, tid) as mine:
+            if not mine:
+                return jsonify({"reason": "already_used", "text": REASONS_DE["already_used"]}), 409
+            return answered(tid, out)
+
+    def answered(tid: str, out: Dict[str, Any]):
+        """Do what an approval asks for, then relay the answer with its outcome."""
         if out.get("confirm") is True:
             refused = approved_write(tid, out)
             if refused is not None:
