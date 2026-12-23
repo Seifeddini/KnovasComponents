@@ -492,3 +492,76 @@ class TestWaitingIsShown:
         for code in ("brain_unavailable", "brain_busy", "broker_unavailable", "tools_unavailable"):
             assert code + ":" in js
         assert js.count("waitingText(t) || 'startet …'") == 2 and "t.waiting_for" in js
+
+
+class TestTheTurnMovedOnWhileTyping:
+    """T-WAKE-7 (SS-1561, SS-1239 R9): a child's result wakes the orchestrator and closes its turn card while the person
+    types. The agents service refuses the message with 409 ``question_changed``; the chat reads the thread again and
+    sends the message once more, to the turn that is open now. Runs the page's own ``send`` in node."""
+
+    OLD, NEW = str(uuid.uuid4()), str(uuid.uuid4())
+    CHANGED = {"status": 409, "data": {"reason": "question_changed", "text": "Die Frage hat sich geändert."}}
+    TAKEN = {"status": 202, "data": {"message_id": "m1"}}
+
+    def _send(self, posts, thread):
+        import json
+        import re
+        import shutil
+        import subprocess
+
+        node = shutil.which("node")
+        if node is None:
+            pytest.skip("node is not installed")
+        js = (SRC / "web_interface" / "static" / "js" / "chat.js").read_text(encoding="utf-8")
+        real = "".join(re.search(rf"^    function {name}\(.*\n", js, re.M).group(0) for name in ("cardOf", "cUrl", "tUrl"))
+        real += re.search(r"^    function send\(.*?^    }\n", js, re.M | re.S).group(0)
+        world = {"posts": posts, "thread": thread, "id": THREAD,
+                 "card": {"kind": "message", "question_id": self.OLD}}
+        script = f"""
+            var w = {json.dumps(world)}, calls = [], shown = '', echo = {{}}, listTag = 'x';
+            var chatApi = '/chat/api/threads', threadsApi = '/ki-threads/api/threads';
+            var cur = {{ id: w.id, kind: 'orch', card: w.card, preamble: '' }};
+            function call(method, url, body) {{
+                calls.push([method, url, body || null]);
+                return Promise.resolve(method === 'GET' ? {{ status: 200, data: w.thread }} : w.posts.shift());
+            }}
+            function say(where, text) {{ shown = text; }}
+            function briefTold() {{}}
+            function refreshOpen() {{}}
+            {real}
+            send('Und die Frist?').then(function (ok) {{
+                process.stdout.write(JSON.stringify({{ ok: ok, calls: calls, shown: shown }}));
+            }});"""
+        return json.loads(subprocess.run([node, "-e", script], capture_output=True, text=True, check=True).stdout)
+
+    def _message(self, seen):
+        return ["POST", f"/chat/api/threads/{THREAD}/messages", {"text": "Und die Frist?", "seen_question_id": seen}]
+
+    READ = ["GET", f"/ki-threads/api/threads/{THREAD}", None]
+
+    def test_the_message_goes_to_the_new_turn(self):
+        thread = {"id": THREAD, "state": "waiting", "open_question": {"kind": "message", "question_id": self.NEW}}
+        out = self._send([self.CHANGED, self.TAKEN], thread)
+        assert out["calls"] == [self._message(self.OLD), self.READ, self._message(self.NEW)]
+        assert out["ok"] is True and out["shown"] == ""
+
+    def test_while_the_orchestrator_works_it_goes_without_a_turn(self):
+        out = self._send([self.CHANGED, self.TAKEN], {"id": THREAD, "state": "running", "open_question": None})
+        assert out["calls"] == [self._message(self.OLD), self.READ, self._message(None)] and out["ok"] is True
+
+    def test_refused_again_it_stops_and_says_so(self):
+        thread = {"id": THREAD, "state": "waiting", "open_question": {"kind": "message", "question_id": self.NEW}}
+        out = self._send([self.CHANGED, self.CHANGED, self.TAKEN], thread)
+        assert [c[0] for c in out["calls"]] == ["POST", "GET", "POST"]
+        assert out["ok"] is False and out["shown"] == "Die Frage hat sich geändert."
+
+    def test_another_refusal_is_not_sent_again(self):
+        refused = {"status": 409, "data": {"reason": "card_needs_answer", "text": "Bitte zuerst die Karte."}}
+        out = self._send([refused, self.TAKEN], {"id": THREAD, "state": "waiting", "open_question": None})
+        assert out["calls"] == [self._message(self.OLD)] and out["ok"] is False
+
+    def test_the_platform_passes_the_reason_on(self):
+        api = FakeApi({("POST", f"/threads/{THREAD}/messages"): (409, {"reason": "question_changed"})}, BRAIN)
+        r = chat_app(api, ANNA).test_client().post(f"/chat/api/threads/{THREAD}/messages",
+                                                   json={"text": "x", "seen_question_id": self.OLD})
+        assert r.status_code == 409 and r.get_json()["reason"] == "question_changed"
