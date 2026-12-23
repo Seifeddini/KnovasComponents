@@ -78,7 +78,9 @@ responsible_for:
     message from a process sheet names the process and carries its steps, for the checklist of the job the chat
     starts. A message from «Heute» carries the text of the brief shown there, and a message typed in the chat or on
     «Arbeit» the text of today's finished brief, once per brief and conversation. A question of a job the chat started
-    is shown on the job's page and answered in the chat only, while that chat is open. Nothing of it is stored on the
+    is shown on the job's page and answered in the chat only, while that chat is open. Below the
+    chat a job it started has a card only while it is open (every question, then the newest that run, three together);
+    all others are one line that counts them and opens to their newest eight. Nothing of it is stored on the
     Platform.
 - id: L2-PLATFORM-THREAD-VIEW/R-10
   statement: Start one morning brief per person and workday from the Brain's process PROC-morgenbrief (its trigger fact -
