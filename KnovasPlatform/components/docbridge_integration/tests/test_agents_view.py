@@ -406,7 +406,7 @@ class FakeStarts:
         return 0
 
 
-def make_app(api, user, env=None, starts=None):
+def make_app(api, user, env=None, starts=None, connect=None):
     from web_interface.agents_view_routes import install_agents_view
 
     app = Flask(__name__, template_folder=str(SRC / "web_interface" / "templates"),
@@ -417,7 +417,8 @@ def make_app(api, user, env=None, starts=None):
     state = install_agents_view(app, gate=FakeGate(user), api_client=api, tokens=tokens(),
                                 page_context=lambda: {"app_title": "Knovas", "brand": "Knovas", "company_name": "K",
                                                       "csrf_token": "c", "asset_version": "1", "agents_view_nav": True},
-                                connect=lambda: SimpleNamespace(close=lambda: None),
+                                connect=connect or (lambda: SimpleNamespace(close=lambda: None, execute=lambda *_a:
+                                                                            SimpleNamespace(fetchone=lambda: (True,)))),
                                 environ={"AGENTS_VIEW_ENABLED": "true", **(env or {})},
                                 starts=starts if starts is not None else FakeStarts())
     if state:
