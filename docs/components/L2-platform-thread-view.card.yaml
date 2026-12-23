@@ -245,6 +245,18 @@ contract:
         ref: KnovasPlatform/components/docbridge_integration/tests/test_morning.py::TestRound::test_inactive_accounts_and_people_without_the_process_get_none
       - kind: test
         ref: KnovasPlatform/components/docbridge_integration/tests/test_morning.py::test_only_accounts_with_a_session_have_signed_in
+    - id: L2-PLATFORM-THREAD-VIEW/*/P-11
+      statement: An approved change set the Brain refuses for the company's rate (429) is sent on after the pause the
+        Brain names, for at most 80 s in all; nothing is written twice, and an undo has its own 40 s, so no half change
+        set stays. No other failure is sent again.
+      risk_class: critical
+      evidence:
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_approved_writes.py::TestRateLimitIsWaitedOut::test_a_busy_read_and_a_busy_write_are_sent_again_and_nothing_is_written_twice
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_approved_writes.py::TestRateLimitIsWaitedOut::test_an_undo_waits_too_so_no_half_change_set_stays
+      - kind: test
+        ref: KnovasPlatform/components/docbridge_integration/tests/test_approved_writes.py::TestRateLimitIsWaitedOut::test_no_other_failure_is_sent_again
     limits:
     - id: L2-PLATFORM-THREAD-VIEW/*/L-2
       statement: The processes list costs a fixed number of Brain reads (types, processes, has_step edges, facts in

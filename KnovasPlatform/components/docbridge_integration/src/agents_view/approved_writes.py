@@ -35,6 +35,7 @@ import datetime as _dt
 import hashlib
 import json
 import logging
+import time
 import uuid
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -107,17 +108,44 @@ def _reason_of(exc: Exception) -> str:
     return "platform_error"                 # a fault here, not the Core's answer
 
 
-class CoreGraph:
-    """The few graph calls the executor needs, over the Platform's client (the person's note rides on each)."""
+#: How long one approval may wait for the Core's rate limit in all, and one wait at most. The web worker gives a request
+#: 180 s (DOCBRIDGE_WEB_TIMEOUT); undoing gets its own share, as a refused undo would leave half a change set.
+WAIT_SECONDS, UNDO_WAIT_SECONDS, WAIT_AT_MOST = 80.0, 40.0, 10.0
 
-    def __init__(self, api: Any) -> None:
-        self._api = api
+
+class CoreGraph:
+    """The few graph calls the executor needs, over the Platform's client (the person's note rides on each).
+
+    **A 429 is waited out** (23 Dec 2026: an approved card with 36 changes ended ``core_429`` with nothing written).
+    The Core counts a bulk fact read once per node, so finding the keys of a type with some hundred nodes uses up the
+    tenant's allowance by itself. The Core refuses such a call before it runs, so the same call, a write too, is sent
+    again after its ``Retry-After`` and never written twice. Nothing else is repeated: after a 5xx or a lost
+    connection the write may have happened."""
+
+    def __init__(self, api: Any, *, sleep: Callable[[float], None] = time.sleep) -> None:
+        self._api, self._sleep, self._left = api, sleep, WAIT_SECONDS
+
+    def undoing(self) -> None:
+        self._left = UNDO_WAIT_SECONDS
+
+    def _request(self, method: str, path: str, **kwargs: Any) -> Optional[Dict[str, Any]]:
+        while True:
+            try:
+                return self._api._graph_request(method, path, **kwargs)
+            except Exception as exc:  # noqa: BLE001 - only a 429 is handled here
+                if getattr(exc, "status", None) != 429:
+                    raise
+                wait = min(max(float(getattr(exc, "retry_after", None) or 1.0), 0.5), WAIT_AT_MOST)
+                if wait > self._left:
+                    raise
+                self._left -= wait
+                self._sleep(wait)
 
     def get(self, path: str, params: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
-        return self._api._graph_request("GET", path, params=params)
+        return self._request("GET", path, params=params)
 
     def send(self, method: str, path: str, body: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-        out = self._api._graph_request(method, path, data=body)
+        out = self._request(method, path, data=body)
         if out is None:                       # 404 on a write: nothing was written
             raise _StepFailed("not_found")
         return out
@@ -376,6 +404,8 @@ class ApprovedWrites:
 
     def _rollback(self) -> int:
         left = 0
+        if self._undo and callable(getattr(self.g, "undoing", None)):
+            self.g.undoing()
         for undo in reversed(self._undo):
             try:
                 undo()
