@@ -134,6 +134,19 @@ def test_login_failure_keeps_user_on_login(app):
     assert "Login-Name oder Passwort ist falsch.".encode("utf-8") in response.data
 
 
+def test_wrong_passwords_of_one_visitor_do_not_stop_another(app):
+    """Both come through the same proxy; the address it added to X-Forwarded-For tells them apart."""
+    def sign_in(address, password):
+        client = app.test_client()
+        client.environ_base["HTTP_X_FORWARDED_FOR"] = address
+        return client.post("/login", data={"login_name": "office", "password": password,
+                                           "csrf_token": _csrf_token(client)}).status_code
+
+    assert [sign_in("203.0.113.9", "wrong") for _ in range(6)] == [200] * 5 + [429]
+    assert sign_in("203.0.113.9", "s3cret") == 429                  # closed to this visitor, whatever is typed
+    assert sign_in("198.51.100.4", "s3cret") == 302
+
+
 def test_logout_clears_session(app):
     client = app.test_client()
     _login(client)

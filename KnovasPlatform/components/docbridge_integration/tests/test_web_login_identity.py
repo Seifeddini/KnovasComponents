@@ -103,6 +103,46 @@ class TestTheSessionIsServerSide:
         assert identity_client.get("/").status_code == 302
 
 
+class TestWrongSignIns:
+    """The limit is the visitor's own. Behind the entry proxy every connection comes from the proxy's address; the
+    visitor's is the one the proxy added to X-Forwarded-For."""
+
+    OFFICE, ELSEWHERE = "198.51.100.4", "203.0.113.9"
+
+    @staticmethod
+    def _visitor(app, forwarded):
+        client = app.test_client()
+        client.environ_base["HTTP_X_FORWARDED_FOR"] = forwarded
+        return client
+
+    def test_the_wrong_sign_ins_of_one_visitor_stop_nobody_else(self, identity_app, anna):
+        other = self._visitor(identity_app, self.ELSEWHERE)
+        for _ in range(11):
+            _login(other, "niemand@kanzlei.ch", "falsch-falsch-falsch")
+        assert _login(other, "niemand@kanzlei.ch", "falsch-falsch-falsch").status_code == 429
+        assert _login(self._visitor(identity_app, self.OFFICE), "anna@kanzlei.ch",
+                      "korrektes-pferd-batterie").status_code == 302
+
+    def test_a_colleague_in_the_same_office_still_signs_in(self, identity_app, anna):
+        for _ in range(6):
+            _login(self._visitor(identity_app, self.OFFICE), "ben@kanzlei.ch", "falsch-falsch-falsch")
+        assert _login(self._visitor(identity_app, self.OFFICE), "anna@kanzlei.ch",
+                      "korrektes-pferd-batterie").status_code == 302
+
+    def test_an_address_the_visitor_writes_into_the_header_gives_no_new_count(self, identity_app):
+        answers = [_login(self._visitor(identity_app, f"192.0.2.{n}, {self.ELSEWHERE}"), "niemand@kanzlei.ch",
+                          "falsch-falsch-falsch").status_code for n in range(6)]
+        assert answers == [200] * 5 + [429]
+
+    def test_the_log_names_no_address(self, identity_app, caplog):
+        visitor = self._visitor(identity_app, self.ELSEWHERE)
+        for _ in range(6):
+            _login(visitor, "niemand@kanzlei.ch", "falsch-falsch-falsch")
+        lines = [r.getMessage() for r in caplog.records if r.name == "web_interface.app"]
+        assert any("too many failed attempts" in line for line in lines)
+        assert not any(self.ELSEWHERE in line for line in lines)
+
+
 class TestTheSharedLoginIsGone:
     def test_the_old_shared_credential_no_longer_works(self, identity_client):
         assert _login(identity_client, "healthuser", "healthpass123").status_code == 200
