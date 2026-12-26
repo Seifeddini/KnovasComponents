@@ -46,6 +46,27 @@ def configure(
         _chars_limiter = None
 
 
+_DELETES_IDENTITY = "rc-sync-deletes"
+_deletes_limiter: Optional[RateLimiter] = None
+
+
+def acquire_delete(*, max_wait_seconds: float = 300.0) -> bool:
+    """One removal slot (SS-1718). Removals carry no content, so they do not spend the ingest budget: at the
+    ingest's 30-60 requests a minute an approved removal of thousands of old paths took hours. Own bucket,
+    ``RC_DELETES_PER_MINUTE`` (default 600), burst 20; fail closed like the ingest's."""
+    global _deletes_limiter
+    if _deletes_limiter is None:
+        import os
+
+        try:
+            per_minute = max(1, int(os.environ.get("RC_DELETES_PER_MINUTE") or 600))
+        except ValueError:
+            per_minute = 600
+        _deletes_limiter = RateLimiter(
+            TokenBucketStrategy(max_tokens=20, refill_rate=per_minute / 60.0, fail_open=False))
+    return _wait_for(_deletes_limiter, _DELETES_IDENTITY, 1.0, max_wait_seconds=max_wait_seconds)
+
+
 def _wait_for(limiter: RateLimiter, identity: str, cost: float, *, max_wait_seconds: float) -> bool:
     deadline = time.monotonic() + max_wait_seconds
     while time.monotonic() < deadline:

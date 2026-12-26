@@ -43,6 +43,7 @@ HELD_MAPPING = "documents"
 
 
 def _private_json(path: Path, data: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)       # behind Knovas Link no enrolment has made the folder
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as handle:
         json.dump(data, handle)

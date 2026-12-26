@@ -337,7 +337,12 @@ def _semantix_secure_base_url() -> str:
 def platform_link_enabled() -> bool:
     """Run from the Platform under connector protocol v1 (platform_link): it calls out only, nobody calls in, so what
     checks an inbound caller is not needed."""
-    return bool((os.environ.get("RC_PLATFORM_URL") or "").strip())
+    return bool((os.environ.get("RC_PLATFORM_URL") or "").strip()) or knovas_link_enabled()
+
+
+def knovas_link_enabled() -> bool:
+    """Behind Knovas Link (platform_link.knovas_link): Link holds the certificate, this connector none."""
+    return bool((os.environ.get("RC_LINK_URL") or "").strip())
 
 
 def _required_env_keys() -> tuple[str, ...]:
@@ -346,6 +351,8 @@ def _required_env_keys() -> tuple[str, ...]:
         skip.update({"RC_INSTANCE_TOKEN", "KNOVAS_INTERNAL_API_URL"})
     if platform_link_enabled():
         skip.update({"RC_INSTANCE_TOKEN", "KNOVAS_INTERNAL_API_URL", "RC_CLIENT_ID"})
+    if knovas_link_enabled():
+        skip.update({"SEMANTIX_CLIENT_CERT_PATH", "SEMANTIX_CLIENT_KEY_PATH", "SEMANTIX_CA_CERT_PATH"})
     return tuple(k for k in _REQUIRED_VARS if k not in skip)
 
 

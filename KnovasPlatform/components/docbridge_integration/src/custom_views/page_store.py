@@ -527,12 +527,13 @@ def record_in_brain(store: PageStore, page_id: str, writes: Callable[[], Any]) -
     version = store.version_row(page["id"], page["current_version"])
     if version is None:
         return {"status": "failed", "reason": "version_missing"}
-    out = writes().apply(page_changes(page, version, exists=False))
+    first = writes()                    # the sets after it share its waits for the Brain's rate limit
+    out = first.apply(page_changes(page, version, exists=False))
     if out.get("status") == "refused" and out.get("reason") == "node_exists":
-        out = writes().apply(page_changes(page, version, exists=True))
+        out = first.again().apply(page_changes(page, version, exists=True))
     if out.get("status") != "applied":
         return {"status": out.get("status") or "failed", "reason": out.get("reason") or "failed"}
-    linked = writes().apply(coded_by_changes(page, version))
+    linked = first.again().apply(coded_by_changes(page, version))
     store.mark_brain(page["id"], True)
     result = {"status": "applied"}
     if linked.get("status") != "applied":

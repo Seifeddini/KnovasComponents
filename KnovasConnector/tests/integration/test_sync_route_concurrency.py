@@ -170,7 +170,7 @@ def test_status_start_and_stop_while_a_one_time_sync_runs(app_and_config_path, a
         return SyncRunResult(paused_reason="stop_requested" if stopped else None)
 
     monkeypatch.setattr(sync_scheduler, "run_sync_work", one_large_file)
-    monkeypatch.setattr(sync_scheduler, "is_in_window", lambda *args: True)
+    monkeypatch.setattr(sync_scheduler, "is_in_any_window", lambda *args: True)
     with application.test_client() as client:
         one_time = {**_config(60), "mode": "one_time"}
         assert client.post("/sync/config", json=one_time, headers=auth_headers).status_code == 200

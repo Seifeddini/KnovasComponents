@@ -351,7 +351,7 @@ def employee(rc_client, rig, monkeypatch):
                 "window": {"start_local": "00:00", "end_local": "23:59"},
                 "rate_limit": {"max_ingestion_requests_per_minute": 6000, "burst": 1000}}
     monkeypatch.setattr("routes.sync.load_sync_config", lambda: one_time)
-    monkeypatch.setattr("sync.sync_scheduler.is_in_window", lambda *a, **k: True)
+    monkeypatch.setattr("sync.sync_scheduler.is_in_any_window", lambda *a, **k: True)
     with patch("auth.knovas_verify_client.get_verify_client") as client:
         client.return_value.verify_operator.return_value = (True, "c", None)
         yield rc_client

@@ -202,6 +202,78 @@ class TestTheWindow:
         assert http.get("/builder/zugriff").status_code == 302          # to the draft design
 
 
+class TestTheShellReadsOnlyWhatItShows:
+    """The one shell's «Datenzugriff» (20 Dec 2026): after a change it reads the access part again, and only that."""
+
+    def test_the_state_has_the_tree_the_rules_and_the_people(self, firm):
+        partner, meier, huber = _build_the_firm(firm)
+        state = firm["http"].get("/builder/api/access/state").get_json()["access"]
+        assert {g["id"] for g in state["groups"]} >= {partner, meier, huber}
+        assert [r["pointer_prefix"] for r in state["rules"]] == ["/Mandate/Meier"]
+        assert {p["name"] for p in state["people"]} >= {"Paula Partnerin", "Hugo Huber"}
+
+        def counts(nodes):
+            for n in nodes:
+                yield n["id"], n.get("counts") or {}
+                yield from counts(n.get("children") or [])
+
+        by_id = dict(counts(state["tree"]))
+        assert by_id[partner]["members"] == 1
+        assert by_id[meier]["folder_rules"] == 1
+
+    def test_it_lists_no_documents_per_group(self, firm, monkeypatch):
+        _build_the_firm(firm)
+        calls = []
+        monkeypatch.setattr(firm["brain"], "documents", lambda gid: calls.append(gid) or (0, False))
+        assert firm["http"].get("/builder/api/access/state").status_code == 200
+        assert firm["http"].get("/builder/api/overview").get_json()["access"]["rules"]
+        assert calls == []
+
+    def test_it_is_for_administrators_only(self, firm):
+        firm["gate"].user = StandInUser({"builder_author"})
+        assert firm["http"].get("/builder/api/access/state").status_code == 403
+
+
+class TestAFolderForSeveralGroups:
+    """20 Dec 2026: «Ordner zuordnen» of a folder another group had was a 500 (the Brain's 409). Both groups get it."""
+
+    def test_the_second_group_joins_the_existing_rule(self, firm):
+        partner, meier, huber = _build_the_firm(firm)
+        answer = firm["http"].post("/builder/api/access/rules", json={"group": huber, "prefix": "/Mandate/Meier"})
+        assert answer.status_code == 200
+        assert answer.get_json()["joined"] is True
+        rules = firm["brain"].rules()
+        assert len(rules) == 1
+        assert rules[0]["access_groups"] == [meier, huber]
+
+    def test_the_same_group_again_changes_nothing(self, firm):
+        partner, meier, huber = _build_the_firm(firm)
+        answer = firm["http"].post("/builder/api/access/rules", json={"group": meier, "prefix": "/Mandate/Meier/"})
+        assert answer.status_code == 200
+        assert firm["brain"].rules()[0]["access_groups"] == [meier]
+
+    def test_a_brain_that_refuses_is_not_a_500(self, firm, monkeypatch):
+        partner, meier, huber = _build_the_firm(firm)
+
+        def refuse(*_a, **_k):
+            raise RuntimeError("boom")
+
+        monkeypatch.setattr(firm["brain"], "create_rule", refuse)
+        answer = firm["http"].post("/builder/api/access/rules", json={"group": huber, "prefix": "/Mandate/Huber"})
+        assert answer.status_code == 502
+        assert answer.get_json()["error"]
+
+    def test_one_group_leaves_a_shared_folder_and_the_rule_stays(self, firm):
+        partner, meier, huber = _build_the_firm(firm)
+        rule = firm["brain"].rules()[0]
+        firm["brain"].update_rule(rule["rule_id"], [meier, huber], ())
+        http = firm["http"]
+        assert http.post("/builder/api/access/rules/remove", json={"rule": rule["rule_id"], "group": meier}).status_code == 200
+        assert firm["brain"].rules()[0]["access_groups"] == [huber]
+        assert http.post("/builder/api/access/rules/remove", json={"rule": rule["rule_id"], "group": huber}).status_code == 200
+        assert firm["brain"].rules() == []
+
+
 class TestTheDesign:
     def test_a_draft_designs_the_tree_and_publishing_creates_it(self, firm):
         http, store = firm["http"], firm["store"]

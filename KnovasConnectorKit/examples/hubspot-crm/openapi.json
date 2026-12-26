@@ -1,0 +1,100 @@
+{
+  "openapi": "3.0.1",
+  "info": {
+    "title": "CRM objects, companies and deals (hand-written excerpt for the connector kit's example)",
+    "version": "v3",
+    "description": "A short excerpt written by hand from the public description of HubSpot's CRM v3 objects API: the two list operations the example reads, their parameters and answers. Not HubSpot's file."
+  },
+  "servers": [{"url": "https://api.hubapi.com"}],
+  "security": [{"private_apps": []}],
+  "paths": {
+    "/crm/v3/objects/companies": {
+      "get": {
+        "operationId": "getCompaniesPage",
+        "summary": "Read a page of companies",
+        "parameters": [
+          {"$ref": "#/components/parameters/Limit"},
+          {"$ref": "#/components/parameters/After"},
+          {"$ref": "#/components/parameters/Properties"},
+          {"$ref": "#/components/parameters/Associations"},
+          {"$ref": "#/components/parameters/Archived"}
+        ],
+        "responses": {
+          "200": {"description": "successful operation",
+                  "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CollectionResponseWithForwardPaging"}}}},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/crm/v3/objects/deals": {
+      "get": {
+        "operationId": "getDealsPage",
+        "summary": "Read a page of deals",
+        "parameters": [
+          {"$ref": "#/components/parameters/Limit"},
+          {"$ref": "#/components/parameters/After"},
+          {"$ref": "#/components/parameters/Properties"},
+          {"$ref": "#/components/parameters/Associations"},
+          {"$ref": "#/components/parameters/Archived"}
+        ],
+        "responses": {
+          "200": {"description": "successful operation",
+                  "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CollectionResponseWithForwardPaging"}}}},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "private_apps": {"type": "http", "scheme": "bearer", "description": "A private app's access token."}
+    },
+    "parameters": {
+      "Limit": {"name": "limit", "in": "query", "required": false, "schema": {"type": "integer", "format": "int32", "default": 10, "maximum": 100}},
+      "After": {"name": "after", "in": "query", "required": false, "schema": {"type": "string"}, "description": "The paging cursor of the last read page."},
+      "Properties": {"name": "properties", "in": "query", "required": false, "style": "form", "explode": false,
+                     "schema": {"type": "array", "items": {"type": "string"}}},
+      "Associations": {"name": "associations", "in": "query", "required": false, "style": "form", "explode": false,
+                       "schema": {"type": "array", "items": {"type": "string"}}},
+      "Archived": {"name": "archived", "in": "query", "required": false, "schema": {"type": "boolean", "default": false}}
+    },
+    "responses": {
+      "Error": {"description": "An error occurred.",
+                "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+    },
+    "schemas": {
+      "CollectionResponseWithForwardPaging": {
+        "type": "object", "required": ["results"],
+        "properties": {
+          "results": {"type": "array", "items": {"$ref": "#/components/schemas/SimplePublicObjectWithAssociations"}},
+          "paging": {"$ref": "#/components/schemas/ForwardPaging"}
+        }
+      },
+      "SimplePublicObjectWithAssociations": {
+        "type": "object", "required": ["id", "properties", "createdAt", "updatedAt"],
+        "properties": {
+          "id": {"type": "string"},
+          "properties": {"type": "object", "additionalProperties": {"type": "string", "nullable": true}},
+          "createdAt": {"type": "string", "format": "date-time"},
+          "updatedAt": {"type": "string", "format": "date-time"},
+          "archived": {"type": "boolean"},
+          "associations": {"type": "object", "additionalProperties": {"$ref": "#/components/schemas/CollectionResponseAssociatedId"}}
+        }
+      },
+      "CollectionResponseAssociatedId": {
+        "type": "object", "required": ["results"],
+        "properties": {
+          "results": {"type": "array", "items": {"$ref": "#/components/schemas/AssociatedId"}},
+          "paging": {"$ref": "#/components/schemas/ForwardPaging"}
+        }
+      },
+      "AssociatedId": {"type": "object", "required": ["id", "type"],
+                       "properties": {"id": {"type": "string"}, "type": {"type": "string"}}},
+      "ForwardPaging": {"type": "object", "properties": {"next": {"$ref": "#/components/schemas/NextPage"}}},
+      "NextPage": {"type": "object", "required": ["after"],
+                   "properties": {"after": {"type": "string"}, "link": {"type": "string"}}},
+      "Error": {"type": "object", "required": ["message", "category"],
+                "properties": {"message": {"type": "string"}, "category": {"type": "string"}}}
+    }
+  }
+}

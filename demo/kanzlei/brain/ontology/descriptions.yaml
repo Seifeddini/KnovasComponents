@@ -12,3 +12,10 @@ types:
   Begriff: {de: Begriff, en: Term, text: "Ein Begriff aus dem Kanzlei-ABC."}
   Process: {de: Weisung, en: Rule, text: "Eine Weisung der Kanzlei als Ablauf."}
   ProcessStep: {de: Schritt, en: Step, text: "Ein Schritt einer Weisung."}
+  Person: {de: Person, en: Person, text: "Login einer Mitarbeiterin oder eines Mitarbeiters."}
+  Component: {de: Baustein, en: Component, text: "Ein Baustein von Knovas am Standort der Firma."}
+  Service: {de: Laufender Baustein, en: Service, text: "Ein Baustein, der an einem Standort läuft."}
+  Environment: {de: Standort, en: Site, text: "Standort der Firma mit Knovas Link."}
+  System: {de: System, en: System, text: "Fachsoftware der Firma oder das Knovas Brain."}
+  DataFlow: {de: Datenfluss, en: Data flow, text: "Daten, die von einem System zu einem anderen fliessen."}
+  Agent: {de: Agent, en: Agent, text: "Knovas im Chat oder in einem Auftrag, mit seiner Persona."}

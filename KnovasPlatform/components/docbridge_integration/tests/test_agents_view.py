@@ -192,11 +192,16 @@ class TestPeople:
 # ── the grant job ─────────────────────────────────────────────────────────────
 
 class FakeAgents:
-    def __init__(self, due):
-        self.due, self.calls = due, []
+    """``kinds``: thread id -> its kind in the row read back before signing (absent: a row without a kind)."""
+
+    def __init__(self, due, kinds=None):
+        self.due, self.calls, self.kinds = due, [], kinds or {}
 
     def call(self, method, path, *, token, body=None, params=None, etag=None, template=""):
         self.calls.append((method, path, token, body))
+        if method == "GET" and template == "/threads/{id}":
+            tid = path.rsplit("/", 1)[1]
+            return 200, {"id": tid, **({"kind": self.kinds[tid]} if tid in self.kinds else {})}, None
         if method == "GET":
             return 200, {"threads": self.due}, None
         return 200, {"stored": True}, None
@@ -256,6 +261,106 @@ class TestGrantJob:
         assert renew_seconds({"AGENTS_GRANT_RENEW_SECONDS": "x"}) == 300
 
 
+class RowAgents(FakeAgents):
+    """Answers the thread row read before signing with ``rows[thread id]``: (status, payload)."""
+
+    def __init__(self, due, rows):
+        super().__init__(due)
+        self.rows = rows
+
+    def call(self, method, path, *, token, body=None, params=None, etag=None, template=""):
+        if method == "GET" and template == "/threads/{id}":
+            self.calls.append((method, path, token, body))
+            status, payload = self.rows.get(path.rsplit("/", 1)[1], (404, {"reason": "not_found"}))
+            return status, payload, None
+        return super().call(method, path, token=token, body=body, params=params, etag=etag, template=template)
+
+
+ACTIVE = SimpleNamespace(id="acc-1", is_active=True, roles=frozenset())
+
+
+class TestGrantNamesTheThreadsAgent:  # AIC-E11, SS-1242: a chat's grant was refused for naming the task agent
+    def test_agent_of_kind(self):
+        from identity.agents_caller import ORCHESTRATOR_AGENT, agent_of
+
+        assert ORCHESTRATOR_AGENT == "AGENT-knovas-orchestrator"
+        assert agent_of("orch") == ORCHESTRATOR_AGENT
+        assert agent_of("task") == agent_of(None) == agent_of("chat") == THREAD_AGENT
+
+    def test_grant_refuses_an_unknown_agent(self):
+        from identity.agents_caller import ORCHESTRATOR_AGENT
+
+        t = tokens()
+        for agent in ("AGENT-other", "", None):
+            with pytest.raises(ValueError):
+                t.grant(subject="a", person="PERS-a", thread_id=THREAD, groups=[], agent=agent)
+        assert decode(t.grant(subject="a", person="PERS-a", thread_id=THREAD, groups=[],
+                              agent=ORCHESTRATOR_AGENT))[1]["act"] == {"agent": ORCHESTRATOR_AGENT}
+
+    def test_each_grant_names_the_agent_of_the_threads_kind(self):
+        from agents_view.grants import renew_once
+        from identity.agents_caller import ORCHESTRATOR_AGENT
+
+        orch, task, bare = THREAD, str(uuid.uuid4()), str(uuid.uuid4())
+        due = [{"id": t, "person": "PERS-anna", "account": "acc-1", "kind": "orch"} for t in (orch, task, bare)]
+        agents = FakeAgents(due, kinds={orch: "orch", task: "task"})    # the due list's "orch" is never read
+        users = FakeUsers({"acc-1": ACTIVE}, {})
+        counts = renew_once(agents=agents, tokens=tokens(), users=lambda: users,
+                            started=lambda t: ("acc-1", "PERS-anna"))
+        assert counts == {"due": 3, "sent": 3, "skipped": 0, "failed": 0}
+        got = {decode(c[3]["grant"])[1]["thr"]: decode(c[3]["grant"])[1]["act"]["agent"]
+               for c in agents.calls if c[0] == "PUT"}
+        assert got == {orch: ORCHESTRATOR_AGENT, task: THREAD_AGENT, bare: THREAD_AGENT}
+
+    @pytest.mark.parametrize("answer", [(404, {"reason": "not_found"}), (500, {"id": THREAD, "kind": "orch"}),
+                                        (200, {"id": str(uuid.uuid4()), "kind": "orch"}), (200, ["x"]),
+                                        (200, {"kind": "orch"})])
+    def test_an_unreadable_row_fails_and_puts_nothing(self, answer):
+        from agents_view.grants import sign_and_put
+
+        agents = RowAgents([], {THREAD: answer})
+        got = sign_and_put(agents=agents, tokens=tokens(), repo=FakeUsers({}, {}), user=ACTIVE, person="PERS-anna",
+                           thread_id=THREAD)
+        assert got == "failed" and [c for c in agents.calls if c[0] == "PUT"] == []
+
+    def test_the_row_is_read_as_that_account_and_person(self):
+        from agents_view.grants import sign_and_put
+
+        agents = RowAgents([], {THREAD: (200, {"id": THREAD, "kind": "orch"})})
+        assert sign_and_put(agents=agents, tokens=tokens(), repo=FakeUsers({}, {}), user=ACTIVE, person="PERS-anna",
+                            thread_id=THREAD) == "sent"
+        (get,) = [c for c in agents.calls if c[0] == "GET"]
+        assert get[1] == f"/threads/{THREAD}"
+        h, p = decode(get[2])
+        assert h["typ"] == CALLER_TYPE and p["sub"] == "acc-1" and p["prs"] == "PERS-anna" and "scope" not in p
+
+    def test_inactive_and_too_many_groups_skip_before_any_read(self):
+        from agents_view.grants import sign_and_put
+
+        agents = RowAgents([], {THREAD: (200, {"id": THREAD, "kind": "orch"})})
+        many = FakeUsers({}, {"acc-1": tuple(f"g{i}" for i in range(33))})
+        assert sign_and_put(agents=agents, tokens=tokens(), repo=many, user=ACTIVE, person="PERS-anna",
+                            thread_id=THREAD) == "skipped"
+        assert sign_and_put(agents=agents, tokens=tokens(), repo=FakeUsers({}, {}), person="PERS-anna",
+                            user=SimpleNamespace(id="acc-1", is_active=False, roles=frozenset()),
+                            thread_id=THREAD) == "skipped"
+        assert agents.calls == []
+
+    def test_renewal_counts_an_unreadable_row_as_failed_and_goes_on(self):
+        from agents_view.grants import renew_once
+
+        gone, task = THREAD, str(uuid.uuid4())
+        agents = RowAgents([{"id": gone, "person": "PERS-anna", "account": "acc-1"},
+                            {"id": task, "person": "PERS-anna", "account": "acc-1"}],
+                           {task: (200, {"id": task, "kind": "task"})})
+        users = FakeUsers({"acc-1": ACTIVE}, {})
+        counts = renew_once(agents=agents, tokens=tokens(), users=lambda: users,
+                            started=lambda t: ("acc-1", "PERS-anna"))
+        assert counts == {"due": 2, "sent": 1, "skipped": 0, "failed": 1}
+        (put,) = [c for c in agents.calls if c[0] == "PUT"]
+        assert put[1] == f"/threads/{task}/grant"
+
+
 # ── the routes ────────────────────────────────────────────────────────────────
 
 class FakeGate:
@@ -301,7 +406,7 @@ class FakeStarts:
         return 0
 
 
-def make_app(api, user, env=None, starts=None):
+def make_app(api, user, env=None, starts=None, connect=None):
     from web_interface.agents_view_routes import install_agents_view
 
     app = Flask(__name__, template_folder=str(SRC / "web_interface" / "templates"),
@@ -312,7 +417,8 @@ def make_app(api, user, env=None, starts=None):
     state = install_agents_view(app, gate=FakeGate(user), api_client=api, tokens=tokens(),
                                 page_context=lambda: {"app_title": "Knovas", "brand": "Knovas", "company_name": "K",
                                                       "csrf_token": "c", "asset_version": "1", "agents_view_nav": True},
-                                connect=lambda: SimpleNamespace(close=lambda: None),
+                                connect=connect or (lambda: SimpleNamespace(close=lambda: None, execute=lambda *_a:
+                                                                            SimpleNamespace(fetchone=lambda: (True,)))),
                                 environ={"AGENTS_VIEW_ENABLED": "true", **(env or {})},
                                 starts=starts if starts is not None else FakeStarts())
     if state:

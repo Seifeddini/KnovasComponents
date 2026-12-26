@@ -1,0 +1,303 @@
+# Quarzfels Advokatur: die Abläufe, die Knovas für die Mitarbeitenden entlang der Weisungen erledigt.
+#
+# Die fünf Weisungen selbst stehen in processes.yaml (was eine Akte belegen muss). Hier steht, was Knovas tut:
+# jeder Schritt sagt, wer ihn macht (performer: person = ein Mensch, agent = Knovas allein, agent_confirmed =
+# Knovas bereitet vor, ein Mensch gibt frei) und wie weit er wirkt (effect: internal = bleibt in der Kanzlei,
+# external = geht an Mandantschaft, Gegenseite oder Gericht, irreversible = lässt sich nicht zurücknehmen). Was die
+# Kanzlei verlässt, macht Knovas nie allein. `trigger` sagt, wann ein Ablauf von selbst startet. Alles erfunden.
+#
+# ablaeufe.yaml -> generated/ablaeufe.json (../../ablaeufe/build_ablaeufe.py) -> Mapping `ablaeufe`.
+version: 1
+# `regeln` hängt der Builder an den `auftrag` jedes Ablaufs (ausser Morgenbrief, der seine eigenen trägt),
+# bis die Agenten ihre Persona aus dem Brain lesen.
+regeln: >-
+  Regeln: Sprich die Person mit «Sie» an. Nenne Menschen, Kunden, Akten und Abläufe beim Namen, nie mit
+  Schlüsseln, Feld- oder Beziehungsnamen, auch nicht in Dokumenten. Bearbeite nur, was die fragende Person führt
+  oder bearbeitet, wenn sie nichts anderes sagt. Die Checkliste sind die Schritte dieses Ablaufs: markiere jeden
+  Schritt, wenn er beginnt und wenn er erledigt ist. Ein Schritt, den eine Person freigeben muss, bleibt offen,
+  bis sie es getan hat: sag im Ergebnis, was auf ihre Freigabe wartet. Quellen stehen nur in finish(sources),
+  beim Namen; im Text steht keine Zeile «Quellen».
+ablaeufe:
+
+- key: PROC-morgenbrief
+  name: Morgenbrief
+  owner_role: Partner
+  ausloeser: Startet von selbst an jedem Arbeitstag um 07:00 Uhr, für jede Person einzeln.
+  trigger: {art: zeitplan, tage: [Mo, Di, Mi, Do, Fr], zeit: "07:00", zeitzone: Europe/Zurich, fuer: jede Person}
+  description: >-
+    Jede Person findet am Morgen eine kurze Übersicht über ihren Tag vor: Fristen und Termine, was in ihren Akten
+    nach den Weisungen fehlt und was auffällt. Der Brief hält nur fest, was die Person selbst sehen darf, und nennt
+    zu jeder Aussage die Akte, aus der sie stammt.
+  auftrag: |
+    Schreibe den Morgenbrief für die genannte Person, auf Deutsch, höchstens eine Bildschirmseite, ohne Einleitung.
+    Sprich die Person mit «Sie» an. Erste Zeile: «Morgenbrief <Datum>, <Name der Person>».
+    Lies alles aus dem Brain der Quarzfels Advokatur und erfinde nichts. Geh so vor:
+    1. Finde den Mitarbeiter-Eintrag der Person (Typ Mitarbeiter, Feld kuerzel) und ihre Rolle.
+    2. «Fristen»: ihre unerledigten Fristen (Typ Frist, Beziehung verantwortlich, erledigt = nein) der nächsten
+       zehn Tage und die verpassten der letzten 14 Tage, nach Datum, je mit Akte und Fristart; ältere
+       verpasste nur als Zahl. Sekretariat: die Fristen aller.
+    3. «Termine»: ihre Termine (Typ Termin, Beziehung teilnehmer) von heute und morgen.
+    4. «Fehlt nach Weisung»: offene Akten, die sie führt (verantwortlich, sachbearbeitung) und die in der Mandatsannahme
+       (annahme_schritt) nicht «Angenommen» sind, mit dem fehlenden Beleg; höchstens fünf, die jüngsten zuerst.
+    5. «Fällt auf»: höchstens drei Punkte, etwa gemahnte Rechnungen, nicht verrechnete Leistungen über
+       CHF 5'000 in einer Akte, oder eine Frist ohne Wiedervorlage (kontroll_schritt).
+    6. Schliesse mit «Vorschlag für heute»: ein bis drei Dinge, die Knovas vorbereiten kann, je mit dem Namen des
+       Ablaufs (Typ Process), der dafür gilt.
+    Nenne Akten mit Aktenzeichen und Bezeichnung. Leerer Abschnitt: «Nichts». Was null ist oder nicht zutrifft, erwähnst du nicht.
+    Arbeite zügig: lies Listen mit einem Aufruf und Filter (list_nodes, related), nicht Knoten für Knoten,
+    höchstens 15 Mal aus dem Brain. Jede Tabelle hat höchstens fünf Zeilen, den Rest nennst du als Zahl.
+    Speichere den Brief mit save_artifact unter dem Titel «Morgenbrief <Datum>» mit dem Datum aus der ersten
+    Zeile dieses Auftrags. Hake alle Punkte der Checkliste ab. Gib danach denselben Brief vollständig als
+    Ergebnis zurück, ohne weiteren Text davor oder danach.
+  steps:
+  - id: lesen
+    name: Tag der Person aus dem Brain lesen
+    description: Fristen, Termine und Akten der Person lesen, nur was sie selbst sehen darf.
+    performer: agent
+    effect: internal
+  - id: pruefen
+    name: Gegen die Weisungen prüfen
+    description: In den Akten der Person heraussuchen, was nach den Weisungen 1 bis 5 fehlt oder überfällig ist.
+    performer: agent
+    effect: internal
+  - id: schreiben
+    name: Morgenbrief schreiben
+    description: Den Brief als Dokument ablegen, jede Aussage mit ihrer Akte.
+    produces: Artefakt «Morgenbrief <Datum>»
+    performer: agent
+    effect: internal
+  - id: gelesen
+    name: Gelesen
+    description: Die Person liest den Brief und entscheidet, was sie Knovas davon vorbereiten lässt.
+    performer: person
+    effect: internal
+    resting: true
+
+- key: PROC-mandat-eroeffnen
+  name: Neues Mandat eröffnen
+  owner_role: Partner
+  weisung: "Weisung 1: Mandatsannahme"
+  ausloeser: Auf Zuruf, wenn eine neue Anfrage kommt.
+  trigger: {art: ereignis, wenn: "Anfrage für ein neues Mandat"}
+  description: >-
+    Kein Mandat wird bearbeitet, bevor Konflikte geprüft, die Vertragspartei identifiziert und das Honorar
+    vereinbart ist. Knovas prüft die Konflikte gegen alle Parteien der Kanzlei und bereitet Mandatsvereinbarung,
+    Vollmacht und Kostenvorschuss vor; ein Partner entscheidet über die Annahme.
+  auftrag: |
+    Bereite die Annahme des genannten Mandats vor. Prüfe alle genannten Parteien gegen das Brain: war die Kanzlei
+    für oder gegen sie tätig (Beziehungen mandant, gegenpartei, vertreten_gegen), gibt es Adressen mit gleichem
+    Namen (moeglicherweise_identisch)? Schreibe das Ergebnis der Konfliktprüfung mit jeder Akte als Fundstelle.
+    Entwirf dann Mandatsvereinbarung, Vollmacht und die Rechnung für den Kostenvorschuss nach vergleichbaren Akten
+    desselben Rechtsgebiets. Lege alles als Artefakt ab. Eröffne und versende nichts.
+  steps:
+  - id: konfliktpruefung
+    name: Konfliktprüfung
+    description: Alle Parteien gegen sämtliche Akten der Kanzlei prüfen, auch Adressen mit gleichem Namen.
+    produces: Ergebnis der Konfliktprüfung (KP) mit den gefundenen Akten
+    performer: agent
+    effect: internal
+  - id: entscheid
+    name: Entscheid über die Annahme
+    description: Der verantwortliche Partner entscheidet anhand der Konfliktprüfung, ob die Kanzlei das Mandat annimmt.
+    performer: person
+    effect: internal
+  - id: mandatsvereinbarung
+    name: Mandatsvereinbarung und Vollmacht entwerfen
+    description: Mandatsvereinbarung mit Honoraransatz und die Vollmacht nach Vorlage entwerfen.
+    produces: Entwürfe von Mandatsvereinbarung (MV) und Vollmacht (VM)
+    owner_role: Anwalt
+    performer: agent_confirmed
+    effect: internal
+  - id: unterschrift
+    name: Unterzeichnen lassen
+    description: Mandatsvereinbarung und Vollmacht der Mandantschaft senden und unterzeichnet zurückerhalten.
+    owner_role: Anwalt
+    performer: person
+    effect: external
+  - id: kostenvorschuss
+    name: Kostenvorschuss in Rechnung stellen
+    description: Den Kostenvorschuss in Rechnung stellen; Arbeit über die Erstberatung hinaus erst nach Eingang.
+    owner_role: Sekretariat
+    performer: agent_confirmed
+    effect: external
+  - id: akte
+    name: Akte eröffnen
+    description: Die Akte in der Praxissoftware eröffnen und die Belege ablegen.
+    owner_role: Sekretariat
+    performer: person
+    effect: internal
+  - id: angenommen
+    name: Angenommen
+    description: Alle Belege der Weisung 1 liegen in der Akte.
+    performer: person
+    effect: internal
+    resting: true
+
+- key: PROC-fristeingang
+  name: Frist aus dem Posteingang erfassen
+  owner_role: Sekretariat
+  weisung: "Weisung 2: Fristenkontrolle"
+  ausloeser: Startet, wenn ein Schriftstück mit einer Frist in eine Akte abgelegt wird.
+  trigger: {art: ereignis, wenn: "Neues Dokument eines Gerichts oder einer Behörde in einer Akte"}
+  description: >-
+    Keine Frist wird verpasst. Jede Frist wird am Tag des Eingangs mit Art, Datum und verantwortlicher Person
+    erfasst und die Wiedervorlage fünf Arbeitstage vor Ablauf gesetzt. Knovas liest die Frist aus dem Schriftstück
+    und rechnet sie mit den Gerichtsferien; das Sekretariat bestätigt.
+  auftrag: |
+    Lies das genannte Schriftstück und die Akte dazu. Nenne Art und Dauer der Frist, das Datum der Zustellung und
+    das berechnete Fristende, mit Gerichtsferien, und die Wiedervorlage fünf Arbeitstage davor. Nenne die
+    verantwortliche Person der Akte. Zeige die Rechnung Schritt für Schritt. Trage nichts ein.
+  steps:
+  - id: lesen
+    name: Frist aus dem Schriftstück lesen
+    description: Art und Dauer der Frist und das Datum der Zustellung aus dem Schriftstück lesen.
+    performer: agent
+    effect: internal
+  - id: berechnen
+    name: Fristende und Wiedervorlage berechnen
+    description: Das Fristende mit den Gerichtsferien berechnen; Wiedervorlage fünf Arbeitstage davor.
+    produces: Berechnung der Frist, Schritt für Schritt
+    performer: agent
+    effect: internal
+  - id: bestaetigen
+    name: Bestätigung durch das Sekretariat
+    description: Das Sekretariat prüft die Berechnung gegen das Schriftstück.
+    performer: person
+    effect: internal
+  - id: eintragen
+    name: Frist und Wiedervorlage eintragen
+    description: Frist mit Art, Datum und verantwortlicher Person in der Fristenkontrolle eintragen, Wiedervorlage setzen.
+    performer: agent_confirmed
+    effect: internal
+  - id: ueberwacht
+    name: Überwacht
+    description: Die Frist steht in der Pendenzenliste der Akte, die Wiedervorlage ist gesetzt.
+    performer: person
+    effect: internal
+    resting: true
+
+- key: PROC-mandantenanfrage
+  name: Mandantenanfrage beantworten
+  owner_role: Anwalt
+  ausloeser: Startet, wenn eine E-Mail der Mandantschaft zu einer Akte eingeht.
+  trigger: {art: ereignis, wenn: "E-Mail der Mandantschaft zu einer offenen Akte"}
+  description: >-
+    Fragt die Mandantschaft nach dem Stand, liegt am Morgen ein Antwortentwurf bereit: der Stand der Akte, die
+    nächste Frist und der nächste Schritt, je mit der Fundstelle. Verschickt wird erst, wenn die Anwältin oder
+    der Anwalt den Entwurf gelesen hat.
+  auftrag: |
+    Lies die genannte Anfrage und die Akte dazu: die letzten Dokumente, die offenen Fristen, den nächsten Termin.
+    Entwirf eine Antwort in der Sprache und Anrede der Mandantschaft, höchstens 150 Wörter, mit dem Stand und dem
+    nächsten Schritt. Nenne darunter für die Anwältin oder den Anwalt jede Fundstelle. Lege den Entwurf als
+    Artefakt ab. Verschicke nichts.
+  steps:
+  - id: akte
+    name: Stand der Akte lesen
+    description: Die letzten Dokumente, offenen Fristen und Termine der Akte lesen.
+    performer: agent
+    effect: internal
+  - id: entwurf
+    name: Antwort entwerfen
+    description: Die Antwort an die Mandantschaft entwerfen, mit den Fundstellen für die Anwältin oder den Anwalt.
+    produces: Antwortentwurf mit Fundstellen
+    performer: agent
+    effect: internal
+  - id: durchsicht
+    name: Durchsicht
+    description: Die Anwältin oder der Anwalt liest den Entwurf und ändert ihn, wo nötig.
+    performer: person
+    effect: internal
+  - id: versand
+    name: Antwort senden
+    description: Die Antwort geht an die Mandantschaft; eine Kopie wird in die Akte abgelegt.
+    performer: agent_confirmed
+    effect: external
+  - id: beantwortet
+    name: Beantwortet
+    description: Die Antwort ist verschickt und liegt in der Akte.
+    performer: person
+    effect: internal
+    resting: true
+
+- key: PROC-honorarnote-vorbereiten
+  name: Honorarnote vorbereiten
+  owner_role: Sekretariat
+  weisung: "Weisung 4: Fakturierung"
+  ausloeser: Startet am ersten Arbeitstag jedes Monats für Akten mit nicht verrechneten Leistungen.
+  trigger: {art: zeitplan, tage: [Mo, Di, Mi, Do, Fr], zeit: "07:00", zeitzone: Europe/Zurich, fuer: Sekretariat,
+            hinweis: "nur am ersten Arbeitstag des Monats"}
+  description: >-
+    Leistungen werden regelmässig verrechnet. Knovas stellt pro Akte die nicht verrechneten Leistungen zusammen
+    und entwirft die Honorarnote; der verantwortliche Anwalt gibt sie frei, bevor sie die Kanzlei verlässt.
+  auftrag: |
+    Liste die offenen Akten mit nicht verrechneten Leistungen (nicht_verrechnet_chf), die grössten zuerst, je mit
+    verantwortlicher Person, letzter Leistung und Honorarform. Entwirf die Honorarnote für die genannte Akte; ist
+    keine genannt, ohne Rückfrage für die mit dem grössten Betrag. Lege Liste und Entwurf als Artefakt ab.
+    Verschicke nichts.
+  steps:
+  - id: leistungen
+    name: Nicht verrechnete Leistungen zusammenstellen
+    description: Pro Akte die erfassten, noch nicht verrechneten Leistungen und Auslagen zusammenstellen.
+    produces: Liste der Akten mit nicht verrechneten Leistungen
+    performer: agent
+    effect: internal
+  - id: entwurf
+    name: Honorarnote entwerfen
+    description: Die Honorarnote nach Honorarform und Honoraransatz der Akte entwerfen.
+    produces: Entwurf der Honorarnote
+    performer: agent
+    effect: internal
+  - id: freigabe
+    name: Freigabe durch den verantwortlichen Anwalt
+    description: Der verantwortliche Anwalt prüft Leistungen und Betrag und gibt frei.
+    owner_role: Anwalt
+    performer: person
+    effect: internal
+  - id: versand
+    name: Honorarnote senden
+    description: Die Honorarnote geht an die Mandantschaft; sie wird in der Praxissoftware verbucht.
+    performer: agent_confirmed
+    effect: external
+  - id: verrechnet
+    name: Verrechnet
+    description: Die Honorarnote ist verschickt und verbucht.
+    performer: person
+    effect: internal
+    resting: true
+
+- key: PROC-eintritt-mitarbeitende
+  name: Eintritt neue Mitarbeiterin oder neuer Mitarbeiter
+  owner_role: Sekretariat
+  ausloeser: Auf Zuruf, sobald das Eintrittsdatum feststeht.
+  trigger: {art: ereignis, wenn: "Eintrittsdatum steht fest"}
+  description: >-
+    Wer neu anfängt, hat am ersten Tag ein Konto, die richtigen Zugriffe und eine Liste der Akten, in die er oder
+    sie eingeführt wird. Zugriffe folgen der Rolle; Sperrakten und Informationsschranken bleiben gewahrt.
+  auftrag: |
+    Bereite den Eintritt der genannten Person vor: schlage nach ihrer Rolle die Zugriffsgruppen vor (wie bei den
+    Personen mit derselben Rolle), nenne Sperrakten und Informationsschranken, die sie nicht betreffen dürfen,
+    und schreibe den Plan für die erste Woche. Lege alles als Artefakt ab. Richte nichts selbst ein.
+  steps:
+  - id: plan
+    name: Zugriffe und erste Woche vorschlagen
+    description: Zugriffsgruppen nach der Rolle vorschlagen, Schranken prüfen und den Plan der ersten Woche schreiben.
+    produces: Vorschlag der Zugriffe und Wochenplan
+    performer: agent
+    effect: internal
+  - id: freigabe
+    name: Freigabe durch einen Partner
+    description: Ein Partner bestätigt Rolle und Zugriffe.
+    owner_role: Partner
+    performer: person
+    effect: internal
+  - id: konto
+    name: Konto und Zugriffe einrichten
+    description: Konto anlegen und den bestätigten Gruppen zuweisen.
+    performer: agent_confirmed
+    effect: internal
+  - id: begruessung
+    name: Begrüssung
+    description: Am ersten Tag begrüssen, Arbeitsplatz und Akten zeigen.
+    performer: person
+    effect: internal
+    resting: true

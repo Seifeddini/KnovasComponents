@@ -5,6 +5,7 @@
  * draws nothing: the chat's composer answers it. Every text from the service is set with textContent, never as HTML.
  * E15 (SS-1599) extends confirm_write here, not in the pages' scripts. E16 (SS-1612) adds page_review: the page a
  * thread built, opened as a preview under «Eigene Ansichten» (`ctx.threadId` names the thread), saved or sent back.
+ * SS-1769: `ctx.reason` is why a process's run waits, in the page's words for the card's code.
  */
 (function () {
     'use strict';
@@ -17,6 +18,7 @@
     function hex(id) { return String(id || '').replace(/-/g, '').toLowerCase(); }
     function render(q, box, send, ctx) {
         if (q.question) { var p = el('p', q.question, 'ki-card-question'); p.setAttribute('dir', 'auto'); box.appendChild(p); }
+        if (ctx && ctx.reason) box.appendChild(el('p', 'Grund: ' + ctx.reason + '.', 'ki-card-note'));
         var kind = q.kind;
         if (kind === 'message') {
             box.appendChild(el('p', 'Du bist dran: schreiben Sie dem Thread im KI-Chat.', 'k-muted'));

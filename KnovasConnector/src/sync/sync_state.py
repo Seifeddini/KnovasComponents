@@ -46,6 +46,14 @@ class DocumentSyncSummary:
     excluded_max_age: int = 0
     fields_changed: int = 0
     documents: list[DocumentSyncRecord] = field(default_factory=list)
+    #: Counts per sync_body source (its index), for the Builder's coverage per folder (SS-1718).
+    by_source: dict[int, dict[str, int]] = field(default_factory=dict)
+
+    def count_source(self, index: int, status: str) -> None:
+        row = self.by_source.setdefault(int(index), {"total": 0, "synced": 0, "pending": 0, "modified": 0,
+                                                     "fields_changed": 0, "excluded_max_age": 0})
+        row["total"] += 1
+        row[status if status in row else "excluded_max_age"] += 1
 
     def as_dict(self, *, include_documents: bool = False) -> dict[str, Any]:
         out: dict[str, Any] = {
@@ -56,6 +64,8 @@ class DocumentSyncSummary:
             "excluded_max_age": self.excluded_max_age,
             "fields_changed": self.fields_changed,
         }
+        if self.by_source:
+            out["sources"] = [{"index": i, **row} for i, row in sorted(self.by_source.items())]
         if include_documents:
             out["documents"] = [
                 {
@@ -82,10 +92,10 @@ def status_from_fingerprint(
 class SyncStateStore:
     """Tracks upload state per document path using mtime + size as content fingerprint."""
 
-    def __init__(self, path: Optional[str] = None):
+    def __init__(self, path: Optional[str] = None, *, read_only: bool = False):
         json_path = Path(path or get_config().rc_sync_state_path)
         self._json_path = json_path
-        self._db = SyncStateDatabase(json_state_path_to_db(json_path), json_path=json_path)
+        self._db = SyncStateDatabase(json_state_path_to_db(json_path), json_path=json_path, read_only=read_only)
         self._fingerprints: Optional[dict[str, tuple[str, int]]] = None
 
     def load_fingerprints(self) -> dict[str, tuple[str, int]]:
@@ -198,6 +208,21 @@ class SyncStateStore:
     def count_partial_paths(self) -> int:
         return self._db.count_partial()
 
+    # ----- Indexierung in the Builder (SS-1718 IX2) ---------------------------
+
+    def not_indexed_counts(self) -> dict[str, int]:
+        """Why documents are not (fully) in Knovas, counts only."""
+        skipped = self._db.count_skipped()
+        return {
+            "retrying": self._db.count_retrying(),
+            "partial": self._db.count_partial(),
+            "unconvertible": int(skipped.get("unconvertible", 0)),
+            "skipped_other": sum(v for k, v in skipped.items() if k != "unconvertible"),
+        }
+
+    def find_documents(self, text: str, *, limit: int = 20) -> list[dict[str, Any]]:
+        return self._db.find_documents(text, limit=limit)
+
     # ----- extraction retries ----------------------------------------------
 
     def retry_count(self, relative_path: str) -> int:
@@ -291,6 +316,9 @@ class SyncStateStore:
 
     def count_reextract_kept(self) -> int:
         return self._db.count_reextract_kept()
+
+    def uploads_by_minute(self, since_iso: str) -> list[tuple[str, int, int]]:
+        return self._db.uploads_by_minute(since_iso)
 
     def count_extraction_outdated(self, stamp: str) -> int:
         return self._db.count_extraction_outdated(stamp)

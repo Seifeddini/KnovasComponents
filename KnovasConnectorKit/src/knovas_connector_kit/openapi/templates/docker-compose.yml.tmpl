@@ -1,0 +1,44 @@
+# The $name connector at a company's site, beside Knovas Link. Added to the Builder's install package, never instead
+# of it: copy this file next to the package's docker-compose.yml and name it in the site's .env:
+#
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.$name.yml
+#   ${env}_CONNECTOR_IMAGE=<registry>/$name-connector
+#   ${env}_CONNECTOR_DIGEST=sha256:<the image's digest>
+#
+# Put the credential into a file of its own beside it, knovas-$name.env (chmod 600), which only this service reads:
+#
+#   $kind_line=<the credential>          (or one line per source: SYNC_CREDENTIAL_<SOURCE KEY>=...)
+#   ${kind_line}_HOST=$host
+#
+# A source's record stream for the Brain mapping:
+#   docker compose run --rm -T $name-connector dump-stream --source <source key> --out - > <source key>.jsonl
+services:
+  knovas-link:
+    environment:
+      LINK_PROTOCOL_V2: "true"
+      LINK_COMPONENTS: $name-connector   # with the site's other components, comma-separated
+  $name-connector:
+    image: $${${env}_CONNECTOR_IMAGE:?in .env}@$${${env}_CONNECTOR_DIGEST:?in .env}
+    restart: unless-stopped
+    env_file:
+      - knovas-$name.env
+    environment:
+      SYNC_LINK_URL: http://knovas-link:8460
+      SYNC_NAME: $name-connector
+    volumes:
+      - type: volume
+        source: link-tokens
+        target: /link
+        read_only: true
+        volume:
+          subpath: $name-connector
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - knovas-site
+      - knovas-egress
+    depends_on:
+      - knovas-link

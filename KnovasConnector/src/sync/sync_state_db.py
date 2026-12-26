@@ -140,15 +140,27 @@ def normalize_json_documents(data: dict[str, Any]) -> dict[str, dict[str, Any]]:
     return documents if isinstance(documents, dict) else {}
 
 
+#: Seconds a read-only reader waits for a lock before it gives up (the Platform waits 20 s for a whole answer).
+READ_ONLY_TIMEOUT = 2.0
+
+
 class SyncStateDatabase:
-    def __init__(self, db_path: Path, *, json_path: Optional[Path] = None):
+    def __init__(self, db_path: Path, *, json_path: Optional[Path] = None, read_only: bool = False):
         self._db_path = db_path
+        # A reader for /sync/status and /sync/document (SS-1718): it never creates, migrates or writes, and waits at
+        # most READ_ONLY_TIMEOUT for a lock, so a status answer never queues behind a cycle's write.
+        self._read_only = read_only
         self._json_path = json_path or (
             db_path.with_suffix(".json") if db_path.suffix.lower() == ".db" else None
         )
         self._conn: Optional[sqlite3.Connection] = None
 
     def _connect(self) -> sqlite3.Connection:
+        if self._conn is None and self._read_only:
+            if not self._db_path.exists():
+                raise sqlite3.OperationalError("no sync state yet")
+            self._conn = sqlite3.connect(f"file:{self._db_path}?mode=ro", uri=True, timeout=READ_ONLY_TIMEOUT)
+            return self._conn
         if self._conn is None:
             self._db_path.parent.mkdir(parents=True, exist_ok=True)
             self._conn = sqlite3.connect(str(self._db_path), timeout=30.0)
@@ -520,6 +532,18 @@ class SyncStateDatabase:
         ).fetchone()
         return int(row[0]) if row else 0
 
+    def uploads_by_minute(self, since_iso: str) -> list[tuple[str, int, int]]:
+        """Documents last uploaded at or after ``since_iso``, per UTC minute: (``YYYY-MM-DDTHH:MM``, count, bytes).
+        For «Tempo», so its counts survive a restart (20 Dec 2026). A document sent twice counts once, at its last
+        upload. Counts only."""
+        conn = self._connect()
+        rows = conn.execute(
+            "SELECT substr(last_uploaded_at, 1, 16) AS m, COUNT(*), COALESCE(SUM(size_bytes), 0) FROM documents "
+            "WHERE last_uploaded_at >= ? GROUP BY m",
+            (since_iso,),
+        ).fetchall()
+        return [(str(m), int(n), int(b)) for m, n, b in rows if m]
+
     def count_extraction_outdated(self, stamp: str) -> int:
         """Tracked rows an older extraction produced: another stamp, or none
         (synced before stamps existed). Counts only, for ``/sync/status``."""
@@ -645,6 +669,62 @@ class SyncStateDatabase:
         conn = self._connect()
         row = conn.execute("SELECT COUNT(*) FROM partial_documents").fetchone()
         return int(row[0]) if row else 0
+
+    # ----- Indexierung in the Builder (SS-1718 IX2): reasons and one file --
+
+    def count_retrying(self) -> int:
+        """Documents whose extraction failed and that wait for another try."""
+        conn = self._connect()
+        row = conn.execute("SELECT COUNT(*) FROM extract_retries WHERE retry_count > 0").fetchone()
+        return int(row[0]) if row else 0
+
+    def count_skipped(self) -> dict[str, int]:
+        """Documents parked as ``skip:<reason>`` (not sent), by reason."""
+        conn = self._connect()
+        cur = conn.execute(
+            "SELECT transmission_key_id, COUNT(*) FROM documents "
+            "WHERE transmission_key_id LIKE 'skip:%' GROUP BY transmission_key_id"
+        )
+        return {str(row[0])[5:] or "unknown": int(row[1]) for row in cur}
+
+    def find_documents(self, text: str, *, limit: int = 20) -> list[dict[str, Any]]:
+        """Tracked documents whose path contains ``text`` (case ignored), each
+        with what the state knows about it: when it was last sent, whether it
+        landed in part, its retries and its fields outcome. The answer is for
+        the person who asked; nothing here is logged."""
+        needle = str(text or "").strip().lower()
+        if not needle:
+            return []
+        escaped = needle.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        conn = self._connect()
+        cur = conn.execute(
+            "SELECT d.relative_path, d.mtime_iso, d.size_bytes, d.last_uploaded_at, d.transmission_key_id, "
+            "d.fields_outcome, d.extraction_stamp, p.note_json, r.retry_count "
+            "FROM documents d LEFT JOIN partial_documents p ON p.relative_path = d.relative_path "
+            "LEFT JOIN extract_retries r ON r.relative_path = d.relative_path "
+            "WHERE lower(d.relative_path) LIKE ? ESCAPE '\\' ORDER BY d.relative_path LIMIT ?",
+            (f"%{escaped}%", int(limit)),
+        )
+        found = []
+        for path, mtime, size, uploaded, key, fields, stamp, note, retries in cur:
+            found.append({
+                "path": path, "mtime_iso": mtime, "size_bytes": int(size or 0),
+                "last_uploaded_at": uploaded, "transmission_key_id": key,
+                "fields_outcome": fields, "extraction_stamp": stamp,
+                "partial": bool(note), "retry_count": int(retries or 0),
+            })
+        if len(found) < limit:
+            # Waiting for another try but never sent: only in extract_retries.
+            cur = conn.execute(
+                "SELECT relative_path, retry_count FROM extract_retries WHERE lower(relative_path) LIKE ? ESCAPE '\\' "
+                "AND relative_path NOT IN (SELECT relative_path FROM documents) ORDER BY relative_path LIMIT ?",
+                (f"%{escaped}%", int(limit) - len(found)),
+            )
+            for path, retries in cur:
+                found.append({"path": path, "mtime_iso": None, "size_bytes": None, "last_uploaded_at": None,
+                              "transmission_key_id": None, "fields_outcome": None, "extraction_stamp": None,
+                              "partial": False, "retry_count": int(retries or 0)})
+        return found
 
     # ----- extraction retries ----------------------------------------------
 

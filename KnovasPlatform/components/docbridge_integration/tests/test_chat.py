@@ -158,6 +158,22 @@ class TestWiring:
         assert (method, endpoint) == ("POST", "/agents/v1/threads/{id}/messages")
         assert kw["json"] == {"text": "Und weiter?", "seen_question_id": q}     # never a person from the body
 
+    def test_a_chats_grant_names_the_orchestrator(self, monkeypatch):  # AIC-E11, SS-1242: 11 of 19 PUTs refused
+        import identity.users
+        from identity.agents_caller import ORCHESTRATOR_AGENT
+
+        monkeypatch.setattr(identity.users, "UserRepository", lambda conn: FakeUsers({}, {"acc-1": ("g1",)}))
+
+        api = FakeApi({("POST", f"/threads/{THREAD}/messages"): (202, {"message_id": "m1", "state": "queued"}),
+                       ("GET", f"/threads/{THREAD}"): (200, {"id": THREAD, "kind": "orch"}),
+                       ("PUT", f"/threads/{THREAD}/grant"): (204, {})}, BRAIN)
+        starts = FakeStarts()
+        starts.record(THREAD, "acc-1", "PERS-anna")
+        chat_app(api, ANNA, starts=starts).test_client().post(f"/chat/api/threads/{THREAD}/messages",
+                                                               json={"text": "Weiter", "kind": "task"})
+        (put,) = [kw for m, _, kw in api.sent if m == "PUT"]
+        assert decode(put["json"]["grant"])[1]["act"] == {"agent": ORCHESTRATOR_AGENT}
+
     @pytest.mark.parametrize("text", ["", "  ", "x" * 8001, None])
     def test_message_text_is_checked(self, text):
         api = FakeApi({}, BRAIN)
@@ -465,3 +481,292 @@ class TestSentQuestionStaysVisible:
     def test_page_loads_the_helper_before_the_chat(self):
         html = (SRC / "web_interface" / "templates" / "chat.html").read_text(encoding="utf-8")
         assert html.index("filename='js/chat_echo.js'") < html.index("filename='js/chat.js'")
+
+
+class TestWaitingIsShown:
+    """17 Dec 2026: a chat sat on «startet …» while the Brain failed one read and the agents loop retried it. The
+    agents service now says what a queued thread waits for (``waiting_for``) and ends it with that code (KB #678)."""
+
+    def test_every_wait_code_of_the_agents_service_has_words(self):
+        js = (SRC / "web_interface" / "static" / "js" / "chat.js").read_text(encoding="utf-8")
+        for code in ("brain_unavailable", "brain_busy", "broker_unavailable", "tools_unavailable"):
+            assert code + ":" in js
+        assert js.count("waitingText(t) || 'startet …'") == 2 and "t.waiting_for" in js
+
+
+class TestTheTurnMovedOnWhileTyping:
+    """T-WAKE-7 (SS-1561, SS-1239 R9): a child's result wakes the orchestrator and closes its turn card while the person
+    types. The agents service refuses the message with 409 ``question_changed``; the chat reads the thread again and
+    sends the message once more, to the turn that is open now. Runs the page's own ``send`` in node."""
+
+    OLD, NEW = str(uuid.uuid4()), str(uuid.uuid4())
+    CHANGED = {"status": 409, "data": {"reason": "question_changed", "text": "Die Frage hat sich geändert."}}
+    TAKEN = {"status": 202, "data": {"message_id": "m1"}}
+
+    def _send(self, posts, thread):
+        import json
+        import re
+        import shutil
+        import subprocess
+
+        node = shutil.which("node")
+        if node is None:
+            pytest.skip("node is not installed")
+        js = (SRC / "web_interface" / "static" / "js" / "chat.js").read_text(encoding="utf-8")
+        real = "".join(re.search(rf"^    function {name}\(.*\n", js, re.M).group(0) for name in ("cardOf", "cUrl", "tUrl"))
+        real += re.search(r"^    function send\(.*?^    }\n", js, re.M | re.S).group(0)
+        world = {"posts": posts, "thread": thread, "id": THREAD,
+                 "card": {"kind": "message", "question_id": self.OLD}}
+        script = f"""
+            var w = {json.dumps(world)}, calls = [], shown = '', echo = {{}}, listTag = 'x';
+            var chatApi = '/chat/api/threads', threadsApi = '/ki-threads/api/threads';
+            var cur = {{ id: w.id, kind: 'orch', card: w.card, preamble: '' }};
+            function call(method, url, body) {{
+                calls.push([method, url, body || null]);
+                return Promise.resolve(method === 'GET' ? {{ status: 200, data: w.thread }} : w.posts.shift());
+            }}
+            function say(where, text) {{ shown = text; }}
+            function briefTold() {{}}
+            function refreshOpen() {{}}
+            {real}
+            send('Und die Frist?').then(function (ok) {{
+                process.stdout.write(JSON.stringify({{ ok: ok, calls: calls, shown: shown }}));
+            }});"""
+        return json.loads(subprocess.run([node, "-e", script], capture_output=True, text=True, check=True).stdout)
+
+    def _message(self, seen):
+        return ["POST", f"/chat/api/threads/{THREAD}/messages", {"text": "Und die Frist?", "seen_question_id": seen}]
+
+    READ = ["GET", f"/ki-threads/api/threads/{THREAD}", None]
+
+    def test_the_message_goes_to_the_new_turn(self):
+        thread = {"id": THREAD, "state": "waiting", "open_question": {"kind": "message", "question_id": self.NEW}}
+        out = self._send([self.CHANGED, self.TAKEN], thread)
+        assert out["calls"] == [self._message(self.OLD), self.READ, self._message(self.NEW)]
+        assert out["ok"] is True and out["shown"] == ""
+
+    def test_while_the_orchestrator_works_it_goes_without_a_turn(self):
+        out = self._send([self.CHANGED, self.TAKEN], {"id": THREAD, "state": "running", "open_question": None})
+        assert out["calls"] == [self._message(self.OLD), self.READ, self._message(None)] and out["ok"] is True
+
+    def test_refused_again_it_stops_and_says_so(self):
+        thread = {"id": THREAD, "state": "waiting", "open_question": {"kind": "message", "question_id": self.NEW}}
+        out = self._send([self.CHANGED, self.CHANGED, self.TAKEN], thread)
+        assert [c[0] for c in out["calls"]] == ["POST", "GET", "POST"]
+        assert out["ok"] is False and out["shown"] == "Die Frage hat sich geändert."
+
+    def test_another_refusal_is_not_sent_again(self):
+        refused = {"status": 409, "data": {"reason": "card_needs_answer", "text": "Bitte zuerst die Karte."}}
+        out = self._send([refused, self.TAKEN], {"id": THREAD, "state": "waiting", "open_question": None})
+        assert out["calls"] == [self._message(self.OLD)] and out["ok"] is False
+
+    def test_the_platform_passes_the_reason_on(self):
+        api = FakeApi({("POST", f"/threads/{THREAD}/messages"): (409, {"reason": "question_changed"})}, BRAIN)
+        r = chat_app(api, ANNA).test_client().post(f"/chat/api/threads/{THREAD}/messages",
+                                                   json={"text": "x", "seen_question_id": self.OLD})
+        assert r.status_code == 409 and r.get_json()["reason"] == "question_changed"
+
+
+class TestThreadsBelowTheChat:
+    """23 Dec 2026 (Siran: "the threads in the chat start filling up the screen"; SS-1561): a card only for what is open,
+    one line for all others. Runs the page's own functions in node."""
+
+    def _fold(self, *states, order=None):
+        """``order``: the ids as the page hands them over (last changed first); a lower id was started later."""
+        import json
+        import re
+        import shutil
+        import subprocess
+
+        node = shutil.which("node")
+        if node is None:
+            pytest.skip("node is not installed")
+        js = (SRC / "web_interface" / "static" / "js" / "chat.js").read_text(encoding="utf-8")
+        real = "".join(re.search(rf"^    {start}.*\n", js, re.M).group(0)
+                       for start in ("var ENDED = ", "var CARDS_MAX = ", r"function cardOf\(", r"function when\("))
+        real += "".join(re.search(rf"^    function {name}\(.*?^    }}\n", js, re.M | re.S).group(0)
+                        for name in ("foldThreads", "countThreads"))
+        subs = [{"id": i, "state": s, "open_question": {"kind": "text"} if s == "waiting" else None,
+                 "created_at": f"2026-12-23T10:{59 - i:02d}:00Z"} for i, s in enumerate(states)]
+        subs = [subs[i] for i in order or range(len(subs))]
+        script = f"""{real}
+            var p = foldThreads({json.dumps(subs)}), id = function (t) {{ return t.id; }};
+            process.stdout.write(JSON.stringify([p.cards.map(id), p.rest.map(id), countThreads(p.rest)]));"""
+        return json.loads(subprocess.run([node, "-e", script], capture_output=True, text=True, check=True).stdout)
+
+    def test_finished_threads_are_one_line(self):
+        assert self._fold("done", "done", "failed", "stopped") == [
+            [], [0, 1, 2, 3], "2 fertig · 1 abgebrochen · 1 angehalten"]
+
+    def test_open_threads_keep_a_card_and_questions_come_first(self):
+        assert self._fold("running", "done", "waiting", "queued") == [[2, 0, 3], [1], "1 fertig"]
+
+    def test_running_threads_beyond_three_cards_are_counted(self):
+        assert self._fold("running", "running", "running", "running", "done") == [[0, 1, 2], [3, 4], "1 läuft · 1 fertig"]
+
+    def test_a_step_in_one_running_thread_moves_no_card(self):
+        for order in ([0, 1, 2, 3], [3, 0, 1, 2], [2, 3, 0, 1]):
+            assert self._fold(*["running"] * 4, order=order)[:2] == [[0, 1, 2], [3]]
+
+    def test_a_question_is_never_folded_away(self):
+        assert self._fold("running", *["waiting"] * 5) == [[1, 2, 3, 4, 5], [0], "1 läuft"]
+
+
+class TestProcessRuns:
+    """SS-1769 (S6 of SS-1241, AI center E10): the start from a process sheet, and a run in the parts the chat has. Test
+    ids: KnowledgeBase docs/epics/SS-1241/test-plan.md. Runs the page's own functions in node."""
+
+    SHEET = {"id": "n1", "key": "PROC-brief", "name": "Brief schreiben", "runnable": True,
+             "steps": [{"title": "Akte lesen"}, {"title": "Entwurf"}, {"title": "Durchsicht"}]}
+    OFFERS = {"models": [{"key": "MODEL-x", "efforts": ["low"]}]}
+    # a page without a browser: an element keeps its text, its children and who listens
+    DOM = """
+        function El(tag) { this.tag = tag; this.children = []; this.own = ''; this.on = {}; this.attrs = {}; this.className = ''; }
+        El.prototype = {
+            appendChild: function (c) { this.children.push(c); c.parentNode = this; return c; },
+            setAttribute: function (k, v) { this.attrs[k] = v; }, removeAttribute: function (k) { delete this.attrs[k]; },
+            getAttribute: function (k) { return k in this.attrs ? this.attrs[k] : null; },
+            addEventListener: function (k, f) { this.on[k] = f; },
+            querySelectorAll: function () { return []; },
+            find: function (cls) {
+                var hit = this.className.split(' ').indexOf(cls) >= 0 ? [this] : [];
+                return this.children.reduce(function (all, c) { return all.concat(c.find(cls)); }, hit);
+            }
+        };
+        Object.defineProperty(El.prototype, 'textContent', {
+            get: function () { return this.own + this.children.map(function (c) { return c.textContent; }).join(''); },
+            set: function (v) { this.own = String(v); this.children = []; }
+        });
+        var window = globalThis, document = { createElement: function (tag) { return new El(tag); } }, parts = {};
+        function $(sel) { return parts[sel] || (parts[sel] = new El(sel)); }
+        function show(node, on) { if (node) node.hidden = !on; }"""
+
+    def _page(self, functions, body, lines=(), **world):
+        """The named functions and one-line definitions of chat.js, and ``body``, which calls ``out`` with its result."""
+        import json
+        import re
+        import shutil
+        import subprocess
+
+        node = shutil.which("node")
+        if node is None:
+            pytest.skip("node is not installed")
+        static = SRC / "web_interface" / "static" / "js"
+        js = (static / "chat.js").read_text(encoding="utf-8")
+        real = "".join(re.search(rf"^    {line}.*?;\n", js, re.M | re.S).group(0) for line in lines)
+        real += "".join(re.search(rf"^    function {name}\([^\n]*(?:}}\n|\n.*?^    }}\n)", js, re.M | re.S).group(0)
+                        for name in functions)
+        script = f"""{self.DOM}
+            {(static / "ki_cards.js").read_text(encoding="utf-8")}
+            var el = window.KnovasCards.el, w = {json.dumps(world)};
+            function out(value) {{ process.stdout.write(JSON.stringify(value)); }}
+            {real}
+            {body}"""
+        done = subprocess.run([node, "-e", script], capture_output=True, text=True)
+        assert done.returncode == 0, done.stderr[-2000:]
+        return json.loads(done.stdout)
+
+    def _start(self, answer, sheet=None, admin=False, status=200):
+        """What the chat is told when the person writes «Bitte an Frau Muster» under the sheet, how it shows, and
+        whether the model choice stays the administrator's."""
+        return self._page(["readRuns", "loadModels", "processPreamble", "said"], """
+            var isAdmin = w.admin, modelsApi = '/chat/api/models', models = [], sheets = {}, x = w.sheet;
+            var modelSel = $('model'), modelLabel = function (m) { return m.key; }, fillEfforts = function () {};
+            modelSel.hidden = true;
+            sheets[x.id] = { data: x };
+            function call() { return Promise.resolve({ status: w.status, data: w.answer }); }
+            loadModels();
+            setTimeout(function () {
+                var sent = processPreamble(x) + '\\n\\nBitte an Frau Muster';
+                out({ sent: sent, said: said(sent), picker: !modelSel.hidden });
+            }, 0);""", lines=["var CHECKLIST_MAX", "var runsOn"], answer=answer, sheet=sheet or self.SHEET, admin=admin,
+                          status=status)
+
+    def test_kc_1_with_runs_on_the_start_sends_the_key_and_the_words_and_no_steps(self):
+        for admin in (False, True):
+            out = self._start({**self.OFFERS, "process_runs": True}, admin=admin)
+            assert out["sent"] == "Ablauf «Brief schreiben» (PROC-brief) aus dem Brain: starte ihn.\n\nBitte an Frau Muster"
+            assert out["said"] == {"text": "Bitte an Frau Muster", "about": "nach dem Ablauf «Brief schreiben»"}
+            assert out["picker"] is admin
+
+    TODAY = ("Ablauf «Brief schreiben» (PROC-brief) aus dem Brain (Typ Process, key PROC-brief): lies ihn dort und geh "
+             "nach seinen Schritten und seinem Auftrag vor. Seine Schritte laut Brain: 1. Akte lesen; 2. Entwurf; "
+             "3. Durchsicht. Startest du dafür eine Arbeit, gib ihr genau diese Schritte in dieser Reihenfolge als "
+             "Checkliste mit; sie markiert jeden Schritt, wenn sie ihn beginnt und wenn er erledigt ist.")
+
+    @pytest.mark.parametrize("answer,status", [
+        ({**OFFERS, "process_runs": False}, 200), (OFFERS, 200),       # off, and an Agents service without the field
+        ({"text": "Der KI-Dienst ist gerade nicht erreichbar.", "process_runs": True}, 503)])
+    def test_kc_2_with_runs_off_it_sends_what_it_sends_today(self, answer, status):
+        assert self._start(answer, status=status)["sent"] == self.TODAY + "\n\nBitte an Frau Muster"
+
+    @pytest.mark.parametrize("change,begin", [
+        ({"runnable": False}, "Es geht um den Ablauf «Brief schreiben» (PROC-brief) aus dem Brain"),
+        ({"key": None}, "Ablauf «Brief schreiben» aus dem Brain (Typ Process): lies ihn dort und geh")])
+    def test_kc_2_a_process_the_chat_cannot_start_is_sent_as_today(self, change, begin):
+        out = self._start({**self.OFFERS, "process_runs": True}, sheet={**self.SHEET, **change})
+        assert out["sent"].startswith(begin) and "starte ihn" not in out["sent"]
+
+    @pytest.mark.parametrize("then,status,start", [
+        ({**OFFERS, "process_runs": True}, 200, True),                 # switched on, or not read when the page opened
+        ({**OFFERS, "process_runs": False}, 200, False), (OFFERS, 503, False)])
+    def test_kc_2_an_open_page_asks_again_when_a_sheet_opens(self, then, status, start):
+        sent = self._page(["readRuns", "openProcess", "processPreamble"], """
+            var modelsApi = '/chat/api/models', x = w.sheet, sheets = { n1: { data: x } }, cur, processes = [x];
+            var location = { pathname: '/chat', hash: '' }, history = { replaceState: function () {} };
+            function openPage() {} function processOf() { return x; } function loadSheet() {} function drawSide() {}
+            function drawProcess() {}
+            function call(method, url) { return Promise.resolve(url === modelsApi ? { status: w.status, data: w.then } : {}); }
+            runsOn = !w.start;
+            openProcess(x.key);
+            setTimeout(function () { out(processPreamble(x)); }, 0);""", lines=["var CHECKLIST_MAX", "var runsOn"],
+            sheet=self.SHEET, then=then, status=status, start=start)
+        assert sent == ("Ablauf «Brief schreiben» (PROC-brief) aus dem Brain: starte ihn." if start else self.TODAY)
+
+    def test_kc_3_the_chat_shows_the_steps_with_their_state(self):
+        steps = [{"text": "Akte lesen", "state": "done"}, {"text": "Entwurf", "state": "current"},
+                 {"text": "Durchsicht", "state": "open"}]
+        out = self._page(["drawPanel"], """
+            var isAdmin = false, models = [];
+            drawPanel({ kind: 'orch', checklist: w.steps, goal: 'x', steps: 3 });
+            out($('[data-chat-checklist]').children.map(function (li) { return [li.textContent, li.className, li.getAttribute('aria-current')]; }));
+            """, steps=steps)
+        assert out == [["Akte lesen", "ki-step ki-step-done", None], ["Entwurf", "ki-step ki-step-current", "step"],
+                       ["Durchsicht", "ki-step ki-step-open", None]]
+
+    def _card(self, card):
+        """The run's card in the chat: its texts in order, its options, and what a click on the second one sends."""
+        return self._page(["reasonText", "cardOf", "asksChat", "drawCard"], """
+            var cur = { id: 'o1' }, threads = [], card = $('card'), composer = $('composer'), text = $('text'), sent = [];
+            function setComposer() {} function toBottom() {} function say() {} function refreshOpen() {} function pollList() {}
+            function tUrl(id, tail) { return id + tail; }
+            function call(method, url, body) { sent.push([method, url, body]); return Promise.resolve({ status: 200, data: {} }); }
+            drawCard({ id: 'o1', kind: 'orch', state: 'waiting', open_question: w.card });
+            var rows = card.find('ki-choice-label');
+            rows[1].parentNode.on.click();
+            out({ texts: card.children.map(function (c) { return c.textContent; }).slice(0, -1), sent: sent,
+                  options: rows.map(function (r) { return r.textContent; }) });
+            """, lines=["var STATES", "var ENDED", "var WAITS", "var REASONS", "var FREE", "var PERSON_ONLY"], card=card)
+
+    CARD = {"v": 1, "question_id": "q1", "kind": "choice", "question": "Entwurf\n\nDie Arbeit ist gescheitert.",
+            "options": ["Noch einmal machen", "Zurück: Akte lesen", "Zurück: Fristen prüfen", "Erneut versuchen",
+                        "Ablauf beenden"]}
+
+    def test_kc_3_the_card_shows_every_option_and_sends_the_chosen_one(self):
+        out = self._card(self.CARD)
+        assert out["texts"] == [self.CARD["question"]] and out["options"] == self.CARD["options"]
+        assert out["sent"] == [["POST", "o1/answer", {"question_id": "q1", "option": 1}]]
+
+    # why the thread of a step ended (agents store.FAIL_REASONS, «stopped», and the two store.sweep writes) and why the
+    # process cannot be run (agents broker/processes.py why_not)
+    CODES = ("provider_error model_refused tool_refused step_limit cost_ceiling budget_exhausted no_endpoint internal_error "
+             "no_grant model_not_offered model_mismatch model_not_allowed policy_unavailable brain_unavailable brain_busy "
+             "broker_unavailable tools_unavailable stopped too_many_restarts tenant_disabled key_not_usable "
+             "not_marked_runnable step_not_listed too_many_steps way_leaves_the_process way_on_goes_back no_single_first_step no_final_step step_without_role "
+             "agent_alone_outside").split()
+
+    @pytest.mark.parametrize("code", CODES)
+    def test_kc_3_the_card_says_the_reason_in_german(self, code):
+        question, why = self._card({**self.CARD, "reason": code})["texts"]
+        assert question == self.CARD["question"]
+        assert why.startswith("Grund: ") and why.endswith(".") and "_" not in why and len(why) > 12

@@ -211,8 +211,8 @@ The image installs a pinned release; the Platform never imports or runs code fro
 **Set-up, once:**
 
 1. **The package in the image.**
-   - The Dockerfile installs brain-runner at `BRAIN_RUNNER_GIT_REF` (today `0.3.3`, commit `c618c7bed`, tag
-     `brain-runner-v0.3.3` on KnowledgeBase: fetch, plan and apply for the sync and the builder, Brain calls through
+   - The Dockerfile installs brain-runner at `BRAIN_RUNNER_GIT_REF` (today `0.3.8`, commit `6e4cc1f9b`, tag
+     `brain-runner-v0.3.8` on KnowledgeBase: fetch, plan and apply for the sync and the builder, Brain calls through
      Link, write jobs, `affected` for «bei neuen Commits», and the `records` extractor for record streams). The tag is set by a person on that commit; until it
      exists the pin is the commit itself.
    - KnowledgeBase is private, so the build needs a read-only token: a fine-grained GitHub token for
@@ -228,7 +228,7 @@ The image installs a pinned release; the Platform never imports or runs code fro
    - `start.sh` also takes the token from `.env` (it runs compose with `--env-file knovas.env`, which skips `.env`)
      and says after the build whether brain-runner is installed. A layer built without the token is rebuilt once a
      token is given (build argument `KB_READ_TOKEN_GIVEN`; a secret alone does not change the layer cache).
-   - Check the build output for `brain-runner 0.3.3`. Without the token the image builds without brain-runner, and the
+   - Check the build output for `brain-runner 0.3.8`. Without the token the image builds without brain-runner, and the
      sync page and the builder's source test say the package is not installed.
 2. **Settings** (Einstellungen → Ansichten und Wissensbasis, or pinned by the environment):
 
@@ -410,10 +410,61 @@ they register the company's model endpoints with their effort levels and notes o
 chat they pick model and effort. Nobody else can; their caller token carries `adm: true` only for them.
 
 **The chat is the standard view** (Siran, 14 Dec 2026). With both switches on, every page a browser opens goes to
-`/chat`: the left side shows only the person's chats with their threads and artifacts, plus «Suchen» and «Brain
-Builder»; the old pages (Suche, KI-Threads, KI-Modelle, Builder, ...) are not reachable as pages, their APIs stay.
+`/chat`. The bar at the top shows the logo (it leads to the chat), two places, a search and the switch «Schema» /
+«Benutzer» (the whole, where the search finds and starts schemas, or the two places for one person, where it finds people; what a person uses is not counted yet, and the
+view says so). The left side lists what the open place holds (the modules, the types), with the profile at its foot and, at its head, the
+person and the schema in use (the overview's `schemas`; the server does not send them yet, then neither card nor search shows,
+and a new schema lives in the browser tab only). A schema with a `model` is a class, with the
+class that belongs to it (a therapist has clients): «Schema» shows both with the types of their fields, «Benutzer» one object
+with its children, each of which opens with its own values. The places: «Link» (a map: what
+feeds the Brain on the left, what reads from it on the right) and «Brain» (the star view of the Brain, `/ontology`,
+shown while `web.cortex_enabled` is on). Over both stands the chat's input at the bottom; its answers open in a pop-up
+at the side. The Builder's data access, people and agents have no entry there: `/chat#builder`. Beside the chat stands one column: «Heute», «Chat», the open jobs («Arbeit»), the processes
+Knovas carries out («Abläufe»), the artifacts (the newest five, the rest behind «N weitere»; the morning briefs' own are left out, they stand on «Heute») and «Suchen»; the other old pages (Suche, KI-Threads, KI-Modelle, Builder, ...) are not reachable as pages, their APIs stay.
 `PLATFORM_SINGLE_SHELL=false` in `knovas.env` keeps the old pages (opt-out). Without the chat switches nothing
 changes.
+
+**«Heute», «Arbeit», «Abläufe»** (BET-2026-12-ai-center AIC-E11; Siran, 20 Dec 2026). The chat opens on «Heute»: what
+waits for the person (a job's card, or a question the chat itself asks), the morning brief, and what was finished since
+yesterday. «Arbeit» lists the jobs by what they need; a job's page shows its checklist as steps, each as the job
+ticked it, also once the job is finished (a job that ticked nothing claims nothing per step). «Abläufe» lists the
+company's processes, read from the Brain as the person at each request (Process and ProcessStep nodes joined by
+`has_step`); each opens as a sheet with its steps, who does them and how far they reach. One box stands on every page
+and sends to the chat; from a process sheet it names the process and hands over its steps as the sheet read them (up to
+10 of 200 characters, the service's limit for a checklist), so the chat reads the process in the Brain, follows it and
+gives the job it starts those steps as its checklist.
+From «Heute» it carries the text of the brief shown there (once per brief and conversation, cut to what a message of
+8000 characters leaves), because the chat cannot read a thread of another project. A message typed in the chat itself
+or on «Arbeit» carries today's finished brief the same way, so a question about the day is answered from the brief and
+needs no job (asked without it, the chat started two jobs and took three minutes). A brief's text is read with its own
+thread, since the list of threads carries no result; the page reads today's once the list shows it finished. A job the chat started asks the chat: its question is shown on the
+job's page and answered in the chat, in one place, unless that chat has ended. Sources show by name where the page
+knows one (a process, a file); six stand, the rest behind «+ N weitere». A new chat's first message is sent again by
+itself, up to three times six seconds apart, while the service does not know the chat's project yet (403), as for a
+busy service (429, 5xx); nothing is sent once the person has opened something else.
+Addresses: `/chat` («Heute»), `?chat=1`, `?arbeit=1`, `?ablaeufe=1`, `?ablauf=<key>`, `?thread=<id>`, `?artefakt=<id>`.
+What an address names opens as soon as what it needs is read: a process at once, a job, an artifact or «Arbeit» with
+the list of threads, the chat with the person's projects too (a Brain read, seconds while a job reads there). An
+artifact that is not there opens «Heute» with the reason.
+Cost and model stand under a job's «Details» for administrators only.
+
+`PLATFORM_MORNING_BRIEF_ENABLED=true` starts the morning brief: each workday, from the time the Brain's process
+`PROC-morgenbrief` names in its `trigger` fact, one thread per person in their project «Morgenbrief», for active
+accounts that have signed in. Without that process in the Brain nothing starts. A person can also ask for it on
+«Heute» («Jetzt schreiben»); `POST /chat/api/morgenbrief/alle` starts everyone's (administrators).
+
+`PLATFORM_DEMO_RESET_ENABLED=true` (demo installs only) shows «Demo zurücksetzen» at the foot of «Heute»: the
+signed-in person's open threads are stopped, their lists leave out everything created before that moment, and a
+fresh morning brief starts. Nothing is deleted and the Brain is not touched; a showing's approved Brain writes stay.
+`PLATFORM_DEMO_RESET_PROCESSES=<process key>` (up to three keys, separated by commas) also starts those processes
+after every reset, each as a job of the person in their project «Abläufe», so «Arbeit» is not empty: the process
+is read as the person from the Brain (name, `auftrag`, steps as the checklist; not runnable or not visible starts
+nothing), and the job asks the person at a step a person does. The demos set `PROC-honorarnote-vorbereiten`
+(Quarzfels) and `PROC-mwst-unterlagen-mahnen` (Arvenhof).
+
+A thread grant names the thread's own agent: the project chat runs as `AGENT-knovas-orchestrator`, every other thread
+as `AGENT-knovas-thread-runtime`. Both must be registered with the tenant's agent rights before
+`AGENTS_GRANTS_REQUIRED` goes on, or the chat's own reads are refused.
 
 `PLATFORM_ORCH_GRANTS_ENABLED=true` lets the grant job also sign for the threads the project chat starts (DEC-0102 D10):
 only when the thread's row, read back as the person, names a thread this Platform started for the same account and
@@ -878,7 +929,7 @@ On the same machine as the Platform (CL-8). Generic reference: [../connect-a-sit
   step "Build and check the image" prints `brain-runner <version>`. **Stop if** it prints an older version: 0.3.1 has
   no `affected --source github`, so «bei neuen Commits» plans every mapping on each new commit; 0.1.1 (the pin before
   2026-11-07) can neither reach the Brain through Link (`BRAIN_LOCAL_TOKEN`) nor compile a write (`compile-write`).
-  Both Dockerfiles pin 0.3.3 (`BRAIN_RUNNER_GIT_REF=c618c7bed…`, and the build stops on another version); release from
+  Both Dockerfiles pin 0.3.8 (`BRAIN_RUNNER_GIT_REF=6e4cc1f9b…`, and the build stops on another version); release from
   a checkout that has that pin (Brain v1 plan, step 8; the sync component's README, "Release coupling").
 
 ### 5.1 Create the site and download the package (browser)

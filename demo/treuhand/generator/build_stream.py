@@ -18,6 +18,8 @@ Planted catches:
   K6 Daniel Weber (DW) left the firm but is still named Sachbearbeiter on four mandates.
 
     python build_stream.py --today 2026-12-13 --out stream.jsonl --feed demo-feed.json
+    python build_stream.py --today 2026-12-21 --tag <day shown> --out /dev/null \
+        --tagesstand <brain>/ontology/generated/tagesstand.json
 """
 from __future__ import annotations
 
@@ -91,7 +93,17 @@ class Stream:
                                          if links else {})}})
 
 
-def build(today: dt.date):
+def workday(start: dt.date, n: int) -> dt.date:
+    """The n-th working day after ``start``."""
+    day = start
+    while n > 0:
+        day += dt.timedelta(days=1)
+        n -= day.weekday() < 5
+    return day
+
+
+def build(today: dt.date, tag: dt.date | None = None):
+    tag = tag or today
     s = Stream()
     Y = today.year if today.month >= 10 else today.year - 1        # the closing year now in season
     q_now = (today.month - 1) // 3 + 1
@@ -192,6 +204,8 @@ def build(today: dt.date):
               [("dokument_von", mk), ("erstellt_von", f"MA-{von}" if von else None)])
 
     orders = []
+    mwst_open_day = []                 # open MWST orders, written with the day's work
+    R2 = random.Random(11)             # their own dice, so the stream's stay as they are
     loss = {"MDT-1001": "Die Belege kamen in vier Tranchen, zuletzt im Juni; jede Tranche verlangte Umbuchungen.",
             "MDT-1002": "Zwei zusätzliche Lohnläufe für Aushilfen und eine Nachdeklaration der AHV.",
             "MDT-1003": "Kunde wechselte im März die Bank; 900 Buchungen doppelt importiert und korrigiert.",
@@ -230,14 +244,29 @@ def build(today: dt.date):
                 else today - dt.timedelta(days=R.randint(20, 45))
             if art.startswith("MWST"):
                 angefordert = dt.date(qy, q_last * 3, 1) + dt.timedelta(days=50)
-            s.rec("auftrag", ok, {"name": f"{art} {jahr} {m['firma']}", "art": art.split(" ")[0], "jahr": jahr,
-                                  "periode": art.split(" ")[1] if art.startswith("MWST") else None,
-                                  "schritt": stp, "zieltermin": d(ziel),
-                                  "unterlagen_angefordert_am": d(angefordert),
-                                  "unterlagen_eingegangen_am": None if stp == "Unterlagen angefordert" else
-                                  d(angefordert + dt.timedelta(days=R.randint(5, 30))),
-                                  "stunden_bisher": f"{std:.1f}"},
-                  [("auftrag_von", mk), ("verantwortlich", f"MA-{sb if sb != 'DW' else sb}")])
+            angefordert = min(angefordert, today - dt.timedelta(days=14))      # never asked for in the future
+            if art.startswith("MWST") and stp != "Abgerechnet":
+                # Open MWST work follows the day shown (mapping `demotag`): asked for 50 days ago, so the
+                # reminders of Weisung 03 are due, and to be filed within the extended deadline next week.
+                got = None if stp == "Unterlagen angefordert" else d(tag - dt.timedelta(days=R2.randint(4, 20)))
+                if got:
+                    R.randint(5, 30)           # the draw the stream's record made, so nothing after it shifts
+                mwst_open_day.append({"key": ok, "name": f"{art} {jahr} {m['firma']}", "art": "MWST",
+                                      "jahr": str(jahr), "periode": art.split(" ")[1], "schritt": stp,
+                                      "zieltermin": d(workday(tag, 6)), "stunden_bisher": f"{std:.1f}",
+                                      "mandat": mk, "verantwortlich": f"MA-{sb}",
+                                      "unterlagen_angefordert_am": d(tag - dt.timedelta(days=50)),
+                                      "unterlagen_eingegangen_am": got or ""})
+            else:
+              s.rec("auftrag", ok, {"name": f"{art} {jahr} {m['firma']}", "art": art.split(" ")[0], "jahr": jahr,
+                                    "periode": art.split(" ")[1] if art.startswith("MWST") else None,
+                                    "schritt": stp, "zieltermin": d(ziel),
+                                    "unterlagen_angefordert_am": d(angefordert),
+                                    "unterlagen_eingegangen_am": None if stp == "Unterlagen angefordert" else
+                                    d(min(angefordert + dt.timedelta(days=R.randint(5, 30)),
+                                          today - dt.timedelta(days=2))),      # never received in the future
+                                    "stunden_bisher": f"{std:.1f}"},
+                    [("auftrag_von", mk), ("verantwortlich", f"MA-{sb if sb != 'DW' else sb}")])
             orders.append((ok, m, art, stp))
             # time per person on the order (aggregated time entries)
             people = [sb, ml] + ([R.choice(SB)] if R.random() < .5 else [])
@@ -322,13 +351,38 @@ def build(today: dt.date):
     for ok in mwst_open[:5]:
         mk = "MDT-" + ok.split("-")[1]
         doc(f"DOK-{mk[4:]}-MWST-ER1", mk, f"Erinnerung MWST Q{q_last}.msg", "E-Mail",
-            dt.date(qy, q_last * 3, 1) + dt.timedelta(days=60),
+            today - dt.timedelta(days=20),
             f"Erste Erinnerung: Bitte senden Sie uns die Unterlagen für die MWST-Abrechnung Q{q_last} {qy}.", "NM")
+
+    # The day's work (mapping `demotag`, not this stream, so it can follow the day shown in a minute): the budget
+    # for next year, two mandates per Mandatsleitung, one of the two waiting for the Mandatsleitung's review; and
+    # for each partner two decisions on a new Pauschale after the Nachkalkulation of the loss mandates (Weisung 04).
+    # Due on the coming working days. Chosen without the random generator, so nothing else shifts.
+    tagesstand = list(mwst_open_day)
+
+    def day_order(key, name, art, schritt, due, mk, who, stunden, eingegangen=True):
+        tagesstand.append({"key": key, "name": name, "art": art, "jahr": str(tag.year + 1), "schritt": schritt,
+                           "zieltermin": d(workday(tag, due)), "stunden_bisher": stunden, "mandat": mk,
+                           "verantwortlich": f"MA-{who}",
+                           "unterlagen_angefordert_am": d(tag - dt.timedelta(days=28)) if eingegangen else "",
+                           "unterlagen_eingegangen_am": d(tag - dt.timedelta(days=12)) if eingegangen else ""})
+
+    leads = ("BS", "CW", "MH", "LB", "SK")
+    for ml in leads:
+        own = [m for m in mandate if m["ml"] == ml and m["sb"] not in exits and "(privat)" not in m["firma"]][:2]
+        for n, m in enumerate(own):
+            day_order(f"AUF-{m['key'][4:]}-Budget-{tag.year + 1}", f"Budget {tag.year + 1} {m['firma']}", "Budget",
+                      "Review Mandatsleitung" if n else "In Bearbeitung", 1 + (n + leads.index(ml)) % 3, m["key"],
+                      m["sb"], "3.5" if n else "1.5")
+    for n, mk in enumerate(("MDT-1001", "MDT-1003", "MDT-1002", "MDT-1004")):
+        m = mandate[int(mk[4:]) - 1001]
+        day_order(f"AUF-{mk[4:]}-Honoraranpassung-{tag.year + 1}", f"Honoraranpassung {tag.year + 1} {m['firma']}",
+                  "Honoraranpassung", "Entscheid Partner", 1 + n, mk, ("BS", "CW")[n % 2], "1.0", eingegangen=False)
 
     for m in mandate:
         s.rec("mandat", m["key"], m["fields"], [("mandat_von", m["kunde"]), ("mandatsleitung", f"MA-{m['ml']}"),
                                                 ("sachbearbeitung", f"MA-{m['sb']}")])
-    return s.recs, dict(Y=Y, q_last=q_last, qy=qy)
+    return s.recs, dict(Y=Y, q_last=q_last, qy=qy), tagesstand
 
 
 def feed(today: dt.date, info: dict) -> dict:
@@ -383,9 +437,15 @@ def main():
     ap.add_argument("--today", default=dt.date.today().isoformat())
     ap.add_argument("--out", required=True)
     ap.add_argument("--feed")
+    ap.add_argument("--tag", help="the day shown (default: --today); moves only the day's work")
+    ap.add_argument("--tagesstand", help="write the day's work here (brain/ontology/generated/tagesstand.json)")
     a = ap.parse_args()
     today = dt.date.fromisoformat(a.today)
-    recs, info = build(today)
+    tag = dt.date.fromisoformat(a.tag) if a.tag else today
+    recs, info, tagesstand = build(today, tag)
+    if a.tagesstand:
+        Path(a.tagesstand).write_text(json.dumps({"version": 1, "tag": str(tag), "auftraege": tagesstand},
+                                                 ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     import hashlib, datetime as _dt
     gen_id = hashlib.sha256("\n".join(sorted(f"{r['external_id']}@{r['version']}" for r in recs)).encode()).hexdigest()[:24]
     msgs = recs + [

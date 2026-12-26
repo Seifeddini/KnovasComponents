@@ -6,6 +6,9 @@ Link mode (MVP-20), when the site runs Knovas Link:
     SYNC_LINK_TOKEN_FILE  the token Link wrote for this component (default /link/token: its folder, mounted read only)
     SYNC_NAME             the component's name, as Link knows it and wrote its token for (default sync-component)
     SYNC_DATA_DIR, SYNC_INTERVAL_SECONDS, SYNC_CREDENTIAL_<KEY>, SYNC_CREDENTIAL_GITHUB, SYNC_FILES_ROOT  as below
+    SYNC_PACKAGE_FROM_BRAIN true: the mappings and the configuration they need come from the Brain (brain-runner's
+                          `package pull` through Link, DEC-0111), not from a Builder workspace; the sources still come
+                          from Link's configuration
     SYNC_PROTOCOL_V2      true: also connector protocol 2.0 (draft): the component registers the GitHub connector's
                           declaration and answers preview, act, reread and review_outcome (github_v2.py). Off by
                           default; needs Knovas Link with LINK_PROTOCOL_V2 on.
@@ -97,6 +100,11 @@ def protocol_v2(environ=os.environ) -> bool:
     return str(environ.get("SYNC_PROTOCOL_V2") or "").strip().lower() in ("1", "true", "yes", "on")
 
 
+def package_from_brain(environ=os.environ) -> bool:
+    """SYNC_PACKAGE_FROM_BRAIN (1, true, yes or on): the package comes from the Brain (SS-1717, DEC-0111)."""
+    return str(environ.get("SYNC_PACKAGE_FROM_BRAIN") or "").strip().lower() in ("1", "true", "yes", "on")
+
+
 def link_main(args: argparse.Namespace, environ=os.environ) -> int:
     """Link mode: everything through Knovas Link's local API; no enrolment, no certificate."""
     from sync_component.jobs import JOB_CAPABILITIES, WRITABLE_KINDS, JobWorker
@@ -119,14 +127,16 @@ def link_main(args: argparse.Namespace, environ=os.environ) -> int:
     data = Path(environ.get("SYNC_DATA_DIR") or "/data")
     v2 = protocol_v2(environ)
     engine = RunnerEngine(data / "sources", {"BRAIN_API_URL": url + "/local/v1/brain", "BRAIN_LOCAL_TOKEN": token,
-                                             "BRAIN_COMPONENT_NAME": name}, keep_stream=True)
+                                             "BRAIN_COMPONENT_NAME": name}, keep_stream=True,
+                          package_from_brain=package_from_brain(environ))
     agent = Agent(client, engine, writable_kinds=WRITABLE_KINDS, capabilities=CAPABILITIES + JOB_CAPABILITIES)
     worker = JobWorker(client, engine, protocol_v2=v2, data_dir=data)
     declaration = worker.v2.declaration if worker.v2 is not None else None
     worker.register = lambda: register(client, once=True, declaration=declaration)
     if not register(client, once=args.once, declaration=declaration):
         return 2
-    logging.info("sync component %s running behind Knovas Link", VERSION)
+    logging.info("sync component %s running behind Knovas Link, package from %s", VERSION,
+                 "the Brain" if engine.package_from_brain else "the Platform")
     if args.once:
         agent.tick()
         worker.poll_once(wait=0)

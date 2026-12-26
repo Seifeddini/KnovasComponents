@@ -75,7 +75,9 @@ SOURCE_KINDS: dict[str, dict] = {
                                       ("access_groups", "Zugriffsgruppen",
                                        "für Dokumente: Gruppen mit Komma, oder «alle» für den ganzen Mandanten")],
                          "also_on": ["sync_component"],
-                         "credential": None, "credential_required": False},
+                         "credential": None, "credential_required": False,
+                         # Only a connector behind Knovas Link hands out originals (SS-1702): it says so itself.
+                         "fetch": True, "fetch_capability": True},
     "http_json": {"label": "HTTP/JSON", "component": "http_json",
                   "settings": [("url", "Adresse", "https://…")],
                   "also_on": ["sync_component"],     # on site its token stays in the component's own environment
@@ -114,6 +116,11 @@ def write_of(source: Mapping[str, Any]) -> bool:
     return access_of(source) == "read_write"
 
 
+def fetch_by_component(kind: Any) -> bool:
+    """Whether the serving component decides if this kind's originals can be fetched, so that the route checks it."""
+    return generic_kind(kind) or bool(SOURCE_KINDS.get(kind, {}).get("fetch_capability"))
+
+
 def fetch_offered(kind: Any, component: Optional[Mapping[str, Any]] = None) -> Optional[str]:
     """Why the fetch switch is not offered for this kind, or None when it is. For a kind the Builder has no form for
     (protocol 2.0 on): the serving component's declaration decides (``component``; protocol_v2.fetch_reason)."""
@@ -123,6 +130,8 @@ def fetch_offered(kind: Any, component: Optional[Mapping[str, Any]] = None) -> O
         return protocol_v2.fetch_reason(kind, component)
     if not SOURCE_KINDS.get(kind, {}).get("fetch"):
         return "Originale dieser Art von Quelle kann noch keine Komponente abrufen."
+    if SOURCE_KINDS[kind].get("fetch_capability") and f"fetch:{kind}" not in ((component or {}).get("capabilities") or []):
+        return "Originale gibt nur ein KnovasConnector hinter Knovas Link heraus."
     return None
 
 

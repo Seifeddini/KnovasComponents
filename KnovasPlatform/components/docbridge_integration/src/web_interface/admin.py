@@ -23,7 +23,7 @@ import logging
 import uuid
 from datetime import datetime
 
-from flask import Blueprint, abort, redirect, render_template, request, url_for
+from flask import Blueprint, abort, jsonify, redirect, render_template, request, url_for
 
 from identity import audit
 from identity.passwords import WeakPasswordError
@@ -191,15 +191,8 @@ def create_admin_blueprint(
             **page_context(),
         )
 
-    @bp.route("/people/create", methods=["POST"])
-    @require_admin
-    def create_person():
-        if not _form_csrf_ok():
-            return _people_page(error="Formular ist abgelaufen. Bitte erneut versuchen.",
-                                status=400)
-        email = str(request.form.get("email", "") or "").strip()
-        display_name = str(request.form.get("display_name", "") or "").strip() or email
-        password = str(request.form.get("password", "") or "")
+    def _create(email: str, display_name: str, password: str):
+        """Create one account; returns (account, None, 200) or (None, error text, status)."""
         me, conn, repo = gate.current_user(), gate.connection(), gate.users()
         try:
             # The account, its role Mitglied and its audit row in one transaction (DEC-0094 WS6, as RB-4's
@@ -222,13 +215,46 @@ def create_admin_blueprint(
                     target_type="user", target_id=str(created.id), detail={"email": email},
                 )
         except WeakPasswordError as exc:
-            return _people_page(error="; ".join(exc.reasons), status=400)
+            return None, "; ".join(exc.reasons), 400
         except EmailTakenError as exc:
-            return _people_page(error=str(exc), status=400)
+            return None, str(exc), 400
         except Exception as exc:  # noqa: BLE001 - the audit row or the database refused: nothing was kept
             logger.error("Person not created, %s", audit._error_code(exc))
-            return _people_page(error=_NOT_SAVED, status=500)
+            return None, _NOT_SAVED, 500
+        return created, None, 200
+
+    @bp.route("/people/create", methods=["POST"])
+    @require_admin
+    def create_person():
+        if not _form_csrf_ok():
+            return _people_page(error="Formular ist abgelaufen. Bitte erneut versuchen.",
+                                status=400)
+        email = str(request.form.get("email", "") or "").strip()
+        display_name = str(request.form.get("display_name", "") or "").strip() or email
+        password = str(request.form.get("password", "") or "")
+        created, error, status = _create(email, display_name, password)
+        if created is None:
+            return _people_page(error=error, status=status)
         return _people_page(notice=f"{email} wurde angelegt.")
+
+    @bp.route("/api/people", methods=["POST"])
+    @require_admin
+    def create_person_json():
+        """The same as create_person, for the one shell's «Person anlegen» (20 Dec 2026): JSON in, JSON out.
+
+        The admin console's routes skip the app's header CSRF gate (they carry a form field), so this one
+        checks the X-CSRF-Token header itself.
+        """
+        if not csrf_valid(str(request.headers.get("X-CSRF-Token", "") or "")):
+            return jsonify({"success": False, "error": "Formular ist abgelaufen. Bitte die Seite neu laden."}), 403
+        body = request.get_json(silent=True) or {}
+        email = str(body.get("email", "") or "").strip()
+        display_name = str(body.get("display_name", "") or "").strip() or email
+        password = str(body.get("password", "") or "")
+        created, error, status = _create(email, display_name, password)
+        if created is None:
+            return jsonify({"success": False, "error": error}), status
+        return jsonify({"success": True, "id": str(created.id), "email": email, "name": display_name})
 
     @bp.route("/people/disable", methods=["POST"])
     @require_admin

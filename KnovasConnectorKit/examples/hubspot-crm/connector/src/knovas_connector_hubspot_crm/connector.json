@@ -1,0 +1,85 @@
+{
+  "auth": {
+    "kind": "bearer"
+  },
+  "base_url": "https://api.hubapi.com",
+  "config_version": 1,
+  "draft_notes": [
+    "streams[0] (getCompaniesPage): paging guessed as cursor (after from paging.next.after); check that the last page has no paging.next.after",
+    "streams[1] (getDealsPage): paging guessed as cursor (after from paging.next.after); check that the last page has no paging.next.after"
+  ],
+  "name": "hubspot-crm",
+  "source_kind": "hubspot_crm",
+  "streams": [
+    {
+      "cursor_field": "updatedAt",
+      "fields": {
+        "city": "properties.city",
+        "country": "properties.country",
+        "created_at": "createdAt",
+        "domain": "properties.domain",
+        "id": "id",
+        "industry": "properties.industry",
+        "name": "properties.name",
+        "updated_at": "updatedAt"
+      },
+      "items": "results",
+      "links": [],
+      "method": "GET",
+      "name": "companies",
+      "paging": {
+        "cursor_param": "after",
+        "kind": "cursor",
+        "next": "paging.next.after",
+        "page_size": 2,
+        "size_param": "limit"
+      },
+      "path": "/crm/v3/objects/companies",
+      "primary_key": "id",
+      "query": {
+        "archived": "false",
+        "properties": "name,domain,industry,city,country"
+      },
+      "record_kind": "company"
+    },
+    {
+      "cursor_field": "updatedAt",
+      "fields": {
+        "amount": "properties.amount",
+        "close_date": "properties.closedate",
+        "created_at": "createdAt",
+        "id": "id",
+        "name": "properties.dealname",
+        "pipeline": "properties.pipeline",
+        "stage": "properties.dealstage",
+        "updated_at": "updatedAt"
+      },
+      "items": "results",
+      "links": [
+        {
+          "path": "associations.companies.results[].id",
+          "record_kind": "company",
+          "relation": "company"
+        }
+      ],
+      "method": "GET",
+      "name": "deals",
+      "paging": {
+        "cursor_param": "after",
+        "kind": "cursor",
+        "next": "paging.next.after",
+        "page_size": 2,
+        "size_param": "limit"
+      },
+      "path": "/crm/v3/objects/deals",
+      "primary_key": "id",
+      "query": {
+        "archived": "false",
+        "associations": "companies",
+        "properties": "dealname,amount,dealstage,pipeline,closedate"
+      },
+      "record_kind": "deal"
+    }
+  ],
+  "version": "0.1.0"
+}

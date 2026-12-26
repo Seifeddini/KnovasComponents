@@ -64,7 +64,7 @@ _ROUTE_TEMPLATES = (
     '/secured/access_groups', '/secured/access_groups/{id}',
     '/secured/document_access', '/secured/document_readable', '/secured/documents', '/secured/rbac/posture',
     '/secured/folder_rules', '/secured/folder_rules/{id}', '/secured/document/{id}/text',
-    '/secured/graph', '/secured/graph/node-types', '/secured/graph/node-types/{id}',
+    '/secured/graph', '/secured/graph/map', '/secured/graph/node-types', '/secured/graph/node-types/{id}',
     '/secured/graph/node-types/{id}/schema', '/secured/graph/node-types/{id}/schema/{id}',
     '/secured/graph/nodes', '/secured/graph/nodes/{id}', '/secured/graph/nodes/{id}/neighbors',
     '/secured/graph/nodes/{id}/facts', '/secured/graph/nodes/{id}/knowledge', '/secured/graph/nodes/{id}/filters',
@@ -1228,6 +1228,12 @@ class KnowledgeGraphDisabled(RuntimeError):
     """
 
 
+def _seconds(raw: Any) -> Optional[float]:
+    """A ``Retry-After`` in seconds; None for none, a date or garbage."""
+    text = str(raw or "").strip()
+    return float(text) if text.isdigit() else None
+
+
 class GraphError(Exception):
     """A Knowledge Graph API call failed in a way the caller can act on.
 
@@ -1247,8 +1253,10 @@ class GraphError(Exception):
     """
 
     def __init__(self, status: int, error_code: Optional[str], message: str = "",
-                 *, details: Optional[Dict[str, Any]] = None, request_id: Optional[str] = None):
+                 *, details: Optional[Dict[str, Any]] = None, request_id: Optional[str] = None,
+                 retry_after: Optional[float] = None):
         self.status = status
+        self.retry_after = retry_after          # seconds, from a 429's Retry-After
         self.error_code = _code_or_none(error_code)
         self.request_id = request_id if request_id and request_id != '-' else None
         self.message = ""
@@ -3072,8 +3080,13 @@ class KnovasAPIClient:
         path: str,
         data: Optional[Dict[str, Any]] = None,
         params: Optional[Dict[str, Any]] = None,
+        once: bool = False,
     ) -> Optional[Dict[str, Any]]:
         """Graph-Aufruf. Gibt den geparsten Body zurueck.
+
+        ``once=True`` sendet genau einmal: ein Schreibaufruf ohne Antwort kann
+        geschrieben haben, und eine Wiederholung schriebe ihn doppelt
+        (SS-1599). Sonst wiederholt ``_make_request`` nach einem Timeout.
 
         404 bedeutet laut Spezifikation entweder 'Feature aus' (error_code
         knowledge_graph_disabled) oder 'Id unbekannt bzw. nicht deine' -
@@ -3081,8 +3094,8 @@ class KnovasAPIClient:
         """
         endpoint = f"/secured/graph{path}"
         try:
-            response = self._make_request(method=method, endpoint=endpoint,
-                                          data=data, params=params)
+            send = self._request_no_retry if once else self._make_request
+            response = send(method=method, endpoint=endpoint, data=data, params=params)
         except requests.exceptions.HTTPError as exc:
             response = exc.response
             if response is None:
@@ -3102,6 +3115,7 @@ class KnovasAPIClient:
                     failure.get('error_code'),
                     details=failure,
                     request_id=_request_id(response),
+                    retry_after=_seconds(response.headers.get('Retry-After')) if response.status_code == 429 else None,
                 ) from exc
             body: Dict[str, Any] = {}
             try:
@@ -3157,6 +3171,18 @@ class KnovasAPIClient:
     def graph_export(self) -> Dict[str, Any]:
         """GET /secured/graph - vollstaendiger Topologie-Export."""
         return self._graph_request('GET', '') or {}
+
+    def graph_map(self, counts: bool = False) -> Optional[Dict[str, Any]]:
+        """GET /secured/graph/map - the Brain's map from the ontology (DEC-0096 amendment 1).
+
+        The summary view: types (id, name, parent) and relation definitions (name, from_types, to_types), with
+        ``counts`` the nodes and edges one may see. It reads no node and no edge, so it answers at any size; the
+        counts are cached by the Core. None where the map is not switched on for the tenant (404).
+        """
+        params: Dict[str, Any] = {'format': 'objects'}
+        if counts:
+            params['counts'] = '1'
+        return self._graph_request('GET', '/map', params=params)
 
     def graph_node_types(self) -> List[Dict[str, Any]]:
         """GET /secured/graph/node-types - Typ-Vokabular."""
@@ -3241,9 +3267,15 @@ class KnovasAPIClient:
             payload = None
         return response.status_code, payload
 
-    def graph_edges(self) -> List[Dict[str, Any]]:
-        """GET /secured/graph/edges - typisierte Relationen."""
-        return _graph_payload_list(self._graph_request('GET', '/edges'), 'edges')
+    def graph_edges(self, node_id: Optional[str] = None, relation: Optional[str] = None) -> List[Dict[str, Any]]:
+        """GET /secured/graph/edges - typisierte Relationen; ``node_id`` and ``relation`` (sent as ``type``) narrow
+        the list on the server, which answers them with one query (no walk)."""
+        params: Dict[str, Any] = {}
+        if node_id:
+            params['node_id'] = node_id
+        if relation:
+            params['type'] = relation
+        return _graph_payload_list(self._graph_request('GET', '/edges', params=params or None), 'edges')
 
     def graph_neighbors(self, node_id: str, depth: int = 1,
                         include_edges: bool = False) -> Dict[str, Any]:

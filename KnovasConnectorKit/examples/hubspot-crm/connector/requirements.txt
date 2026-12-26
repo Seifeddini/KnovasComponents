@@ -1,0 +1,4 @@
+# The connector kit's dependencies as the image installs them (KnovasConnectorKit/requirements.txt). A package made by
+# the generator adds none: HTTP is the standard library's.
+jsonschema==4.26.0
+cryptography>=42,<50

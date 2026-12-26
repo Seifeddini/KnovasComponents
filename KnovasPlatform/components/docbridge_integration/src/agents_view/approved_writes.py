@@ -10,12 +10,15 @@ the person's own rights (GI-GRAPH-11), and an ontology change succeeds only if t
 The rules follow ``brain_runner.direct_write`` (DEC-0094):
 
 * **Plan first, read only.** Every node is found by its type and ``key`` fact before anything is written. Refused as
-  a whole, nothing written: a node a mapping holds (``source_owned``), Process/ProcessStep/ProcessInstance (only E3's
+  a whole, nothing written: a node a mapping holds (``source_owned``; only as a link's far end it may be one), Process/ProcessStep/ProcessInstance (only E3's
   process door writes them: ``use_process_door``), a bookkeeping fact (``bookkeeping``), a node the set names but the
   Brain does not have or has twice (``node_missing``, ``node_ambiguous``), a type the ontology lacks
   (``type_missing``).
 * **In order, all or nothing.** Each step keeps what it needs to be undone; the first failure undoes the steps
   already applied, in reverse. A rollback that does not finish is reported as ``rollback_incomplete`` with the count.
+* **A write is sent once.** One that gets no answer (a timeout, a lost connection, a gateway's 502, 503 or 504) may
+  have happened all the same. It is not sent again, the steps before it are undone, and the outcome is
+  ``rollback_incomplete`` with ``unanswered``: nobody is told that nothing was written.
 * **Marked.** Each node written on carries the ``brain_native`` record (``brain_runner/brain_native.py`` v1): the
   person's ``PERS-`` key as writer, the UTC time and the change id, per node, fact and edge.
 
@@ -35,10 +38,13 @@ import datetime as _dt
 import hashlib
 import json
 import logging
+import time
 import uuid
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Tuple
 from urllib.parse import quote
+
+from knovas_client import _never_sent
 
 logger = logging.getLogger(__name__)
 
@@ -76,6 +82,20 @@ class _StepFailed(Exception):
         self.reason = reason
 
 
+class _Unanswered(Exception):
+    """A write went out and no answer came back: the Core may have written it."""
+
+
+def _never_answered(exc: Exception) -> bool:
+    """Whether a failed write may have happened: it left, and the Core itself did not say how it ended. A gateway
+    answers 502 to 504 for a Core it no longer hears; the Core's own 503 can follow a finished write (its usage
+    row). A 4xx is a refusal, and a 500 the Core's own report that the write failed."""
+    status = getattr(exc, "status", None)
+    if isinstance(status, int):
+        return status in (502, 503, 504)
+    return isinstance(exc, OSError) and not _never_sent(exc)     # requests' errors and TimeoutError are OSErrors
+
+
 def _now() -> str:
     return _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -102,22 +122,85 @@ def _reason_of(exc: Exception) -> str:
         return "core_unavailable"
     if isinstance(status, int):
         return f"core_{status}"
-    if isinstance(exc, (OSError, TimeoutError)) or type(exc).__module__.startswith(("requests", "urllib3")):
+    if isinstance(exc, (OSError, TimeoutError)) or \
+            type(exc).__module__.startswith(("requests", "urllib3", "tenacity")):
         return "core_unavailable"
     return "platform_error"                 # a fault here, not the Core's answer
 
 
-class CoreGraph:
-    """The few graph calls the executor needs, over the Platform's client (the person's note rides on each)."""
+#: How long one approval may wait for the Core's rate limit in all, and one wait at most. The web worker gives a request
+#: 180 s (DOCBRIDGE_WEB_TIMEOUT); undoing gets its own share, as a refused undo would leave half a change set.
+WAIT_SECONDS, UNDO_WAIT_SECONDS, WAIT_AT_MOST = 80.0, 40.0, 10.0
+#: Nodes per bulk fact read. The Core counts each node against the tenant's burst (160 calls).
+FACTS_BATCH = 100
 
-    def __init__(self, api: Any) -> None:
-        self._api = api
+
+class CoreGraph:
+    """The few graph calls the executor needs, over the Platform's client (the person's note rides on each).
+
+    **A 429 is waited out** (23 Dec 2026: an approved card with 36 changes ended ``core_429`` with nothing written).
+    The Core counts a bulk fact read once per node, so finding the keys of a type with some hundred nodes uses up the
+    tenant's allowance by itself. The Core refuses such a call before it runs, so the same call, a write too, is sent
+    again after its ``Retry-After`` and never written twice. After any other failure a write is not repeated: it goes
+    out once (``once``), and one without an answer raises ``_Unanswered``, as it may have happened. Only an undo that
+    can be repeated without harm (a DELETE or a PATCH back to the old value) is sent a second time. Reads are
+    repeated by the client after a lost connection.
+
+    The waits are counted per instance, so change sets written over one instance share them (``ApprovedWrites.again``).
+    """
+
+    def __init__(self, api: Any, *, sleep: Callable[[float], None] = time.sleep) -> None:
+        self._api, self._sleep = api, sleep
+        self._left = {False: WAIT_SECONDS, True: UNDO_WAIT_SECONDS}
+        self._undoing = False
+
+    def undoing(self) -> None:
+        self._undoing = True
+
+    def writing(self) -> None:
+        self._undoing = False
+
+    def _request(self, method: str, path: str, **kwargs: Any) -> Optional[Dict[str, Any]]:
+        while True:
+            try:
+                return self._api._graph_request(method, path, **kwargs)
+            except Exception as exc:  # noqa: BLE001 - only a 429 is handled here
+                if getattr(exc, "status", None) != 429:
+                    raise
+                wait = min(max(float(getattr(exc, "retry_after", None) or 1.0), 0.5), WAIT_AT_MOST)
+                if wait > self._left[self._undoing]:
+                    raise
+                self._left[self._undoing] -= wait
+                self._sleep(wait)
 
     def get(self, path: str, params: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
-        return self._api._graph_request("GET", path, params=params)
+        return self._request("GET", path, params=params)
+
+    def read(self, path: str, body: Dict[str, Any]) -> Dict[str, Any]:
+        """A read the Core takes as a POST."""
+        out = self._request("POST", path, data=body)
+        if out is None:
+            raise _StepFailed("not_found")
+        return out
+
+    def _write(self, method: str, path: str, body: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+        try:
+            return self._request(method, path, data=body, once=True)
+        except Exception as exc:  # noqa: BLE001 - sorted into "refused" and "nobody knows"
+            if _never_answered(exc):
+                raise _Unanswered() from exc
+            raise
 
     def send(self, method: str, path: str, body: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-        out = self._api._graph_request(method, path, data=body)
+        """One write, sent once."""
+        try:
+            out = self._write(method, path, body)
+        except _Unanswered:
+            if not self._undoing or method not in ("DELETE", "PATCH"):
+                raise
+            out = self._write(method, path, body)
+            if out is None and method == "DELETE":        # the first one did delete it
+                return {}
         if out is None:                       # 404 on a write: nothing was written
             raise _StepFailed("not_found")
         return out
@@ -132,6 +215,7 @@ class _Node:
     record: Dict[str, Any] = field(default_factory=lambda: {"v": 1, "f": {}, "e": {}})
     record_fact_id: Optional[str] = None
     touched: bool = False
+    held: bool = False                   # a mapping holds it: only a link's far end
 
 
 class ApprovedWrites:
@@ -155,6 +239,11 @@ class ApprovedWrites:
         self._new_types: Dict[str, bool] = {}
         self._undo: List[Callable[[], None]] = []
         self.applied = 0
+
+    def again(self) -> "ApprovedWrites":
+        """A fresh instance for the next change set of the same request: same person, and one budget of waits."""
+        self.g.writing()
+        return ApprovedWrites(self.g, writer=self.writer)
 
     # -- reading ----------------------------------------------------------------------------------------------------
 
@@ -197,8 +286,8 @@ class ApprovedWrites:
             ids = [str(n["id"]) for n in nodes]
             names = {v: k for k, v in self._attr_ids(type_name).items()}
             keys: Dict[str, List[str]] = {}
-            for start in range(0, len(ids), 200):
-                payload = self.g.send("POST", "/facts/batch", {"node_ids": ids[start:start + 200]})
+            for start in range(0, len(ids), FACTS_BATCH):
+                payload = self.g.read("/facts/batch", {"node_ids": ids[start:start + FACTS_BATCH]})
                 data = payload.get("data", payload) if isinstance(payload, dict) else {}
                 for nid, facts in (data.get("facts_by_node") or {}).items():
                     for f in facts or []:
@@ -216,8 +305,11 @@ class ApprovedWrites:
 
     # -- planning (reads only) --------------------------------------------------------------------------------------
 
-    def _node(self, ref: Ref, at: int, *, must_exist: bool = True, glossary: bool = False) -> _Node:
+    def _node(self, ref: Ref, at: int, *, must_exist: bool = True, glossary: bool = False,
+              link_end: bool = False) -> _Node:
         if ref in self._nodes:
+            if self._nodes[ref].held and not link_end:
+                raise Refused("source_owned", at)
             return self._nodes[ref]
         type_name, key = ref
         if type_name in PROCESS_TYPES:
@@ -230,7 +322,10 @@ class ApprovedWrites:
         else:
             node = _Node(ref, id=nid)
             node.facts = self._open_facts(nid, type_name)
-            if not glossary and any(str(r.get("value") or "").strip() for r in node.facts.get("mapping", [])):
+            # A link's far end may be a node a mapping holds: the edge is marked on its start node only, which the
+            # set must own (20 Dec 2026: a new Role held_by a seed Person). Its facts and fields stay refused.
+            node.held = not glossary and any(str(r.get("value") or "").strip() for r in node.facts.get("mapping", []))
+            if node.held and not link_end:
                 raise Refused("source_owned", at)        # a mapping holds it: change it in its source
             raw = (node.facts.get(BN_FACT) or [{}])[-1]
             node.record = _parse_record(raw.get("value"))
@@ -282,7 +377,7 @@ class ApprovedWrites:
                 if tt not in self._type_ids() and not self._new_types.get(tt):
                     raise Refused("type_missing", at)
                 if (tt, target) not in self._nodes or not self._nodes[(tt, target)].created:
-                    self._node((tt, target), at)
+                    self._node((tt, target), at, link_end=True)
                 c["_target_type"] = tt
             c["_type"] = t
 
@@ -350,25 +445,30 @@ class ApprovedWrites:
                 getattr(self, "_" + c["op"])(c)
                 self.applied += 1
             except Exception as exc:  # noqa: BLE001 - the change is rolled back whatever stopped it
-                reason = exc.reason if isinstance(exc, _StepFailed) else _reason_of(exc)
-                left = self._rollback()
-                if left:
-                    logger.error("Approved write %s: rollback incomplete (%d steps left)", self.change_id, left)
-                    return {"status": "failed", "reason": "rollback_incomplete", "steps_applied": self.applied,
-                            "at_change": at}
-                return {"status": "failed", "reason": reason, "steps_applied": 0, "at_change": at}
+                return {**self._undone(exc), "at_change": at}
         try:
             self._write_marks()
         except Exception as exc:  # noqa: BLE001
-            reason = _reason_of(exc)
-            left = self._rollback()
-            if left:
-                return {"status": "failed", "reason": "rollback_incomplete", "steps_applied": self.applied}
-            return {"status": "failed", "reason": reason, "steps_applied": 0}
+            return self._undone(exc)
         return {"status": "applied", "change_id": self.change_id, "steps_applied": len(changes)}
+
+    def _undone(self, exc: Exception) -> Dict[str, Any]:
+        """Undo what was applied and say how the set ended. "Nothing written" only when that is known."""
+        unanswered = isinstance(exc, _Unanswered)
+        left = self._rollback()
+        if not left and not unanswered:
+            return {"status": "failed", "reason": exc.reason if isinstance(exc, _StepFailed) else _reason_of(exc),
+                    "steps_applied": 0}
+        logger.error("Approved write %s: rollback incomplete (%d steps left, %s)", self.change_id, left,
+                     "one write unanswered" if unanswered else "every write answered")
+        return {"status": "failed", "reason": "rollback_incomplete",
+                "steps_applied": max(self.applied if left else 0, 1),        # how many changes may still be there
+                **({"unanswered": True} if unanswered else {})}
 
     def _rollback(self) -> int:
         left = 0
+        if self._undo:
+            self.g.undoing()
         for undo in reversed(self._undo):
             try:
                 undo()

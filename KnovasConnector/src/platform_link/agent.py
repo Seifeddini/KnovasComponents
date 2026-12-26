@@ -165,12 +165,16 @@ class Agent:
         else:
             self.client.command_done(cid, "refused")
 
+    def after_heartbeat(self) -> None:
+        """What a pause changes besides the runs (behind Knovas Link: the continuous sync)."""
+
     def tick(self) -> None:
         """One heartbeat, its commands, and a scheduled dry run when one is due."""
         lag = int((self.now() - self.last_run).total_seconds()) if self.last_run else None
         answer = self.client.heartbeat(state="degraded" if self.open_errors else "online", lag_seconds=lag,
                                        open_errors=self.open_errors, capabilities=CAPABILITIES)
         self.paused = bool(answer.get("paused"))
+        self.after_heartbeat()
         for command in answer.get("commands") or []:
             self.handle(command)
         if self._ticks % CHECK_EVERY_TICKS == 0:

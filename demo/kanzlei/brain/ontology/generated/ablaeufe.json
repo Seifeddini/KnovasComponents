@@ -1,0 +1,607 @@
+{
+ "version": 1,
+ "source": "ontology/ablaeufe.yaml",
+ "processes": [
+  {
+   "key": "PROC-morgenbrief",
+   "name": "Morgenbrief",
+   "description": "Jede Person findet am Morgen eine kurze Übersicht über ihren Tag vor: Fristen und Termine, was in ihren Akten nach den Weisungen fehlt und was auffällt. Der Brief hält nur fest, was die Person selbst sehen darf, und nennt zu jeder Aussage die Akte, aus der sie stammt.",
+   "owner_role": "Partner",
+   "runnable": true,
+   "weisung": "",
+   "ausloeser": "Startet von selbst an jedem Arbeitstag um 07:00 Uhr, für jede Person einzeln.",
+   "trigger": {
+    "art": "zeitplan",
+    "tage": [
+     "Mo",
+     "Di",
+     "Mi",
+     "Do",
+     "Fr"
+    ],
+    "zeit": "07:00",
+    "zeitzone": "Europe/Zurich",
+    "fuer": "jede Person"
+   },
+   "auftrag": "Schreibe den Morgenbrief für die genannte Person, auf Deutsch, höchstens eine Bildschirmseite, ohne Einleitung.\nSprich die Person mit «Sie» an. Erste Zeile: «Morgenbrief <Datum>, <Name der Person>».\nLies alles aus dem Brain der Quarzfels Advokatur und erfinde nichts. Geh so vor:\n1. Finde den Mitarbeiter-Eintrag der Person (Typ Mitarbeiter, Feld kuerzel) und ihre Rolle.\n2. «Fristen»: ihre unerledigten Fristen (Typ Frist, Beziehung verantwortlich, erledigt = nein) der nächsten\n   zehn Tage und die verpassten der letzten 14 Tage, nach Datum, je mit Akte und Fristart; ältere\n   verpasste nur als Zahl. Sekretariat: die Fristen aller.\n3. «Termine»: ihre Termine (Typ Termin, Beziehung teilnehmer) von heute und morgen.\n4. «Fehlt nach Weisung»: offene Akten, die sie führt (verantwortlich, sachbearbeitung) und die in der Mandatsannahme\n   (annahme_schritt) nicht «Angenommen» sind, mit dem fehlenden Beleg; höchstens fünf, die jüngsten zuerst.\n5. «Fällt auf»: höchstens drei Punkte, etwa gemahnte Rechnungen, nicht verrechnete Leistungen über\n   CHF 5'000 in einer Akte, oder eine Frist ohne Wiedervorlage (kontroll_schritt).\n6. Schliesse mit «Vorschlag für heute»: ein bis drei Dinge, die Knovas vorbereiten kann, je mit dem Namen des\n   Ablaufs (Typ Process), der dafür gilt.\nNenne Akten mit Aktenzeichen und Bezeichnung. Leerer Abschnitt: «Nichts». Was null ist oder nicht zutrifft, erwähnst du nicht.\nArbeite zügig: lies Listen mit einem Aufruf und Filter (list_nodes, related), nicht Knoten für Knoten,\nhöchstens 15 Mal aus dem Brain. Jede Tabelle hat höchstens fünf Zeilen, den Rest nennst du als Zahl.\nSpeichere den Brief mit save_artifact unter dem Titel «Morgenbrief <Datum>» mit dem Datum aus der ersten\nZeile dieses Auftrags. Hake alle Punkte der Checkliste ab. Gib danach denselben Brief vollständig als\nErgebnis zurück, ohne weiteren Text davor oder danach.",
+   "steps": [
+    {
+     "id": "lesen",
+     "key": "STEP-morgenbrief-lesen",
+     "order": 1,
+     "name": "Tag der Person aus dem Brain lesen",
+     "description": "Fristen, Termine und Akten der Person lesen, nur was sie selbst sehen darf.",
+     "owner_role": "Partner",
+     "performer": "agent",
+     "effect": "internal",
+     "produces": "",
+     "resting": false
+    },
+    {
+     "id": "pruefen",
+     "key": "STEP-morgenbrief-pruefen",
+     "order": 2,
+     "name": "Gegen die Weisungen prüfen",
+     "description": "In den Akten der Person heraussuchen, was nach den Weisungen 1 bis 5 fehlt oder überfällig ist.",
+     "owner_role": "Partner",
+     "performer": "agent",
+     "effect": "internal",
+     "produces": "",
+     "resting": false
+    },
+    {
+     "id": "schreiben",
+     "key": "STEP-morgenbrief-schreiben",
+     "order": 3,
+     "name": "Morgenbrief schreiben",
+     "description": "Den Brief als Dokument ablegen, jede Aussage mit ihrer Akte.",
+     "owner_role": "Partner",
+     "performer": "agent",
+     "effect": "internal",
+     "produces": "Artefakt «Morgenbrief <Datum>»",
+     "resting": false
+    },
+    {
+     "id": "gelesen",
+     "key": "STEP-morgenbrief-gelesen",
+     "order": 4,
+     "name": "Gelesen",
+     "description": "Die Person liest den Brief und entscheidet, was sie Knovas davon vorbereiten lässt.",
+     "owner_role": "Partner",
+     "performer": "person",
+     "effect": "internal",
+     "produces": "",
+     "resting": true
+    }
+   ],
+   "transitions": [
+    {
+     "from": "lesen",
+     "to": "pruefen"
+    },
+    {
+     "from": "pruefen",
+     "to": "schreiben"
+    },
+    {
+     "from": "schreiben",
+     "to": "gelesen"
+    }
+   ],
+   "final": [
+    "gelesen"
+   ]
+  },
+  {
+   "key": "PROC-mandat-eroeffnen",
+   "name": "Neues Mandat eröffnen",
+   "description": "Kein Mandat wird bearbeitet, bevor Konflikte geprüft, die Vertragspartei identifiziert und das Honorar vereinbart ist. Knovas prüft die Konflikte gegen alle Parteien der Kanzlei und bereitet Mandatsvereinbarung, Vollmacht und Kostenvorschuss vor; ein Partner entscheidet über die Annahme.",
+   "owner_role": "Partner",
+   "runnable": true,
+   "weisung": "Weisung 1: Mandatsannahme",
+   "ausloeser": "Auf Zuruf, wenn eine neue Anfrage kommt.",
+   "trigger": {
+    "art": "ereignis",
+    "wenn": "Anfrage für ein neues Mandat"
+   },
+   "auftrag": "Bereite die Annahme des genannten Mandats vor. Prüfe alle genannten Parteien gegen das Brain: war die Kanzlei\nfür oder gegen sie tätig (Beziehungen mandant, gegenpartei, vertreten_gegen), gibt es Adressen mit gleichem\nNamen (moeglicherweise_identisch)? Schreibe das Ergebnis der Konfliktprüfung mit jeder Akte als Fundstelle.\nEntwirf dann Mandatsvereinbarung, Vollmacht und die Rechnung für den Kostenvorschuss nach vergleichbaren Akten\ndesselben Rechtsgebiets. Lege alles als Artefakt ab. Eröffne und versende nichts.\nRegeln: Sprich die Person mit «Sie» an. Nenne Menschen, Kunden, Akten und Abläufe beim Namen, nie mit Schlüsseln, Feld- oder Beziehungsnamen, auch nicht in Dokumenten. Bearbeite nur, was die fragende Person führt oder bearbeitet, wenn sie nichts anderes sagt. Die Checkliste sind die Schritte dieses Ablaufs: markiere jeden Schritt, wenn er beginnt und wenn er erledigt ist. Ein Schritt, den eine Person freigeben muss, bleibt offen, bis sie es getan hat: sag im Ergebnis, was auf ihre Freigabe wartet. Quellen stehen nur in finish(sources), beim Namen; im Text steht keine Zeile «Quellen».",
+   "steps": [
+    {
+     "id": "konfliktpruefung",
+     "key": "STEP-mandat-eroeffnen-konfliktpruefung",
+     "order": 1,
+     "name": "Konfliktprüfung",
+     "description": "Alle Parteien gegen sämtliche Akten der Kanzlei prüfen, auch Adressen mit gleichem Namen.",
+     "owner_role": "Partner",
+     "performer": "agent",
+     "effect": "internal",
+     "produces": "Ergebnis der Konfliktprüfung (KP) mit den gefundenen Akten",
+     "resting": false
+    },
+    {
+     "id": "entscheid",
+     "key": "STEP-mandat-eroeffnen-entscheid",
+     "order": 2,
+     "name": "Entscheid über die Annahme",
+     "description": "Der verantwortliche Partner entscheidet anhand der Konfliktprüfung, ob die Kanzlei das Mandat annimmt.",
+     "owner_role": "Partner",
+     "performer": "person",
+     "effect": "internal",
+     "produces": "",
+     "resting": false
+    },
+    {
+     "id": "mandatsvereinbarung",
+     "key": "STEP-mandat-eroeffnen-mandatsvereinbarung",
+     "order": 3,
+     "name": "Mandatsvereinbarung und Vollmacht entwerfen",
+     "description": "Mandatsvereinbarung mit Honoraransatz und die Vollmacht nach Vorlage entwerfen.",
+     "owner_role": "Anwalt",
+     "performer": "agent_confirmed",
+     "effect": "internal",
+     "produces": "Entwürfe von Mandatsvereinbarung (MV) und Vollmacht (VM)",
+     "resting": false
+    },
+    {
+     "id": "unterschrift",
+     "key": "STEP-mandat-eroeffnen-unterschrift",
+     "order": 4,
+     "name": "Unterzeichnen lassen",
+     "description": "Mandatsvereinbarung und Vollmacht der Mandantschaft senden und unterzeichnet zurückerhalten.",
+     "owner_role": "Anwalt",
+     "performer": "person",
+     "effect": "external",
+     "produces": "",
+     "resting": false
+    },
+    {
+     "id": "kostenvorschuss",
+     "key": "STEP-mandat-eroeffnen-kostenvorschuss",
+     "order": 5,
+     "name": "Kostenvorschuss in Rechnung stellen",
+     "description": "Den Kostenvorschuss in Rechnung stellen; Arbeit über die Erstberatung hinaus erst nach Eingang.",
+     "owner_role": "Sekretariat",
+     "performer": "agent_confirmed",
+     "effect": "external",
+     "produces": "",
+     "resting": false
+    },
+    {
+     "id": "akte",
+     "key": "STEP-mandat-eroeffnen-akte",
+     "order": 6,
+     "name": "Akte eröffnen",
+     "description": "Die Akte in der Praxissoftware eröffnen und die Belege ablegen.",
+     "owner_role": "Sekretariat",
+     "performer": "person",
+     "effect": "internal",
+     "produces": "",
+     "resting": false
+    },
+    {
+     "id": "angenommen",
+     "key": "STEP-mandat-eroeffnen-angenommen",
+     "order": 7,
+     "name": "Angenommen",
+     "description": "Alle Belege der Weisung 1 liegen in der Akte.",
+     "owner_role": "Partner",
+     "performer": "person",
+     "effect": "internal",
+     "produces": "",
+     "resting": true
+    }
+   ],
+   "transitions": [
+    {
+     "from": "konfliktpruefung",
+     "to": "entscheid"
+    },
+    {
+     "from": "entscheid",
+     "to": "mandatsvereinbarung"
+    },
+    {
+     "from": "mandatsvereinbarung",
+     "to": "unterschrift"
+    },
+    {
+     "from": "unterschrift",
+     "to": "kostenvorschuss"
+    },
+    {
+     "from": "kostenvorschuss",
+     "to": "akte"
+    },
+    {
+     "from": "akte",
+     "to": "angenommen"
+    }
+   ],
+   "final": [
+    "angenommen"
+   ]
+  },
+  {
+   "key": "PROC-fristeingang",
+   "name": "Frist aus dem Posteingang erfassen",
+   "description": "Keine Frist wird verpasst. Jede Frist wird am Tag des Eingangs mit Art, Datum und verantwortlicher Person erfasst und die Wiedervorlage fünf Arbeitstage vor Ablauf gesetzt. Knovas liest die Frist aus dem Schriftstück und rechnet sie mit den Gerichtsferien; das Sekretariat bestätigt.",
+   "owner_role": "Sekretariat",
+   "runnable": true,
+   "weisung": "Weisung 2: Fristenkontrolle",
+   "ausloeser": "Startet, wenn ein Schriftstück mit einer Frist in eine Akte abgelegt wird.",
+   "trigger": {
+    "art": "ereignis",
+    "wenn": "Neues Dokument eines Gerichts oder einer Behörde in einer Akte"
+   },
+   "auftrag": "Lies das genannte Schriftstück und die Akte dazu. Nenne Art und Dauer der Frist, das Datum der Zustellung und\ndas berechnete Fristende, mit Gerichtsferien, und die Wiedervorlage fünf Arbeitstage davor. Nenne die\nverantwortliche Person der Akte. Zeige die Rechnung Schritt für Schritt. Trage nichts ein.\nRegeln: Sprich die Person mit «Sie» an. Nenne Menschen, Kunden, Akten und Abläufe beim Namen, nie mit Schlüsseln, Feld- oder Beziehungsnamen, auch nicht in Dokumenten. Bearbeite nur, was die fragende Person führt oder bearbeitet, wenn sie nichts anderes sagt. Die Checkliste sind die Schritte dieses Ablaufs: markiere jeden Schritt, wenn er beginnt und wenn er erledigt ist. Ein Schritt, den eine Person freigeben muss, bleibt offen, bis sie es getan hat: sag im Ergebnis, was auf ihre Freigabe wartet. Quellen stehen nur in finish(sources), beim Namen; im Text steht keine Zeile «Quellen».",
+   "steps": [
+    {
+     "id": "lesen",
+     "key": "STEP-fristeingang-lesen",
+     "order": 1,
+     "name": "Frist aus dem Schriftstück lesen",
+     "description": "Art und Dauer der Frist und das Datum der Zustellung aus dem Schriftstück lesen.",
+     "owner_role": "Sekretariat",
+     "performer": "agent",
+     "effect": "internal",
+     "produces": "",
+     "resting": false
+    },
+    {
+     "id": "berechnen",
+     "key": "STEP-fristeingang-berechnen",
+     "order": 2,
+     "name": "Fristende und Wiedervorlage berechnen",
+     "description": "Das Fristende mit den Gerichtsferien berechnen; Wiedervorlage fünf Arbeitstage davor.",
+     "owner_role": "Sekretariat",
+     "performer": "agent",
+     "effect": "internal",
+     "produces": "Berechnung der Frist, Schritt für Schritt",
+     "resting": false
+    },
+    {
+     "id": "bestaetigen",
+     "key": "STEP-fristeingang-bestaetigen",
+     "order": 3,
+     "name": "Bestätigung durch das Sekretariat",
+     "description": "Das Sekretariat prüft die Berechnung gegen das Schriftstück.",
+     "owner_role": "Sekretariat",
+     "performer": "person",
+     "effect": "internal",
+     "produces": "",
+     "resting": false
+    },
+    {
+     "id": "eintragen",
+     "key": "STEP-fristeingang-eintragen",
+     "order": 4,
+     "name": "Frist und Wiedervorlage eintragen",
+     "description": "Frist mit Art, Datum und verantwortlicher Person in der Fristenkontrolle eintragen, Wiedervorlage setzen.",
+     "owner_role": "Sekretariat",
+     "performer": "agent_confirmed",
+     "effect": "internal",
+     "produces": "",
+     "resting": false
+    },
+    {
+     "id": "ueberwacht",
+     "key": "STEP-fristeingang-ueberwacht",
+     "order": 5,
+     "name": "Überwacht",
+     "description": "Die Frist steht in der Pendenzenliste der Akte, die Wiedervorlage ist gesetzt.",
+     "owner_role": "Sekretariat",
+     "performer": "person",
+     "effect": "internal",
+     "produces": "",
+     "resting": true
+    }
+   ],
+   "transitions": [
+    {
+     "from": "lesen",
+     "to": "berechnen"
+    },
+    {
+     "from": "berechnen",
+     "to": "bestaetigen"
+    },
+    {
+     "from": "bestaetigen",
+     "to": "eintragen"
+    },
+    {
+     "from": "eintragen",
+     "to": "ueberwacht"
+    }
+   ],
+   "final": [
+    "ueberwacht"
+   ]
+  },
+  {
+   "key": "PROC-mandantenanfrage",
+   "name": "Mandantenanfrage beantworten",
+   "description": "Fragt die Mandantschaft nach dem Stand, liegt am Morgen ein Antwortentwurf bereit: der Stand der Akte, die nächste Frist und der nächste Schritt, je mit der Fundstelle. Verschickt wird erst, wenn die Anwältin oder der Anwalt den Entwurf gelesen hat.",
+   "owner_role": "Anwalt",
+   "runnable": true,
+   "weisung": "",
+   "ausloeser": "Startet, wenn eine E-Mail der Mandantschaft zu einer Akte eingeht.",
+   "trigger": {
+    "art": "ereignis",
+    "wenn": "E-Mail der Mandantschaft zu einer offenen Akte"
+   },
+   "auftrag": "Lies die genannte Anfrage und die Akte dazu: die letzten Dokumente, die offenen Fristen, den nächsten Termin.\nEntwirf eine Antwort in der Sprache und Anrede der Mandantschaft, höchstens 150 Wörter, mit dem Stand und dem\nnächsten Schritt. Nenne darunter für die Anwältin oder den Anwalt jede Fundstelle. Lege den Entwurf als\nArtefakt ab. Verschicke nichts.\nRegeln: Sprich die Person mit «Sie» an. Nenne Menschen, Kunden, Akten und Abläufe beim Namen, nie mit Schlüsseln, Feld- oder Beziehungsnamen, auch nicht in Dokumenten. Bearbeite nur, was die fragende Person führt oder bearbeitet, wenn sie nichts anderes sagt. Die Checkliste sind die Schritte dieses Ablaufs: markiere jeden Schritt, wenn er beginnt und wenn er erledigt ist. Ein Schritt, den eine Person freigeben muss, bleibt offen, bis sie es getan hat: sag im Ergebnis, was auf ihre Freigabe wartet. Quellen stehen nur in finish(sources), beim Namen; im Text steht keine Zeile «Quellen».",
+   "steps": [
+    {
+     "id": "akte",
+     "key": "STEP-mandantenanfrage-akte",
+     "order": 1,
+     "name": "Stand der Akte lesen",
+     "description": "Die letzten Dokumente, offenen Fristen und Termine der Akte lesen.",
+     "owner_role": "Anwalt",
+     "performer": "agent",
+     "effect": "internal",
+     "produces": "",
+     "resting": false
+    },
+    {
+     "id": "entwurf",
+     "key": "STEP-mandantenanfrage-entwurf",
+     "order": 2,
+     "name": "Antwort entwerfen",
+     "description": "Die Antwort an die Mandantschaft entwerfen, mit den Fundstellen für die Anwältin oder den Anwalt.",
+     "owner_role": "Anwalt",
+     "performer": "agent",
+     "effect": "internal",
+     "produces": "Antwortentwurf mit Fundstellen",
+     "resting": false
+    },
+    {
+     "id": "durchsicht",
+     "key": "STEP-mandantenanfrage-durchsicht",
+     "order": 3,
+     "name": "Durchsicht",
+     "description": "Die Anwältin oder der Anwalt liest den Entwurf und ändert ihn, wo nötig.",
+     "owner_role": "Anwalt",
+     "performer": "person",
+     "effect": "internal",
+     "produces": "",
+     "resting": false
+    },
+    {
+     "id": "versand",
+     "key": "STEP-mandantenanfrage-versand",
+     "order": 4,
+     "name": "Antwort senden",
+     "description": "Die Antwort geht an die Mandantschaft; eine Kopie wird in die Akte abgelegt.",
+     "owner_role": "Anwalt",
+     "performer": "agent_confirmed",
+     "effect": "external",
+     "produces": "",
+     "resting": false
+    },
+    {
+     "id": "beantwortet",
+     "key": "STEP-mandantenanfrage-beantwortet",
+     "order": 5,
+     "name": "Beantwortet",
+     "description": "Die Antwort ist verschickt und liegt in der Akte.",
+     "owner_role": "Anwalt",
+     "performer": "person",
+     "effect": "internal",
+     "produces": "",
+     "resting": true
+    }
+   ],
+   "transitions": [
+    {
+     "from": "akte",
+     "to": "entwurf"
+    },
+    {
+     "from": "entwurf",
+     "to": "durchsicht"
+    },
+    {
+     "from": "durchsicht",
+     "to": "versand"
+    },
+    {
+     "from": "versand",
+     "to": "beantwortet"
+    }
+   ],
+   "final": [
+    "beantwortet"
+   ]
+  },
+  {
+   "key": "PROC-honorarnote-vorbereiten",
+   "name": "Honorarnote vorbereiten",
+   "description": "Leistungen werden regelmässig verrechnet. Knovas stellt pro Akte die nicht verrechneten Leistungen zusammen und entwirft die Honorarnote; der verantwortliche Anwalt gibt sie frei, bevor sie die Kanzlei verlässt.",
+   "owner_role": "Sekretariat",
+   "runnable": true,
+   "weisung": "Weisung 4: Fakturierung",
+   "ausloeser": "Startet am ersten Arbeitstag jedes Monats für Akten mit nicht verrechneten Leistungen.",
+   "trigger": {
+    "art": "zeitplan",
+    "tage": [
+     "Mo",
+     "Di",
+     "Mi",
+     "Do",
+     "Fr"
+    ],
+    "zeit": "07:00",
+    "zeitzone": "Europe/Zurich",
+    "fuer": "Sekretariat",
+    "hinweis": "nur am ersten Arbeitstag des Monats"
+   },
+   "auftrag": "Liste die offenen Akten mit nicht verrechneten Leistungen (nicht_verrechnet_chf), die grössten zuerst, je mit\nverantwortlicher Person, letzter Leistung und Honorarform. Entwirf die Honorarnote für die genannte Akte; ist\nkeine genannt, ohne Rückfrage für die mit dem grössten Betrag. Lege Liste und Entwurf als Artefakt ab.\nVerschicke nichts.\nRegeln: Sprich die Person mit «Sie» an. Nenne Menschen, Kunden, Akten und Abläufe beim Namen, nie mit Schlüsseln, Feld- oder Beziehungsnamen, auch nicht in Dokumenten. Bearbeite nur, was die fragende Person führt oder bearbeitet, wenn sie nichts anderes sagt. Die Checkliste sind die Schritte dieses Ablaufs: markiere jeden Schritt, wenn er beginnt und wenn er erledigt ist. Ein Schritt, den eine Person freigeben muss, bleibt offen, bis sie es getan hat: sag im Ergebnis, was auf ihre Freigabe wartet. Quellen stehen nur in finish(sources), beim Namen; im Text steht keine Zeile «Quellen».",
+   "steps": [
+    {
+     "id": "leistungen",
+     "key": "STEP-honorarnote-vorbereiten-leistungen",
+     "order": 1,
+     "name": "Nicht verrechnete Leistungen zusammenstellen",
+     "description": "Pro Akte die erfassten, noch nicht verrechneten Leistungen und Auslagen zusammenstellen.",
+     "owner_role": "Sekretariat",
+     "performer": "agent",
+     "effect": "internal",
+     "produces": "Liste der Akten mit nicht verrechneten Leistungen",
+     "resting": false
+    },
+    {
+     "id": "entwurf",
+     "key": "STEP-honorarnote-vorbereiten-entwurf",
+     "order": 2,
+     "name": "Honorarnote entwerfen",
+     "description": "Die Honorarnote nach Honorarform und Honoraransatz der Akte entwerfen.",
+     "owner_role": "Sekretariat",
+     "performer": "agent",
+     "effect": "internal",
+     "produces": "Entwurf der Honorarnote",
+     "resting": false
+    },
+    {
+     "id": "freigabe",
+     "key": "STEP-honorarnote-vorbereiten-freigabe",
+     "order": 3,
+     "name": "Freigabe durch den verantwortlichen Anwalt",
+     "description": "Der verantwortliche Anwalt prüft Leistungen und Betrag und gibt frei.",
+     "owner_role": "Anwalt",
+     "performer": "person",
+     "effect": "internal",
+     "produces": "",
+     "resting": false
+    },
+    {
+     "id": "versand",
+     "key": "STEP-honorarnote-vorbereiten-versand",
+     "order": 4,
+     "name": "Honorarnote senden",
+     "description": "Die Honorarnote geht an die Mandantschaft; sie wird in der Praxissoftware verbucht.",
+     "owner_role": "Sekretariat",
+     "performer": "agent_confirmed",
+     "effect": "external",
+     "produces": "",
+     "resting": false
+    },
+    {
+     "id": "verrechnet",
+     "key": "STEP-honorarnote-vorbereiten-verrechnet",
+     "order": 5,
+     "name": "Verrechnet",
+     "description": "Die Honorarnote ist verschickt und verbucht.",
+     "owner_role": "Sekretariat",
+     "performer": "person",
+     "effect": "internal",
+     "produces": "",
+     "resting": true
+    }
+   ],
+   "transitions": [
+    {
+     "from": "leistungen",
+     "to": "entwurf"
+    },
+    {
+     "from": "entwurf",
+     "to": "freigabe"
+    },
+    {
+     "from": "freigabe",
+     "to": "versand"
+    },
+    {
+     "from": "versand",
+     "to": "verrechnet"
+    }
+   ],
+   "final": [
+    "verrechnet"
+   ]
+  },
+  {
+   "key": "PROC-eintritt-mitarbeitende",
+   "name": "Eintritt neue Mitarbeiterin oder neuer Mitarbeiter",
+   "description": "Wer neu anfängt, hat am ersten Tag ein Konto, die richtigen Zugriffe und eine Liste der Akten, in die er oder sie eingeführt wird. Zugriffe folgen der Rolle; Sperrakten und Informationsschranken bleiben gewahrt.",
+   "owner_role": "Sekretariat",
+   "runnable": true,
+   "weisung": "",
+   "ausloeser": "Auf Zuruf, sobald das Eintrittsdatum feststeht.",
+   "trigger": {
+    "art": "ereignis",
+    "wenn": "Eintrittsdatum steht fest"
+   },
+   "auftrag": "Bereite den Eintritt der genannten Person vor: schlage nach ihrer Rolle die Zugriffsgruppen vor (wie bei den\nPersonen mit derselben Rolle), nenne Sperrakten und Informationsschranken, die sie nicht betreffen dürfen,\nund schreibe den Plan für die erste Woche. Lege alles als Artefakt ab. Richte nichts selbst ein.\nRegeln: Sprich die Person mit «Sie» an. Nenne Menschen, Kunden, Akten und Abläufe beim Namen, nie mit Schlüsseln, Feld- oder Beziehungsnamen, auch nicht in Dokumenten. Bearbeite nur, was die fragende Person führt oder bearbeitet, wenn sie nichts anderes sagt. Die Checkliste sind die Schritte dieses Ablaufs: markiere jeden Schritt, wenn er beginnt und wenn er erledigt ist. Ein Schritt, den eine Person freigeben muss, bleibt offen, bis sie es getan hat: sag im Ergebnis, was auf ihre Freigabe wartet. Quellen stehen nur in finish(sources), beim Namen; im Text steht keine Zeile «Quellen».",
+   "steps": [
+    {
+     "id": "plan",
+     "key": "STEP-eintritt-mitarbeitende-plan",
+     "order": 1,
+     "name": "Zugriffe und erste Woche vorschlagen",
+     "description": "Zugriffsgruppen nach der Rolle vorschlagen, Schranken prüfen und den Plan der ersten Woche schreiben.",
+     "owner_role": "Sekretariat",
+     "performer": "agent",
+     "effect": "internal",
+     "produces": "Vorschlag der Zugriffe und Wochenplan",
+     "resting": false
+    },
+    {
+     "id": "freigabe",
+     "key": "STEP-eintritt-mitarbeitende-freigabe",
+     "order": 2,
+     "name": "Freigabe durch einen Partner",
+     "description": "Ein Partner bestätigt Rolle und Zugriffe.",
+     "owner_role": "Partner",
+     "performer": "person",
+     "effect": "internal",
+     "produces": "",
+     "resting": false
+    },
+    {
+     "id": "konto",
+     "key": "STEP-eintritt-mitarbeitende-konto",
+     "order": 3,
+     "name": "Konto und Zugriffe einrichten",
+     "description": "Konto anlegen und den bestätigten Gruppen zuweisen.",
+     "owner_role": "Sekretariat",
+     "performer": "agent_confirmed",
+     "effect": "internal",
+     "produces": "",
+     "resting": false
+    },
+    {
+     "id": "begruessung",
+     "key": "STEP-eintritt-mitarbeitende-begruessung",
+     "order": 4,
+     "name": "Begrüssung",
+     "description": "Am ersten Tag begrüssen, Arbeitsplatz und Akten zeigen.",
+     "owner_role": "Sekretariat",
+     "performer": "person",
+     "effect": "internal",
+     "produces": "",
+     "resting": true
+    }
+   ],
+   "transitions": [
+    {
+     "from": "plan",
+     "to": "freigabe"
+    },
+    {
+     "from": "freigabe",
+     "to": "konto"
+    },
+    {
+     "from": "konto",
+     "to": "begruessung"
+    }
+   ],
+   "final": [
+    "begruessung"
+   ]
+  }
+ ]
+}

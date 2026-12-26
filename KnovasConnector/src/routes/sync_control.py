@@ -1,3 +1,6 @@
+import logging
+import sqlite3
+
 from flask import Blueprint, jsonify, request
 
 from auth.knovas_verify_client import require_operator_or_tenant_admin, require_same_origin
@@ -22,6 +25,7 @@ from sync.sync_scheduler import (
 )
 from util.schema import validate, validate_sync_request
 
+logger = logging.getLogger(__name__)
 sync_control_bp = Blueprint("sync_control", __name__)
 
 _RC_DECORATORS = (
@@ -90,6 +94,21 @@ def sync_status():
     from sync.deletion_guard import HeldRemovals
 
     status["removals_held"] = HeldRemovals().status()
+    # The Builder's «Indexierung» (SS-1718 IX2): six hours of throughput and why documents are not in Knovas.
+    # Counts and durations only, never a path.
+    from sync import component_metrics
+
+    status["throughput"] = component_metrics.snapshot(_stored_uploads())
+    # Read-only and with a short lock wait: a cycle that is writing never makes the status wait (20 Dec 2026: the
+    # Builder saw «antwortet nicht» right after a push, while the new cycle held the state file).
+    reasons_store = SyncStateStore(read_only=True)
+    try:
+        status["not_indexed"] = reasons_store.not_indexed_counts()
+    except sqlite3.OperationalError as exc:
+        logger.info("Sync status: reasons not readable now (%s)", type(exc).__name__)
+        status["not_indexed"] = None
+    finally:
+        reasons_store.close()
     if request.args.get("live") == "1":
         body = load_last_sync_body()
         if body:
@@ -127,6 +146,46 @@ def sync_status():
                     "deep_scan_required_for_full_inventory": True,
                 }
     return jsonify(status), 200
+
+
+@sync_control_bp.route("/sync/document", methods=["GET"])
+@_apply_decorators
+def sync_document():
+    """Find a file (SS-1718 IX2, «Datei finden»): tracked documents whose path contains ``q``, at most 20, with what
+    the sync state knows about each. For the asking administrator only: the text and the paths are never logged."""
+    text = str(request.args.get("q") or "").strip()
+    if len(text) < 2:
+        return jsonify({"error": "Mindestens zwei Zeichen.", "status": "error"}), 400
+    store = SyncStateStore(read_only=True)
+    try:
+        found = store.find_documents(text[:200], limit=20)
+    except sqlite3.OperationalError:
+        return jsonify({"error": "Die Liste ist gerade nicht lesbar, ein Lauf schreibt. Gleich noch einmal.",
+                        "status": "busy"}), 503
+    finally:
+        store.close()
+    return jsonify({"documents": found, "limited": len(found) >= 20}), 200
+
+
+def _stored_uploads():
+    """The uploads of today and the last six hours from the state file, so «Tempo» survives a restart; None when
+    the file is busy or missing (memory alone then)."""
+    from datetime import datetime, timedelta, timezone
+
+    from sync.component_metrics import WINDOW_MINUTES
+
+    now = datetime.now(timezone.utc)
+    since = min(now - timedelta(minutes=WINDOW_MINUTES), now.replace(hour=0, minute=0, second=0, microsecond=0))
+    try:
+        store = SyncStateStore(read_only=True)
+    except sqlite3.OperationalError:
+        return None
+    try:
+        return store.uploads_by_minute(since.isoformat().replace("+00:00", "Z"))
+    except sqlite3.OperationalError:
+        return None
+    finally:
+        store.close()
 
 
 @sync_control_bp.route("/sync/removals/approve", methods=["POST"])

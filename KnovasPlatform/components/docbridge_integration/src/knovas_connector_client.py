@@ -273,8 +273,18 @@ class KnovasConnectorClient:
             requeued = 0
         return {"requeued": requeued}
 
+    def find_document(self, text: str) -> dict:
+        """«Datei finden» (SS-1718 IX2): tracked documents whose path contains ``text``. An older Connector answers
+        404: KnovasConnectorError with ``status == 404``."""
+        return self._call("GET", "/sync/document", query={"q": text})
+
     def start(self) -> dict:
         return self._call("POST", "/sync/start", body={})
+
+    def approve_removals(self, count: int) -> dict:
+        """The deletion guard's held removals (SS-1184, GI-CONN-02), approved for exactly ``count``, the held count
+        the person saw. The Connector answers 409 when the set changed meanwhile."""
+        return self._call("POST", "/sync/removals/approve", body={"count": int(count)})
 
     def stop(self) -> dict:
         return self._call("POST", "/sync/stop", body={})

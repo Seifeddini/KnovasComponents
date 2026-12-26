@@ -7,6 +7,10 @@ principal token; with nobody signed in it refuses), keeps the e-mail -> key map 
 person may see never answers another's lookup) and answers only a unique match: two Persons with one address, or one
 key on two Persons, or none, is no person, and the page says so. Rejected facts count for nothing. A Brain that cannot
 be read is not asked again for 30 seconds: the last map is used meanwhile, or the lookup fails at once.
+
+The Brain admits a company's reads at a rate, and a facts batch counts as one read per node it names. A read the
+Brain refuses for that (429) is no failure here: ``_patient`` asks again a second later, and ``_facts`` names fewer
+nodes per batch (``PACED_BATCH``, and keeps to that for ``PACED_SECONDS``), for ``RATE_PATIENCE_SECONDS`` at most.
 """
 from __future__ import annotations
 
@@ -23,6 +27,16 @@ FAILURE_BACKOFF_SECONDS = 30.0
 MAX_READERS = 256
 PERSON_TYPE = "Person"
 PROJECT_TYPE = "Project"
+BATCH = 500                    # what one facts batch may name
+PACED_BATCH = 20               # after a refusal for rate: what the standard plan refills in a second
+SMALLEST_BATCH = 10
+PACED_SECONDS = 600.0          # how long batches stay small after a refusal
+RATE_REFUSED = 429
+RATE_WAIT_SECONDS = 1.0        # the Brain's own Retry-After is a whole number of seconds, at least 1
+RATE_PATIENCE_SECONDS = 6.0    # per read; after that the read fails as before
+_clock = time.monotonic
+_sleep = time.sleep
+_paced_until = 0.0             # one Platform serves one company, so one memory is enough
 
 
 def _open_facts(facts: Any, names: Optional[Dict[str, str]] = None) -> Dict[str, str]:
@@ -43,11 +57,30 @@ def _id(node: Dict[str, Any]) -> str:
     return str(node.get("id") or node.get("node_id") or "")
 
 
+def _patient(read: Callable[[], Any]) -> Any:
+    """``read()``; refused for rate (an error whose ``status`` is 429), it is asked again a second later while the
+    patience lasts. Every other error, and the last refusal, is raised as it came."""
+    give_up = _clock() + RATE_PATIENCE_SECONDS
+    while True:
+        try:
+            return read()
+        except Exception as exc:  # noqa: BLE001 - told apart by its status, raised again unless it is the rate
+            if getattr(exc, "status", None) != RATE_REFUSED or _clock() + RATE_WAIT_SECONDS > give_up:
+                raise
+        _sleep(RATE_WAIT_SECONDS)
+
+
 def _type_id(client: Any, name: str) -> Optional[str]:
-    for t in client.graph_node_types() or []:
+    for t in _patient(client.graph_node_types) or []:
         if isinstance(t, dict) and str(t.get("name") or "") == name:
             return str(t.get("id") or t.get("node_type_id") or "") or None
     return None
+
+
+def _nodes_of(client: Any, type_id: str) -> List[Dict[str, Any]]:
+    """Every node of one type the principal in force may see (one read, whatever their number)."""
+    return [n for n in _patient(lambda: client.graph_nodes(node_type_id=type_id)) or []
+            if isinstance(n, dict) and _id(n)]
 
 
 def _attribute_names(client: Any, type_id: Optional[str]) -> Dict[str, str]:
@@ -61,16 +94,35 @@ def _attribute_names(client: Any, type_id: Optional[str]) -> Dict[str, str]:
 
 
 def _facts(client: Any, ids: List[str], type_id: Optional[str] = None) -> Dict[str, Dict[str, str]]:
+    """The open facts of ``ids``, by node. A batch the Brain refuses for rate is asked again with fewer nodes, then
+    a second later, for ``RATE_PATIENCE_SECONDS`` at most per batch; any other refusal raises LookupError at once."""
+    global _paced_until
     out: Dict[str, Dict[str, str]] = {}
     names = _attribute_names(client, type_id)
-    for start in range(0, len(ids), 500):
-        status, payload = client.graph_facts_batch(ids[start:start + 500])
+    size = PACED_BATCH if _clock() < _paced_until else BATCH
+    give_up = _clock() + RATE_PATIENCE_SECONDS
+    start = 0
+    while start < len(ids):
+        chunk = ids[start:start + size]
+        status, payload = client.graph_facts_batch(chunk)
+        if status == RATE_REFUSED:
+            _paced_until = _clock() + PACED_SECONDS
+            if len(chunk) > PACED_BATCH:           # first ask for less: a smaller batch often passes at once
+                size = PACED_BATCH
+                continue
+            if _clock() + RATE_WAIT_SECONDS > give_up:
+                raise LookupError(f"facts unreadable ({status})")
+            _sleep(RATE_WAIT_SECONDS)
+            size = SMALLEST_BATCH
+            continue
         if status >= 400 or not isinstance(payload, dict):
             raise LookupError(f"facts unreadable ({status})")
         data = payload.get("data") if isinstance(payload.get("data"), dict) else payload
         by_node = data.get("facts_by_node") if isinstance(data.get("facts_by_node"), dict) else {}
-        for nid in ids[start:start + 500]:
+        for nid in chunk:
             out[nid] = _open_facts(by_node.get(nid), names)
+        start += len(chunk)
+        give_up = _clock() + RATE_PATIENCE_SECONDS
     return out
 
 
@@ -90,7 +142,7 @@ class PersonDirectory:
         type_id = _type_id(client, PERSON_TYPE)
         if type_id is None:
             raise LookupError("no Person type")
-        nodes = [n for n in client.graph_nodes(node_type_id=type_id) or [] if isinstance(n, dict) and _id(n)]
+        nodes = _nodes_of(client, type_id)
         facts = _facts(client, [_id(n) for n in nodes])
         by_email: Dict[str, Optional[str]] = {}
         by_key: Dict[str, Optional[str]] = {}
@@ -177,7 +229,7 @@ def projects_of(client: Any, person: str, *, limit: int = 100) -> List[Dict[str,
     type_id = _type_id(client, PROJECT_TYPE)
     if type_id is None:
         return []
-    nodes = [n for n in client.graph_nodes(node_type_id=type_id) or [] if isinstance(n, dict) and _id(n)]
+    nodes = _nodes_of(client, type_id)
     facts = _facts(client, [_id(n) for n in nodes], type_id)
     out = []
     for node in nodes:

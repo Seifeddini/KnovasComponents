@@ -226,3 +226,38 @@ def test_a_folder_the_scan_cannot_inspect_keeps_what_is_below(
 
     assert deleted == []
     assert "sub/inner.md" in remaining
+
+
+def test_many_removals_go_at_once_and_a_failed_one_stays_tracked(tmp_path, monkeypatch):
+    """SS-1718: an approved removal of thousands of old paths took hours one by one."""
+    monkeypatch.setenv("RC_SYNC_STATE_PATH", str(tmp_path / "state.json"))
+    monkeypatch.setenv("RC_DELETE_WORKERS", "4")
+    from config import load_config, reset_config
+
+    reset_config()
+    load_config(validate=False, force_reload=True)
+    state = SyncStateStore()
+    for i in range(40):
+        state.record_upload(f"old/{i}.txt", "2026-01-01T00:00:00Z", 10, f"key-{i}")
+    uploader = MagicMock(spec=SemantixUploader)
+    uploader.delete_by_pointer.side_effect = lambda p: (False, "delete failed: 503") if p.endswith("/7.txt") else (True, None)
+    result = SyncRunResult()
+    _prune_removed_documents({"ingestion": {"identifier_prefix": "rc-sync"}}, uploader, state, set(), result)
+    assert uploader.delete_by_pointer.call_count == 40
+    assert state.list_tracked_paths() == ["old/7.txt"] or set(state.list_tracked_paths()) == {"old/7.txt"}
+    assert [e["path"] for e in result.errors] == ["old/7.txt"]
+    state.close()
+
+
+def test_a_removal_does_not_spend_the_ingest_budget(monkeypatch):
+    import sync.knovas_uploader as ku
+
+    monkeypatch.setattr(ku, "acquire_request", lambda: False)
+    monkeypatch.setattr(ku, "acquire_chars", lambda cost: False)
+    monkeypatch.setattr(ku, "acquire_delete", lambda: True)
+    uploader = SemantixUploader.__new__(SemantixUploader)
+    uploader._base, uploader._cert, uploader._verify, uploader._rate_metrics = "https://x", None, False, None
+    uploader._on_ingest = lambda: None
+    with patch("sync.knovas_uploader.requests.request") as req:
+        req.return_value = MagicMock(status_code=200)
+        assert uploader.delete_by_pointer("rc-sync/a.txt") == (True, None)

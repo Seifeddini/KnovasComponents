@@ -12,7 +12,6 @@ import json
 import hmac
 import secrets
 import threading
-import time
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
 from flask import Flask, render_template, request, jsonify, send_file, session, redirect, url_for, g
@@ -41,6 +40,7 @@ from document_grants import DocumentGrantStore
 from ontology_filters import get_filter_engine
 from ontology_store import get_ontology
 from web_interface import doc_fields_routes
+from web_interface.login_throttle import LoginThrottle
 from web_interface.preview import (
     PreviewFailed,
     PreviewUnsupported,
@@ -451,6 +451,21 @@ _ON = ('1', 'true', 'yes', 'on')
 _OFF = ('0', 'false', 'no', 'off')
 
 
+#: What the single shell does not send to /chat. «/ontology» is the star view of the Brain: the shell shows it under
+#: «Brain», embedded, so it has to answer as a page of its own (BB-01).
+SINGLE_SHELL_KEEP = ('/chat', '/login', '/logout', '/account/', '/static/', '/favicon')
+
+#: Pages the shell opens as they are: the star view, and where AI models, a person's AI access and the agents get
+#: their API keys («KI-Modelle», «Meine KI-Zugänge», the agents' page). Nothing in the shell links the last three
+#: (Siran, 18 Dec 2026: nobody needs them in the menu); they open by address and lead only back to the chat.
+SINGLE_SHELL_PAGES = ('/ontology', '/ki-modelle', '/ki-zugaenge', '/admin/agents')
+
+
+def single_shell_keeps(path: str) -> bool:
+    """Whether a page navigation to ``path`` stays where it is while the single shell is on."""
+    return path in SINGLE_SHELL_PAGES or path.startswith(SINGLE_SHELL_KEEP) or '/api/' in path or path.startswith('/api')
+
+
 def single_shell_enabled(environ) -> bool:
     """The single shell (only the chat) is on unless PLATFORM_SINGLE_SHELL says off, and only where the chat is on."""
     if str(environ.get('PLATFORM_SINGLE_SHELL', '')).strip().lower() in _OFF:
@@ -719,12 +734,14 @@ def create_app(config_path: Optional[str] = None):
         'replace-with-strong-company-password',
     }
 
-    # Per-IP brute-force throttling for the shared company login (in-process; the
-    # shared login is a single credential so N failures -> temporary IP lockout).
-    login_max_failed = max(1, config.get_int('web.login.max_failed_attempts', 5))
-    login_lockout_seconds = max(1, config.get_int('web.login.lockout_seconds', 300))
-    login_failed_window = max(1, config.get_int('web.login.failed_window_seconds', 300))
-    login_attempts: Dict[str, Dict[str, float]] = {}
+    # Wrong sign-ins are counted per account and address, and with a much higher limit per address
+    # (web_interface/login_throttle.py; in this process's memory).
+    login_throttle = LoginThrottle(
+        max_failed=config.get_int('web.login.max_failed_attempts', 5),
+        max_failed_per_address=config.get_int('web.login.max_failed_attempts_per_address', 50),
+        window_seconds=config.get_int('web.login.failed_window_seconds', 300),
+        lockout_seconds=config.get_int('web.login.lockout_seconds', 300),
+    )
 
     if login_enabled and not identity_enabled and not login_configured:
         logger.warning(
@@ -877,24 +894,10 @@ def create_app(config_path: Optional[str] = None):
         return redirect(url_for('login', next=next_url))
 
     def _client_ip() -> str:
-        return request.remote_addr or 'unknown'
+        # The visitor's address, as the session list records it: the connection's own is the proxy in front of the app.
+        from identity.webauth import client_ip
 
-    def _login_is_locked(ip: str) -> bool:
-        rec = login_attempts.get(ip)
-        return bool(rec and time.time() < rec.get('locked_until', 0.0))
-
-    def _record_login_failure(ip: str) -> None:
-        now = time.time()
-        rec = login_attempts.get(ip)
-        if not rec or (now - rec.get('window_start', now)) > login_failed_window:
-            rec = {'fails': 0.0, 'window_start': now, 'locked_until': 0.0}
-        rec['fails'] += 1
-        if rec['fails'] >= login_max_failed:
-            rec['locked_until'] = now + login_lockout_seconds
-        login_attempts[ip] = rec
-
-    def _reset_login_failures(ip: str) -> None:
-        login_attempts.pop(ip, None)
+        return client_ip() or 'unknown'
 
     def _credentials_match(submitted_name: str, submitted_password: str) -> bool:
         expected_name = login_username.encode('utf-8')
@@ -1191,10 +1194,10 @@ def create_app(config_path: Optional[str] = None):
             if not _is_safe_next(next_url):
                 next_url = url_for('index')
 
-            client_ip = _client_ip()
-            if _login_is_locked(client_ip):
-                # Reject (do not even check credentials) while the IP is locked out.
-                logger.warning('Login locked out for %s (too many failed attempts)', client_ip)
+            visitor = (_client_ip(), submitted_name)
+            if login_throttle.is_locked(*visitor):
+                # Reject (do not even check credentials) while the form is closed to this visitor.
+                logger.warning('Login refused: too many failed attempts from one address')
                 error = 'Zu viele fehlgeschlagene Anmeldeversuche. Bitte später erneut versuchen.'
                 status_code = 429
             elif not _csrf_token_is_valid(submitted_csrf):
@@ -1203,7 +1206,7 @@ def create_app(config_path: Optional[str] = None):
             elif not login_configured:
                 error = 'Login ist noch nicht konfiguriert. Bitte .env prüfen.'
             elif _credentials_match(submitted_name, submitted_password):
-                _reset_login_failures(client_ip)
+                login_throttle.succeeded(*visitor)
                 session.clear()
                 session.permanent = True
                 session['company_login_ok'] = True
@@ -1211,7 +1214,7 @@ def create_app(config_path: Optional[str] = None):
                 session['csrf_token'] = secrets.token_urlsafe(32)
                 return redirect(next_url)
             else:
-                _record_login_failure(client_ip)
+                login_throttle.failed(*visitor)
                 error = 'Login-Name oder Passwort ist falsch.'
 
         return render_template(
@@ -1245,9 +1248,9 @@ def create_app(config_path: Optional[str] = None):
             if not _is_safe_next(next_url):
                 next_url = url_for('index')
 
-            client_ip = _client_ip()
-            if _login_is_locked(client_ip):
-                logger.warning('Login locked out for %s (too many failed attempts)', client_ip)
+            visitor = (_client_ip(), email)
+            if login_throttle.is_locked(*visitor):
+                logger.warning('Login refused: too many failed attempts from one address')
                 error = 'Zu viele fehlgeschlagene Anmeldeversuche. Bitte später erneut versuchen.'
                 status_code = 429
             elif not _csrf_token_is_valid(submitted_csrf):
@@ -1256,11 +1259,11 @@ def create_app(config_path: Optional[str] = None):
             else:
                 user = identity_gate.users().authenticate(email, password)
                 if user is not None:
-                    _reset_login_failures(client_ip)
+                    login_throttle.succeeded(*visitor)
                     identity_gate.sign_in(user)
                     session['csrf_token'] = secrets.token_urlsafe(32)
                     return redirect(next_url)
-                _record_login_failure(client_ip)
+                login_throttle.failed(*visitor)
                 error = 'E-Mail-Adresse oder Passwort ist falsch.'
 
         return render_template(
@@ -1503,6 +1506,8 @@ def create_app(config_path: Optional[str] = None):
             'custom_views_nav': _custom_views_nav(),
             'pages_nav': _custom_views_nav() and _pages_on(),
             'builder_nav': _builder_nav(),
+            # The single shell is the Platform: a page it still opens (KI-Modelle, …) leads only back to the chat.
+            'single_shell': _single_shell,
             # «KI-Threads» (SS-1243): only while the pages are registered and somebody is signed in.
             'agents_view_nav': bool(app.extensions.get('agents_view')) and identity_gate is not None
             and identity_gate.current_user() is not None,
@@ -1558,19 +1563,18 @@ def create_app(config_path: Optional[str] = None):
 
     # The single shell is the standard view (Siran, 14 Dec 2026: "I want this to be the standard view"; first
     # local, 12 Dec 2026: "one clean dashboard manageable from the chat view"): every page a browser opens is the
-    # chat view, the old pages are not reachable. Only page navigations are sent there (GET asking for HTML); the
+    # chat view, the old pages are not reachable, except the star view the shell itself shows under «Brain». Only page navigations are sent there (GET asking for HTML); the
     # APIs, assets and the login stay as they are. It needs the chat itself (PLATFORM_CHAT_ENABLED and
     # AGENTS_VIEW_ENABLED): without it there is nothing to send a browser to, and the old pages stay.
     # PLATFORM_SINGLE_SHELL=false keeps the old pages (opt-out).
     _single_shell = single_shell_enabled(os.environ)
-    _shell_keep = ('/chat', '/login', '/logout', '/account/', '/static/', '/favicon')
 
     @app.before_request
     def single_shell():
         if not _single_shell or request.method != 'GET':
             return None
         path = request.path or '/'
-        if path.startswith(_shell_keep) or '/api/' in path or path.startswith('/api'):
+        if single_shell_keeps(path):
             return None
         if 'text/html' not in (request.headers.get('Accept') or ''):
             return None
@@ -1656,6 +1660,17 @@ def create_app(config_path: Optional[str] = None):
                 'ingestion_enabled': rc_client is not None,
             },
         ))
+
+        # «Indexierung» in the Builder (SS-1718): the admin Ingestion tab's write path as JSON for the one shell,
+        # without a second-person confirmation (Siran, 20 Dec 2026); admin or ingestion_manager.
+        from web_interface.builder_indexing import create_indexing_blueprint
+
+        app.register_blueprint(create_indexing_blueprint(
+            identity_gate, rc_client_factory=(lambda: rc_client) if rc_client is not None else None,
+            # The components into the Brain (SS-1718): the Builder's Brain client and the signed components.
+            brain_client_factory=lambda: _builder_access_backend().client,
+            signed_store=lambda: _signed_store(),
+            tenant_provider=lambda: api_client.customer_id))
 
         # The shell's own page: /styleguide, administrators only (PMVP-10).
         from web_interface.shell_routes import create_shell_blueprint
@@ -1809,8 +1824,24 @@ def create_app(config_path: Optional[str] = None):
                 return None
             return text if 'BEGIN CERTIFICATE' in text else None
 
+        def _signed_store():
+            """The signed components of «Datenflüsse» (BB-01; BUILDER_SIGNED_COMPONENTS, off by default)."""
+            from builder.signed_store import SignedComponentStore
+
+            return SignedComponentStore(identity_gate.connection())
+
+        def _may_manage_components(user_id):
+            """Whether the owner of an MCP key may manage components now: a disabled, locked or demoted account's key
+            stops working with it."""
+            from builder import team as _team
+
+            user = identity_gate.users().get(user_id)
+            return (user is not None and user.is_active and not user.is_locked and not user.must_change_password
+                    and 'manage' in _team.permissions_of(user.roles))
+
         app.register_blueprint(create_builder_blueprint(
             identity_gate,
+            signed_store=_signed_store,
             page_context=lambda: {
                 'app_title': web_app_title,
                 'brand': web_brand,
@@ -1895,8 +1926,15 @@ def create_app(config_path: Optional[str] = None):
             brain_ca=_builder_brain_ca,
             issue_certificates=_builder_issue_certificates,
             client_ca=_builder_client_ca,
+            signed_store=_signed_store,
+            may_manage=_may_manage_components,
         ))
         identity_gate.allow_bearer_endpoints(_PROTOCOL_ENDPOINTS)
+
+        # SS-1718: the signed components for the customer's Prometheus (PLATFORM_METRICS_TOKEN, else 404).
+        from web_interface.component_metrics_routes import install_component_metrics
+
+        install_component_metrics(app, identity_gate, _signed_store, lambda: api_client.customer_id)
 
         from identity.node_grants import NodeGrantStore
         from web_interface.graph_routes import create_graph_blueprint

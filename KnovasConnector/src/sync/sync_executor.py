@@ -26,7 +26,7 @@ from config import (
 from discover.filesystem import resolve_root
 from m365.inventory import RemoteFile
 from m365.source import M365Source, active_m365_source, m365_configured, watch_root_subpath
-from sync import doc_fields_metrics, ocr_metrics
+from sync import component_metrics, doc_fields_metrics, ocr_metrics
 from sync.doc_fields_payload import (
     EMPTY_SOURCE_SPEC,
     OUTCOME_CLEARED,
@@ -177,6 +177,8 @@ class SyncRunResult:
     #: Removals the deletion guard held this cycle (SS-1184): counts, share,
     #: reasons, whether a person approved; never a path. None when none.
     removals_held: Optional[dict[str, Any]] = None
+    #: Documents this cycle removed from Knovas.
+    files_removed: int = 0
 
 
 #: At most this many unknown keys / suggestions are kept per cycle.
@@ -288,6 +290,8 @@ class _WalkTarget:
     # The source's Knovas document-fields configuration (and the same
     # access groups), handed to the uploader with each of its files.
     spec: SourceSpec = EMPTY_SOURCE_SPEC
+    # Which sync_body["sources"] entry this target walks (SS-1718: coverage per folder in the Builder).
+    source_index: int = 0
 
 
 def is_within_max_document_age(
@@ -1045,18 +1049,34 @@ def remove_documents(
     removals: list[str],
     result: SyncRunResult,
 ) -> int:
-    """Remove these tracked documents from Knovas; how many went. Callers pass the guard first."""
+    """Remove these tracked documents from Knovas; how many went. Callers pass the guard first.
+
+    ``RC_DELETE_WORKERS`` (default 4) deletes at once (SS-1718: one by one, 9000 approved removals took hours); the
+    state file is written here, on the caller's thread, as each answer comes in."""
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+
     prefix = (sync_body.get("ingestion") or {}).get("identifier_prefix", "rc-sync")
+    try:
+        workers = min(16, max(1, int(os.environ.get("RC_DELETE_WORKERS") or 4)))
+    except ValueError:
+        workers = 4
+
+    def one(tracked: str):
+        try:
+            return tracked, uploader.delete_by_pointer(_pointer_for_relative(prefix, tracked))
+        except Exception as exc:  # noqa: BLE001 - one failed removal is an error line, the rest go on
+            return tracked, (False, type(exc).__name__)
+
     removed = 0
-    for tracked in removals:
-        pointer = _pointer_for_relative(prefix, tracked)
-        ok, err = uploader.delete_by_pointer(pointer)
-        if ok:
-            state.remove_tracked(tracked)
-            removed += 1
-            logger.info("Pruned removed document from Knovas: %s", pointer)
-        elif err:
-            result.errors.append({"path": tracked, "error": err})
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        for done in as_completed([pool.submit(one, t) for t in removals]):
+            tracked, (ok, err) = done.result()
+            if ok:
+                state.remove_tracked(tracked)
+                removed += 1
+                logger.info("Pruned removed document from Knovas: %s", _pointer_for_relative(prefix, tracked))
+            elif err:
+                result.errors.append({"path": tracked, "error": err})
     return removed
 
 
@@ -1125,7 +1145,7 @@ def _guarded_prune(
     if verdict.tripped:
         logger.warning("Deletion guard: removing %d approved document(s)", verdict.removals)
     held.clear()
-    remove_documents(sync_body, uploader, state, removals, result)
+    result.files_removed = remove_documents(sync_body, uploader, state, removals, result)
     _report_kept(kept, result)
 
 
@@ -1169,6 +1189,7 @@ def build_walk_targets(
                     recursive=bool(source.get("recursive", True)),
                     access_groups=spec.access_groups,
                     spec=spec,
+                    source_index=index,
                 )
             )
         return targets, None
@@ -1310,8 +1331,11 @@ def plan_sync_cycle(
     links: list[dict[str, str]] = []
 
     scanned = 0
+    # Coverage per folder (SS-1718): each file counted under the first source whose root holds it. Counts only.
+    roots = [(str(t.walk_root).rstrip("/") + "/", t.source_index) for t in walk_targets]
     for abs_path, rel, mtime_iso, size_bytes, spec in candidates:
         scanned += 1
+        where = next((i for r, i in roots if str(abs_path).startswith(r)), 0) if roots else 0
         scanned_paths.add(rel)
         digest: Optional[str] = None
         if fields_on:
@@ -1355,6 +1379,7 @@ def plan_sync_cycle(
             summary.fields_changed += 1
         else:
             summary.excluded_max_age += 1
+        summary.count_source(where, status)
         # Only files that still need work count toward the per-cycle file cap,
         # so a folder whose leading files are already synced keeps advancing.
         # A fields re-upload is no such work: it never truncates a scan.
@@ -1756,6 +1781,7 @@ def run_sync_work(
                 upload_kwargs["ocr_pages_missing_at_knovas"] = ocr_pages_missing(
                     state.partial_note(rel)
                 )
+            send_started = time.monotonic()
             try:
                 with _local_file(abs_path) as local_path:
                     upload = uploader.upload_file(local_path, rel, sync_body, **upload_kwargs)
@@ -1787,6 +1813,9 @@ def run_sync_work(
                 state, rel, mtime_iso, size_bytes, upload, mode,
                 digest=digest, fields_reupload=fields_reupload, reextract=reextract, stats=stats,
             )
+            # The Builder's «Tempo» and the uniform knovas_component_* metrics (SS-1718 IX2): counts only.
+            component_metrics.record(outcome, size_bytes=size_bytes, changed_at=mtime_iso,
+                                     duration_seconds=time.monotonic() - send_started)
             if reextract:
                 if outcome == "unchanged":
                     result.reextract_unchanged += 1

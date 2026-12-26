@@ -14,6 +14,11 @@
         ? heatmapCanvas.getContext('2d', { alpha: true })
         : null;
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    // Above this many connections a node's detail shows them in groups (relation and type), each opened on demand.
+    const RELATION_GROUP_THRESHOLD = 12;
+    // At the start only types this small bring their nodes along, and only this many of them.
+    const PREFETCH_TYPE_MAX = 48;
+    const PREFETCH_TYPES = 12;
     const stars = [];
     const systems = [];
     const sunTargets = [...document.querySelectorAll('[data-galaxy-system]')];
@@ -21,7 +26,10 @@
     const breadcrumbCurrent = document.getElementById('galaxyBreadcrumbCurrent');
     const galaxyUp = document.getElementById('galaxyUp');
     const galaxySystemUp = document.getElementById('galaxySystemUp');
+    const childUp = document.getElementById('galaxyChildUp');      // between «Galaxie» and the type: the child one has entered
+    const childSeparator = document.getElementById('galaxyChildSeparator');
     const entitySeparator = document.getElementById('galaxyEntitySeparator');
+    const systemSeparator = document.getElementById('galaxySystemSeparator');
     const entityPanel = document.getElementById('galaxyEntityPanel');
     const entityType = document.getElementById('galaxyEntityType');
     const entityTitle = document.getElementById('galaxyEntityTitle');
@@ -45,16 +53,26 @@
     let height = 0;
     let pixelRatio = 1;
     let frame = 0;
-    let targetTiltX = 0.58;
+    // The disk's tilt; the pointer sways it by up to DISK_TILT_SWAY either way.
+    const DISK_TILT = 0.58;
+    const DISK_TILT_SWAY = 0.12;
+    let targetTiltX = DISK_TILT;
     let targetTiltY = 0.14;
     let tiltX = targetTiltX;
     let tiltY = targetTiltY;
-    let zoom = 1.32;
+    // In the shell (BB-01) the whole galaxy from the start, as after «Link»; the page on its own opens closer.
+    let zoom = window.self !== window.top ? 1 : 1.32;
     let targetZoom = zoom;
     let cameraX = 0;
     let cameraY = 0;
     let focusMix = 0;
     let targetFocusMix = 0;
+    let mapOn = false;
+    let person = null;       // {type: Set of labels}: what one person works with; null: everything
+    let personLabels = null;
+    let modelKey = '';       // the schema's class (and object) that is shown; '': the live types
+    let schemaTypes = null;  // Set of type labels the schema holds; null: all
+    let mapMix = 0;
     let focusedSystem = null;
     let centralNode = null;
     let lastNodeActivate = 0;
@@ -91,10 +109,12 @@
     }
 
     function isNodeHidden(system) {
+        if (schemaTypes && !schemaTypes.has(system.label)) return true;
         return hiddenKeyList('nodes').includes(nodeKey(system));
     }
 
     function isEntityHidden(entity) {
+        if (personLabels && entity && !personLabels.has(entity.label)) return true;
         return hiddenKeyList('entities').includes(entityKey(entity));
     }
 
@@ -569,6 +589,7 @@
             targetFocusMix = 0;
             targetEntityMix = 0;
             hideEntityPanel();
+            showGalaxyLevel();
         }
     }
 
@@ -1104,7 +1125,23 @@
         entityType.textContent = system.label;
         entityTitle.textContent = entity.label;
         entityFields.replaceChildren();
-        detailGroups(system, entity).forEach(([heading, rows]) => {
+        renderGroups(detailGroups(system, entity));
+        renderDocuments(system, entity);
+        renderHistory(system, entity);
+        entityPanel.hidden = false;
+        documentsPanel.hidden = false;
+        historyPanel.hidden = false;
+        entityTabs.hidden = false;
+        setDetailTab('fields');
+        window.requestAnimationFrame(() => {
+            entityPanel.classList.add('open');
+            documentsPanel.classList.add('open');
+            historyPanel.classList.add('open');
+        });
+    }
+
+    function renderGroups(groups) {
+        groups.forEach(([heading, rows]) => {
             const section = document.createElement('section');
             section.className = 'galaxy-field-group';
             const title = document.createElement('h3');
@@ -1126,18 +1163,19 @@
             section.append(title, table);
             entityFields.appendChild(section);
         });
-        renderDocuments(system, entity);
-        renderHistory(system, entity);
-        entityPanel.hidden = false;
-        documentsPanel.hidden = false;
-        historyPanel.hidden = false;
-        entityTabs.hidden = false;
-        setDetailTab('fields');
-        window.requestAnimationFrame(() => {
-            entityPanel.classList.add('open');
-            documentsPanel.classList.add('open');
-            historyPanel.classList.add('open');
-        });
+    }
+
+    // A schema's class or one object of it: only what it says, without the controls of live entries.
+    function showModelPanel({ kicker, title, groups }) {
+        if (!entityPanel || !entityType || !entityTitle || !entityFields) return;
+        entityType.textContent = kicker;
+        entityTitle.textContent = title;
+        entityFields.replaceChildren();
+        if (documentsPanel) documentsPanel.hidden = true;
+        if (historyPanel) historyPanel.hidden = true;
+        if (entityTabs) entityTabs.hidden = true;
+        renderGroups(groups);
+        revealDetailPanel();
     }
 
     function hideEntityPanel() {
@@ -1229,12 +1267,13 @@
         }
         context.restore();
 
-        if (!system.label) return;
+        if (!system.label || mapMix > 0.98) return;
         context.font = '600 12px "IBM Plex Mono", ui-monospace, monospace';
         context.textAlign = 'center';
         context.textBaseline = 'top';
-        context.fillStyle = '#283647';
-        context.fillText(shortLabel(system.label, 22), projected.x, projected.y + radius + 9);
+        context.fillStyle = `rgba(40, 54, 71, ${1 - mapMix})`;
+        const own = person && person.get(system.label);
+        context.fillText(shortLabel(system.label, 22) + (own ? ` · ${own.size}` : ''), projected.x, projected.y + radius + 9);
     }
 
     function positionSunTarget(system, projected) {
@@ -2194,6 +2233,7 @@
         tiltY += (targetTiltY - tiltY) * Math.min(motionStep, 0.035);
         zoom += (targetZoom - zoom) * motionStep;
         focusMix += (targetFocusMix - focusMix) * motionStep;
+        mapMix += ((mapOn ? 1 : 0) - mapMix) * motionStep;
         entityMix += (targetEntityMix - entityMix) * motionStep;
         historyMix += (targetHistoryMix - historyMix) * motionStep;
 
@@ -2233,22 +2273,6 @@
         const centerX = baseCenterX + cameraX;
         const centerY = baseCenterY + cameraY;
         viewFrame = { rotation, scale, centerX, centerY, tiltX, tiltY };
-        const halo = context.createRadialGradient(
-            centerX, centerY, 0,
-            centerX, centerY, scale * 1.15,
-        );
-        halo.addColorStop(0, 'rgba(36, 65, 151, .095)');
-        halo.addColorStop(0.52, 'rgba(48, 95, 210, .045)');
-        halo.addColorStop(1, 'rgba(59, 121, 242, 0)');
-        context.save();
-        context.translate(centerX, centerY);
-        context.scale(1.38, 0.7);
-        context.beginPath();
-        context.arc(0, 0, scale * 1.15, 0, Math.PI * 2);
-        context.fillStyle = halo;
-        context.fill();
-        context.restore();
-
         const projected = stars.map((star) =>
             project(star, rotation, scale, centerX, centerY))
             .sort((a, b) => a.z - b.z);
@@ -2257,6 +2281,7 @@
             const depth = Math.max(0, Math.min(1, (star.z + 1.25) / 2.5));
             const depthFactor = foregroundDepthFactor(star.x, star.y);
             const alpha = (0.27 + depth * 0.73) * star.brightness
+                * (person ? 0.45 : 1) * (schemaTypes && !schemaTypes.size ? 0 : 1)
                 * (1 - focusMix * 0.68)
                 * (1 - entityMix * 0.72)
                 * depthFactor;
@@ -2306,6 +2331,7 @@
                 displayedSystem.x,
                 displayedSystem.y,
             );
+            if (person && !person.has(system.label)) context.globalAlpha *= 0.18;
             drawSun(system, displayedSystem);
             context.restore();
             positionSunTarget(system, displayedSystem);
@@ -2393,6 +2419,35 @@
         restart();
     }
 
+    // The bar at the top names the level one is on; the levels before it lead back.
+    function setGalaxyLevel(isGalaxy) {
+        // The shell lists the types beside the galaxy and marks the open one.
+        const shell = window.cortexGalaxy;
+        if (shell && shell.onLevel) {
+            const inEntity = galaxySystemUp && !galaxySystemUp.hidden;
+            shell.onLevel(isGalaxy ? '' : inEntity ? galaxySystemUp.dataset.system : breadcrumbCurrent.title);
+        }
+        if (systemSeparator) systemSeparator.hidden = isGalaxy;
+        if (breadcrumbCurrent) breadcrumbCurrent.hidden = isGalaxy;
+        if (!galaxyUp) return;
+        if (childSeparator) childSeparator.hidden = !modelChild;
+        if (childUp) {
+            childUp.hidden = !modelChild;
+            childUp.textContent = modelChild;
+        }
+        [[galaxyUp, isGalaxy && !modelChild], [childUp, isGalaxy]].forEach(([level, here]) => {
+            if (!level) return;
+            if (here) level.setAttribute('aria-current', 'location');
+            else level.removeAttribute('aria-current');
+        });
+    }
+
+    function showGalaxyLevel() {
+        if (galaxySystemUp) galaxySystemUp.hidden = true;
+        if (entitySeparator) entitySeparator.hidden = true;
+        setGalaxyLevel(true);
+    }
+
     function showBreadcrumb(system) {
         if (!breadcrumb || !breadcrumbCurrent) return;
         if (galaxySystemUp) galaxySystemUp.hidden = true;
@@ -2404,7 +2459,9 @@
             : total > 0
                 ? `${system.label} · ${formatGalaxyCount(total)}`
                 : system.label;
-        breadcrumb.hidden = false;
+        if (system.label === modelChild) breadcrumbCurrent.textContent = 'Überblick';
+        breadcrumbCurrent.title = system.label;
+        setGalaxyLevel(false);
     }
 
     function showEntityBreadcrumb(system, entity) {
@@ -2414,7 +2471,8 @@
         galaxySystemUp.hidden = false;
         if (entitySeparator) entitySeparator.hidden = false;
         breadcrumbCurrent.textContent = entity.label;
-        breadcrumb.hidden = false;
+        breadcrumbCurrent.title = entity.label;
+        setGalaxyLevel(false);
     }
 
     async function loadChildLinks(system) {
@@ -2535,6 +2593,7 @@
     }
 
     function clickSun(system) {
+        if (system.kind) { openSystem(system.label); return; }
         const same = centralNode
             && centralNode.kind === 'sun'
             && centralNode.system === system;
@@ -2543,37 +2602,13 @@
         else showNeighborhood(system);
     }
 
+    // An entry opens its details at once; a type (clickSun) first shows what lies around it.
     function clickEntity(systemLabel, entityLabel) {
-        const system = systems.find((candidate) => candidate.label === systemLabel);
-        const entity = system && system.entityNodes.find(
-            (candidate) => candidate.label === entityLabel);
-        if (!system || !entity) return;
-        const index = system.entityNodes.indexOf(entity);
         const same = centralNode
             && centralNode.kind === 'entity'
-            && centralNode.entity === entity;
-        if (same && centralNode.opened) return;
-        if (same) {
-            openEntityDetail(systemLabel, entityLabel);
-            return;
-        }
-        centralNode = {
-            kind: 'entity',
-            system,
-            entity,
-            opened: false,
-            slot: (system.siblingPoints && system.siblingPoints[index]) || { x: 0, y: 0 },
-        };
-        focusedSystem = system;
-        selectedEntity = null;
-        highlightedEntity = entity.label;
-        targetEntityMix = 0;
-        targetFocusMix = 1;
-        connectionPopover.hidden = true;
-        hideEntityPanel();
-        showEntityBreadcrumb(system, entity);
-        loadEntityRelated(entity);
-        setZoom(Math.max(targetZoom, 2.05));
+            && centralNode.system.label === systemLabel
+            && centralNode.entity.label === entityLabel;
+        if (!same) openEntityDetail(systemLabel, entityLabel);
     }
 
     function nodeChildren(system, entity) {
@@ -2656,6 +2691,7 @@
         window.clearTimeout(travelTimer);
         const system = systems.find((candidate) => candidate.label === label);
         if (!system) return;
+        if (system.enters !== undefined) { enterChild(system.enters); return; }
         centralNode = { kind: 'sun', system, opened: true };
         focusedSystem = system;
         highlightedEntity = null;
@@ -2665,6 +2701,7 @@
         connectionPopover.hidden = true;
         showBreadcrumb(system);
         setZoom(2.65);
+        if (system.panel) { showModelPanel(system.panel); return; }
         loadChildLinks(system);
         showTypeDetails(system);
     }
@@ -2674,6 +2711,7 @@
         const entity = system && system.entityNodes.find(
             (candidate) => candidate.label === entityLabel);
         if (!system || !entity) return;
+        if (entity.opens) { openSystem(entity.opens); return; }
         const index = system.entityNodes.indexOf(entity);
         centralNode = {
             kind: 'entity',
@@ -2690,7 +2728,8 @@
         connectionPopover.hidden = true;
         showEntityBreadcrumb(system, entity);
         loadEntityRelated(entity);
-        if (entity.id) showEntityDetails(system, entity);
+        if (entity.panel) showModelPanel(entity.panel);
+        else if (entity.id) showEntityDetails(system, entity);
         else renderEntityPanel(system, entity);
         setZoom(1.7);
     }
@@ -3042,7 +3081,8 @@
         if (documentsPanel) documentsPanel.hidden = true;
         if (historyPanel) historyPanel.hidden = true;
         if (entityTabs) entityTabs.hidden = true;
-        const total = Number(system.count) || (system.entityNodes || []).length;
+        const total = person ? (person.get(system.label) || new Set()).size
+            : Number(system.count) || (system.entityNodes || []).length;
         const hint = document.createElement('p');
         hint.className = 'entity-hint';
         hint.textContent = total
@@ -3196,9 +3236,33 @@
                 empty.textContent = 'Keine Verbindungen erfasst.';
                 entityFields.appendChild(empty);
             } else {
+                // Many connections stand in groups, one per relation and type, opened on demand (BB-01): a node with
+                // hundreds of children shows a handful of lines, not hundreds.
+                const grouped = relations.length > RELATION_GROUP_THRESHOLD;
+                const groups = new Map();
+                relations.forEach((relation) => {
+                    const target = relation.target || {};
+                    const host = systems.find((candidate) => candidate.id === target.type);
+                    const predicate = String(relation.predicate || '').replace(/[_-]+/g, ' ');
+                    const key = `${relation.direction === 'in' ? 'in' : 'out'}|${predicate}|${host ? host.label : ''}`;
+                    if (!groups.has(key)) groups.set(key, { relation, predicate, typeLabel: host ? host.label : '', items: [] });
+                    groups.get(key).items.push(relation);
+                });
+                const parents = grouped ? [...groups.values()].sort((a, b) => b.items.length - a.items.length) : [null];
+                parents.forEach((group) => {
                 const list = document.createElement('ul');
                 list.className = 'galaxy-detail-list';
-                relations.forEach((relation) => {
+                if (group) {
+                    const box = document.createElement('details');
+                    box.className = 'galaxy-relation-group';
+                    const head = document.createElement('summary');
+                    const arrow = group.relation.direction === 'in' ? '←' : '→';
+                    head.textContent = `${group.predicate} ${arrow} ${group.typeLabel || 'Einträge'} (${formatGalaxyCount(group.items.length)})`;
+                    box.appendChild(head);
+                    box.appendChild(list);
+                    entityFields.appendChild(box);
+                }
+                (group ? group.items : relations).forEach((relation) => {
                     const target = relation.target || {};
                     const predicate = String(relation.predicate || '').replace(/[_-]+/g, ' ');
                     const text = relation.direction === 'in'
@@ -3222,7 +3286,8 @@
                         });
                     }));
                 });
-                entityFields.appendChild(list);
+                if (!group) entityFields.appendChild(list);
+                });
             }
             entityFields.appendChild(actionForm(
                 [
@@ -3291,16 +3356,227 @@
         targetFocusMix = 0;
         connectionPopover.hidden = true;
         hideEntityPanel();
-        if (breadcrumb) breadcrumb.hidden = true;
+        showGalaxyLevel();
         setZoom(1);
     }
 
+    // The shell's «Link» shows the galaxy small in the middle of a flat map: the whole of it, seen from above, without
+    // its names and controls (ontology.css hides those under .in-map).
+    function setMap(on) {
+        if (mapOn === Boolean(on)) return;
+        mapOn = Boolean(on);
+        document.documentElement.classList.toggle('in-map', mapOn);
+        targetTiltX = mapOn ? 1.5 : DISK_TILT;
+        targetTiltY = 0.14;
+        if (reducedMotion.matches) tiltX = targetTiltX;
+        goToTop();
+    }
+
+    // The shell's «Benutzer»: only what one person works with stands out. entries: {type: [entry, …]}, or null for all.
+    function setPerson(entries) {
+        if (!entries && !person) return;
+        person = entries ? new Map(Object.entries(entries).map(([type, labels]) => [type, new Set(labels)])) : null;
+        personLabels = entries ? new Set(Object.values(entries).flat()) : null;
+        fitGalaxy();
+    }
+
+    // The shell's schema: only its types are there; an empty list is an empty sky.
+    function setTypes(labels) {
+        const next = labels ? new Set(labels) : null;
+        if ([...(next || ['*'])].join('|') === [...(schemaTypes || ['*'])].join('|')) return;
+        schemaTypes = next;
+        fitGalaxy();
+    }
+
+    /* A schema as in object-oriented programming. model is a class: {name, dimensions: [{name, many, fields: [[field, type], …]}],
+       child}; child is the class of what belongs to it, in the same form and with a plural: a therapist has clients. object is one
+       instance: {name, values: {dimension: {field: value} or, for many, [{title, field: value}, …]}, children: [{name, about, values}]}.
+       The class shows as one picture, both classes with their fields and types. An object shows with its children around it; a child
+       is entered and shows its own dimensions with their values. */
+    function modelPart(cls, object, kind) {
+        const dimensions = cls.dimensions;
+        const valuesOf = (dimension) => (object && (object.values || {})[dimension.name]) || (dimension.many ? [] : {});
+        const said = (record, field) => (record[field] === undefined || record[field] === '' ? '—' : String(record[field]));
+        const rowsOf = (dimension, record) => dimension.fields.map(([field]) => [field, said(record, field)]);
+        const kicker = object ? `Objekt ${object.name}` : `Klasse ${cls.name}`;
+        const extent = (dimension) => {
+            const values = valuesOf(dimension);
+            if (dimension.many) return `${values.length} ${values.length === 1 ? 'Eintrag' : 'Einträge'}`;
+            return `${dimension.fields.filter(([field]) => said(values, field) !== '—').length} von ${dimension.fields.length} Feldern`;
+        };
+        const fieldNodes = (dimension) => dimension.fields.map(([field, type]) => {
+            const value = object ? said(valuesOf(dimension), field) : '';
+            const origin = ['Feld im Schema', [['Datentyp', type], ['Gehört zu', `${cls.name}.${dimension.name}`]]];
+            return {
+                label: object ? `${field}: ${value}` : field,
+                panel: {
+                    kicker: `${kicker} · ${dimension.name}`,
+                    title: field,
+                    groups: object ? [['Wert', [[field, value]]], origin] : [origin],
+                },
+            };
+        });
+        const recordNodes = (dimension) => valuesOf(dimension).map((record) => ({
+            label: record.title,
+            panel: {
+                kicker: `${kicker} · ${dimension.name}`,
+                title: record.title,
+                groups: [['Werte', rowsOf(dimension, record)]],
+            },
+        }));
+        const around = dimensions.map((dimension) => {
+            let groups = [[dimension.many ? 'Felder je Eintrag' : 'Felder', dimension.fields]];
+            if (object) {
+                groups = dimension.many
+                    ? valuesOf(dimension).map((record) => [record.title, rowsOf(dimension, record)])
+                    : [['Werte', rowsOf(dimension, valuesOf(dimension))]];
+            }
+            return {
+                label: dimension.name,
+                kind: 'dimension',
+                of: kind,
+                primary: true,
+                warm: false,
+                entities: object && dimension.many ? recordNodes(dimension) : fieldNodes(dimension),
+                panel: { kicker, title: dimension.name, groups },
+            };
+        });
+        const hub = {
+            label: object ? object.name : cls.name,
+            kind,
+            of: kind,
+            primary: true,
+            warm: true,
+            size: kind === 'self' ? 12 : 10,
+            entities: [],
+            links: [],
+            panel: {
+                kicker: object ? `Objekt der Klasse ${cls.name}` : 'Klasse',
+                title: object ? object.name : cls.name,
+                groups: [['Dimensionen', dimensions.map((dimension) => [
+                    dimension.name, object ? extent(dimension)
+                        : `${dimension.many ? 'Liste, ' : ''}${dimension.fields.length} Felder`])]],
+            },
+        };
+        around.forEach((system) => joinHub(hub, system));
+        return { hub, around };
+    }
+
+    function joinHub(hub, system) {
+        hub.links.push({ label: system.label, predicate: '' });
+        hub.entities.push({ label: system.label, opens: system.label });
+    }
+
+    // Around a point of the disk: the whole ring, or the arc given by its start and length in turns.
+    function placeAround(list, x, z, radius, start = -0.25, turns = 1) {
+        list.forEach((system, index) => {
+            const angle = (start + (turns * (turns === 1 ? index : index + 0.5)) / list.length) * Math.PI * 2;
+            Object.assign(system, { x: x + Math.cos(angle) * radius, y: 0, z: z + Math.sin(angle) * radius });
+        });
+    }
+
+    function modelDefinitions({ model, object }, childName) {
+        const childClass = model.child;
+        const children = (object && object.children) || [];
+        const entered = children.find((child) => child.name === childName);
+        const middle = { x: 0, y: 0, z: 0 };
+        if (entered) {                                              // one child, with the way back to whom it belongs
+            const { hub, around } = modelPart(childClass, entered, 'child');
+            const owner = { label: object.name, kind: 'self', of: 'self', enters: '', primary: true, warm: true, size: 7, entities: [] };
+            joinHub(hub, owner);
+            hub.panel.groups.unshift(['Gehört zu', [[model.name, object.name]]]);
+            const ring = [...around, owner];
+            placeAround(ring, 0, 0, 0.74);
+            return [Object.assign(hub, middle), ...ring];
+        }
+        const { hub, around } = modelPart(model, object, 'self');
+        if (!childClass) {
+            placeAround(around, 0, 0, 0.74);
+            return [Object.assign(hub, middle), ...around];
+        }
+        if (object) {
+            const suns = children.map((child) => ({
+                label: child.name, kind: 'child', of: 'child', enters: child.name, primary: true, warm: true, size: 10, entities: [],
+            }));
+            suns.forEach((system) => joinHub(hub, system));
+            hub.panel.groups.unshift([childClass.plural, children.map((child) => [child.name, child.about || childClass.name])]);
+            const ring = [...suns, ...around];
+            placeAround(ring, 0, 0, 0.66);
+            return [Object.assign(hub, middle), ...ring];
+        }
+        const part = modelPart(childClass, null, 'child');          // the two classes side by side, joined
+        joinHub(hub, part.hub);
+        hub.panel.groups.unshift([childClass.plural, [[childClass.name, 'Liste, eigene Klasse']]]);
+        part.hub.panel.groups.unshift(['Gehört zu', [[model.name, 'genau einer Person']]]);
+        Object.assign(hub, { x: -0.5, y: 0, z: 0 });
+        placeAround(around, -0.5, 0, 0.44, 0.25, 0.5);
+        Object.assign(part.hub, { x: 0.36, y: 0, z: 0 });
+        placeAround(part.around, 0.36, 0, 0.56, 0.0625);
+        return [hub, part.hub, ...around, ...part.around];
+    }
+
+    let shownModel = null;
+    let modelChild = '';                                            // the child that is entered
+    let lastChild = '';
+    function enterChild(name) {
+        modelChild = name;
+        if (name) lastChild = name;
+        mountSystems(modelDefinitions(shownModel, name));
+        if (!reducedMotion.matches) zoom = name ? 0.7 : 1.5;        // one goes in, or comes out again
+        fitGalaxy();
+    }
+
+    function goToTop() {
+        if (modelChild) enterChild('');
+        else fitGalaxy();
+    }
+
+    // Opens a point also when it lies on the other level: a child from the top, the owner's dimension from within a child.
+    function openAnywhere(label) {
+        const children = (shownModel && shownModel.object && shownModel.object.children) || [];
+        if (children.some((child) => child.name === label)) {
+            if (label === modelChild) fitGalaxy();
+            else enterChild(label);
+            return;
+        }
+        if (modelChild && !systems.some((system) => system.label === label && system.enters === undefined)) enterChild('');
+        openSystem(label);
+    }
+
+    // What is open stays open when the class gives way to an object or back: the same dimension, with its types or its values.
+    function setModel(model, object) {
+        const key = model ? JSON.stringify([model, object || null]) : '';
+        if (key === modelKey) return;
+        modelKey = key;
+        shownModel = model ? { model, object: object || null } : null;
+        modelChild = '';
+        if (!model) { loadLiveGalaxy(); return; }
+        const was = focusedSystem && focusedSystem.kind ? focusedSystem : null;
+        const children = (object && object.children) || [];
+        if (was && was.of === 'child' && children.length) {
+            modelChild = (children.find((child) => child.name === lastChild) || children[0]).name;
+            lastChild = modelChild;
+        }
+        mountSystems(modelDefinitions(shownModel, modelChild));
+        const same = was && systems.find((system) => system.enters === undefined && !isNodeHidden(system) && system.of === was.of
+            && system.kind === was.kind && (was.kind !== 'dimension' || system.label === was.label));
+        if (same) openSystem(same.label);
+        else if (modelChild) enterChild('');
+        else fitGalaxy();
+    }
+
     window.cortexGalaxy = {
+        setModel,
+        setPerson,
+        setTypes,
+        setMap,
+        onLevel: null,
         zoomBy(factor) {
             setZoom(targetZoom * factor);
         },
-        fit: fitGalaxy,
-        open: openSystem,
+        fit: goToTop,
+        open: openAnywhere,
+        get child() { return modelChild; },
         systems,
         documents,
         version: searchVersion,
@@ -3330,7 +3606,14 @@
         documentsTab.addEventListener('click', () => setDetailTab('documents'));
     }
     if (historyTab) historyTab.addEventListener('click', () => setDetailTab('history'));
-    if (galaxyUp) galaxyUp.addEventListener('click', fitGalaxy);
+    if (galaxyUp) {
+        galaxyUp.addEventListener('click', () => {
+            // The result views (?version=2 to 4) have no levels of their own: back to the star view.
+            if (searchVersion !== 1) window.location.assign(window.location.pathname);
+            else goToTop();
+        });
+    }
+    if (childUp) childUp.addEventListener('click', fitGalaxy);
     if (galaxySystemUp) {
         galaxySystemUp.addEventListener(
             'click', () => openSystem(galaxySystemUp.dataset.system));
@@ -3364,6 +3647,8 @@
             searchInput.focus();
         } else if (focusedSystem) {
             fitGalaxy();
+        } else if (modelChild) {
+            enterChild('');
         }
     });
     window.addEventListener('resize', restart);
@@ -3371,8 +3656,8 @@
         if (reducedMotion.matches || nodeDrag) return;
         targetTiltY = 0.14
             + ((event.clientX / Math.max(window.innerWidth, 1)) - 0.5) * 0.42;
-        targetTiltX = 0.58
-            + ((event.clientY / Math.max(window.innerHeight, 1)) - 0.5) * -0.24;
+        targetTiltX = DISK_TILT
+            + ((event.clientY / Math.max(window.innerHeight, 1)) - 0.5) * -2 * DISK_TILT_SWAY;
     }, { passive: true });
     document.addEventListener('visibilitychange', () => {
         if (document.hidden) window.cancelAnimationFrame(frame);
@@ -3500,6 +3785,7 @@
     }
 
     function applyLiveLayers() {
+        if (modelKey) return;
         focusedSystem = null;
         centralNode = null;
         selectedEntity = null;
@@ -3507,6 +3793,7 @@
         targetFocusMix = 0;
         targetEntityMix = 0;
         hideEntityPanel();
+        showGalaxyLevel();
         const byId = new Map(liveTypes.map((type) => [type.id, type]));
         const tops = liveTypes.filter((type) => galaxyTopIds.has(type.id));
         const neighborIds = new Map();
@@ -3544,7 +3831,7 @@
                     id: entity.id || '',
                     label: entity.label || String(entity),
                     live: true,
-                    typeCount: formatGalaxyCount(type.count),
+                    typeCount: type.countText || formatGalaxyCount(type.count),
                 })),
                 links: [],
             });
@@ -3564,29 +3851,128 @@
         renderGalaxyLayers();
     }
 
+    /* The foreground arranges itself by forces (21 Dec: spread evenly, not cramped, a calm shape): every pair of types
+       pushes apart, a relation pulls its two types to a comfortable length, a mild pull keeps the whole near the middle,
+       and a type's name counts as part of its size. Lengths are reckoned in screen pixels at the galaxy's own zoom and
+       turned into disk units at the end. It runs to rest here, once, from the same start, so the picture stands still
+       and is the same after a reload. */
+    const FOREGROUND_STEPS = 360;
+    const LABEL_CHAR_WIDTH = 7.4;         // px per character of a 600 12px monospace name, a little generous
+    const FOREGROUND_GAP_X = 14;          // px between two names side by side
+    const FOREGROUND_GAP_Y = 8;           // px between a name and the dot below it
+    // A relation's length in clearances of its two ends, and its stiffness. The chosen types hold their neighbours
+    // firmly around them; a relation between two neighbours only leans them together, else they drag the chosen type
+    // to the edge of the picture.
+    const FOREGROUND_LINK = { rest: 1.2, stiffness: 0.06 };
+    const FOREGROUND_SIDE_LINK = { rest: 1.5, stiffness: 0.03 };
+    const FOREGROUND_GRAVITY = 0.02;      // the pull to the middle, per step and pixel
+    const FOREGROUND_REACH_X = 0.4;       // the foreground's widest half, names included, as a share of the width
+    const FOREGROUND_REACH_Y = 0.25;      // and its tallest half on screen, as a share of the height
+
+    // How close two types may come, in pixels at depth 1. The disk turns, so a pair can stand side by side or one
+    // above the other: side by side their names need their half widths, one above the other the upper dot and its
+    // name need room, and the tilt shortens that direction to its sine. Both at once (a diagonal) is the sum of the
+    // squares. The pointer tilts the disk less by up to DISK_TILT_SWAY, the back of the disk shows things smaller.
+    function foregroundClearance(a, b, squash) {
+        const across = a.halfWidth + b.halfWidth + FOREGROUND_GAP_X;
+        const down = a.radius + b.radius + 21 + FOREGROUND_GAP_Y;
+        return Math.hypot(across, down / squash) / 0.86;
+    }
+
     function relaxDisk(definitions) {
-        const minX = 0.12;
-        const minZ = 0.16;
-        for (let pass = 0; pass < 6; pass += 1) {
-            for (let i = 0; i < definitions.length; i += 1) {
-                for (let j = i + 1; j < definitions.length; j += 1) {
-                    let dx = definitions[i].x - definitions[j].x;
-                    let dz = definitions[i].z - definitions[j].z;
-                    if (dx === 0 && dz === 0) { dx = 0.02; dz = 0.01; }
-                    const nx = dx / minX;
-                    const nz = dz / minZ;
-                    const ell = Math.hypot(nx, nz);
-                    if (ell >= 1 || ell === 0) continue;
-                    const push = (1 - ell) * 0.22;
-                    const ux = nx / ell;
-                    const uz = nz / ell;
-                    definitions[i].x += ux * minX * push;
-                    definitions[i].z += uz * minZ * push;
-                    definitions[j].x -= ux * minX * push;
-                    definitions[j].z -= uz * minZ * push;
+        const count = definitions.length;
+        if (count < 2 || !width || !height) return;
+        const scale = Math.min(width, height) * (width < 640 ? 0.32 : 0.3);
+        const squash = Math.sin(DISK_TILT - DISK_TILT_SWAY);
+        // Names are drawn in a 12px monospace (drawSun): counted, not measured, so the layout does not depend on
+        // whether the brand font has loaded yet, and a reload gives the same picture.
+        const nodes = definitions.map((definition) => {
+            const radius = definition.size * 1.1;
+            return {
+                x: definition.x * scale,
+                y: definition.z * scale,
+                radius,
+                halfWidth: Math.max((shortLabel(definition.label, 22).length * LABEL_CHAR_WIDTH) / 2, radius * 1.6),
+            };
+        });
+        const index = new Map(definitions.map((definition, at) => [definition.label, at]));
+        const clearance = nodes.map((a) => nodes.map((b) => foregroundClearance(a, b, squash)));
+        const links = new Map();
+        definitions.forEach((definition, from) => {
+            (definition.links || []).forEach((link) => {
+                const to = index.get(link.label);
+                if (to == null || to === from) return;
+                const key = from < to ? `${from}|${to}` : `${to}|${from}`;
+                const kind = definition.primary || definitions[to].primary ? FOREGROUND_LINK : FOREGROUND_SIDE_LINK;
+                links.set(key, [Math.min(from, to), Math.max(from, to), kind]);
+            });
+        });
+        // The length every pair would like to keep: a typical clearance. Repulsion is measured against it.
+        let sum = 0;
+        for (let i = 0; i < count; i += 1) for (let j = i + 1; j < count; j += 1) sum += clearance[i][j];
+        const ideal = sum / (count * (count - 1) / 2);
+        for (let step = 0; step < FOREGROUND_STEPS; step += 1) {
+            const cool = 1 - step / FOREGROUND_STEPS;
+            const fx = new Float64Array(count);
+            const fy = new Float64Array(count);
+            for (let i = 0; i < count; i += 1) {
+                for (let j = i + 1; j < count; j += 1) {
+                    let dx = nodes[i].x - nodes[j].x;
+                    let dy = nodes[i].y - nodes[j].y;
+                    if (dx === 0 && dy === 0) { dx = 0.5 + i * 0.1; dy = 0.3; }
+                    const dist = Math.hypot(dx, dy);
+                    const push = (ideal * ideal) / (dist * dist) * 0.6;
+                    fx[i] += (dx / dist) * push; fy[i] += (dy / dist) * push;
+                    fx[j] -= (dx / dist) * push; fy[j] -= (dy / dist) * push;
+                }
+            }
+            links.forEach(([i, j, kind]) => {
+                const rest = clearance[i][j] * kind.rest;
+                const force = band(nodes[i].x, nodes[i].y, nodes[j].x, nodes[j].y, rest, kind.stiffness);
+                fx[i] += force.x; fy[i] += force.y;
+                fx[j] -= force.x; fy[j] -= force.y;
+            });
+            nodes.forEach((node, i) => {
+                fx[i] -= node.x * FOREGROUND_GRAVITY;
+                fy[i] -= node.y * FOREGROUND_GRAVITY;
+                // Moves shrink as the layout cools, so it comes to rest instead of trembling.
+                const limit = 2 + 22 * cool;
+                const length = Math.hypot(fx[i], fy[i]);
+                const take = length > limit ? limit / length : 1;
+                node.x += fx[i] * take;
+                node.y += fy[i] * take;
+            });
+            // No two footprints overlap: pairs closer than their clearance are pushed apart, half each.
+            for (let pass = 0; pass < 2; pass += 1) {
+                for (let i = 0; i < count; i += 1) {
+                    for (let j = i + 1; j < count; j += 1) {
+                        const dx = nodes[i].x - nodes[j].x;
+                        const dy = nodes[i].y - nodes[j].y;
+                        const dist = Math.hypot(dx, dy) || 0.001;
+                        const short = clearance[i][j] - dist;
+                        if (short <= 0) continue;
+                        const half = short / 2 / dist;
+                        nodes[i].x += dx * half; nodes[i].y += dy * half;
+                        nodes[j].x -= dx * half; nodes[j].y -= dy * half;
+                    }
                 }
             }
         }
+        // The middle of the picture is the centre of mass of what it holds, so a lone hub stands in the middle, and a
+        // crowded foreground is drawn in to stay inside the frame (names may then come closer than their clearance).
+        const midX = nodes.reduce((total, node) => total + node.x, 0) / count;
+        const midY = nodes.reduce((total, node) => total + node.y, 0) / count;
+        // The disk turns, so any direction can face sideways: the farthest centre plus the widest name must fit.
+        const reach = Math.max(...nodes.map((node) => Math.hypot(node.x - midX, node.y - midY)), 1);
+        const widest = Math.max(...nodes.map((node) => node.halfWidth));
+        // The front of the disk shows things up to a fifth larger (project's perspective).
+        const room = Math.min(width * FOREGROUND_REACH_X - widest,
+            (height * FOREGROUND_REACH_Y) / Math.sin(DISK_TILT + DISK_TILT_SWAY)) / 1.2;
+        const fit = Math.min(1, Math.max(room, 1) / reach);
+        nodes.forEach((node, i) => {
+            definitions[i].x = ((node.x - midX) * fit) / scale;
+            definitions[i].z = ((node.y - midY) * fit) / scale;
+        });
     }
 
     function formatGalaxyCount(count) {
@@ -3603,33 +3989,37 @@
             const named = types
                 .filter((type) => type && type.id && type.label)
                 .sort((a, b) => (b.count || 0) - (a.count || 0) || String(a.label).localeCompare(b.label, 'de'));
-            const samples = await Promise.all(named.map(async (type) => {
-                if (!type.count) return [];
-                const limit = Math.min(type.count, 48);
+            // The types first (BB-01, Siran 16 Dec 2026): a type's nodes are read when it is opened, a node's
+            // neighbours when it is clicked, so the view grows from what one opens, never the whole Brain. Only a few
+            // small types bring their nodes along at once (they fit on their sun anyway); a large one waits.
+            if (!named.length) throw new Error('empty');
+            const small = named.filter((type) => type.count > 0 && type.count <= PREFETCH_TYPE_MAX)
+                .slice(0, PREFETCH_TYPES);
+            const samples = new Map(await Promise.all(small.map(async (type) => {
                 try {
                     const ents = await fetch(`/api/ontology/entities?type=${encodeURIComponent(type.id)}`);
-                    if (!ents.ok) return [];
+                    if (!ents.ok) return [type.id, []];
                     const json = await ents.json();
-                    return (json.entities || []).slice(0, limit)
+                    return [type.id, (json.entities || []).slice(0, PREFETCH_TYPE_MAX)
                         .filter((entity) => entity && entity.label)
-                        .map((entity) => ({ id: entity.id, label: entity.label }));
+                        .map((entity) => ({ id: entity.id, label: entity.label }))];
                 } catch (err) {
-                    return [];
+                    return [type.id, []];
                 }
-            }));
-            if (!named.length) throw new Error('empty');
-            liveTypes = named.map((type, index) => ({
+            })));
+            liveTypes = named.map((type) => ({
                 id: type.id,
                 label: type.label,
                 count: Number(type.count) || 0,
-                entities: samples[index],
+                countText: type.count_text || '',
+                entities: samples.get(type.id) || [],
             }));
             // Die verbundenen Typen liegen auf dem naechsten Ring. Gespeichert
             // wird die Wahl erst, wenn sie jemand aendert.
             chooseGalaxyTop();
             applyLiveLayers();
         } catch (err) {
-            mountSystems(systemDefinitions);
+            if (!modelKey) mountSystems(systemDefinitions);
         }
     }
     reducedMotion.addEventListener('change', restart);

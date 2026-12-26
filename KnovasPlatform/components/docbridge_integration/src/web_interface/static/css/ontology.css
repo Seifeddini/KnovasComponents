@@ -660,40 +660,63 @@ body.galaxy-searching .galaxy-heatmap {
     position: absolute;
     top: 22px;
     left: 50%;
-    z-index: 5;
+    z-index: 7;
     display: flex;
-    min-height: 44px;
+    max-width: calc(100% - 44px);
+    box-sizing: border-box;
     align-items: center;
-    gap: 9px;
-    padding: 5px 14px;
-    color: var(--text-secondary);
-    border: 1px solid rgba(140, 151, 177, 0.35);
-    border-radius: 14px;
-    background: rgba(255, 255, 255, 0.94);
-    box-shadow: var(--shadow-float);
-    backdrop-filter: blur(14px);
-    -webkit-backdrop-filter: blur(14px);
-    font-size: 0.78rem;
+    gap: 4px;
+    padding: 4px;
     transform: translateX(-50%);
+    border: 1px solid rgba(40, 89, 205, 0.18);
+    border-radius: 16px;
+    background: rgba(255, 255, 255, 0.94);
+    box-shadow: 0 10px 28px rgba(28, 55, 123, 0.12);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+}
+
+.galaxy-breadcrumb button,
+#galaxyBreadcrumbCurrent {
+    max-width: 280px;
+    padding: 7px 12px;
+    overflow: hidden;
+    color: #283647;
+    border: 0;
+    border-radius: 12px;
+    background: transparent;
+    font: inherit;
+    font-size: 0.78rem;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .galaxy-breadcrumb button {
-    padding: 6px 2px;
-    color: var(--primary-color);
-    border: 0;
-    background: transparent;
-    font-weight: 700;
+    flex: none;
     cursor: pointer;
 }
 
 .galaxy-breadcrumb button:hover {
-    color: #193f9d;
+    background: #eaf0ff;
 }
 
-#galaxyBreadcrumbCurrent {
-    color: var(--text-primary);
-    font-family: var(--font-heading);
-    font-weight: 650;
+.galaxy-breadcrumb button:focus-visible {
+    outline: 3px solid rgba(40, 89, 205, 0.24);
+    outline-offset: 2px;
+}
+
+.galaxy-breadcrumb button[aria-current="location"],
+#galaxyBreadcrumbCurrent[aria-current="location"],
+.galaxy-breadcrumb button[aria-current="location"]:hover {
+    color: #fff;
+    background: #2859cd;
+    cursor: default;
+}
+
+.galaxy-level-sep {
+    color: #8c97b1;
+    font-size: 0.9rem;
 }
 
 .cortex-account {
@@ -951,6 +974,9 @@ input:focus-visible {
     padding: 0 11px;
     font-size: 0.92rem;
 }
+
+/* Without its buttons (the graph could not be read) its frame would stay as a small circle. */
+.graph-toolbar:not(:has(> .btn:not([hidden]))) { display: none; }
 
 .graph-toolbar #zoomIn,
 .graph-toolbar #zoomOut {
@@ -1979,3 +2005,35 @@ body.galaxy-live .galaxy-versions {
     font-size: 0.82rem;
     cursor: pointer;
 }
+
+/* Inside the one shell (BB-01): its left column already has the logo, the account and the way to the other pages. */
+.in-shell .cortex-brand,
+.in-shell .cortex-account-dock { display: none; }
+
+/* Behind the galaxy the shell draws: the dots of «Brain», the squared map of «Link». */
+.in-shell,
+.in-shell body.cortex-page,
+.in-shell .cortex-surface { background: none; }
+
+/* In the shell the chat's input stands where the search was; an address with ?q= still searches. */
+.in-shell .cortex-galaxy-search { display: none; }
+.in-shell #graphEmpty { bottom: 108px; }   /* above the chat input */
+
+/* «Link»: only the galaxy stays, everything around it fades. */
+.in-shell .galaxy-breadcrumb,
+.in-shell .galaxy-layers,
+.in-shell .galaxy-hidden,
+.in-shell .graph-toolbar { transition: opacity 260ms ease, visibility 260ms; }
+
+.in-map .galaxy-breadcrumb,
+.in-map .galaxy-layers,
+.in-map .galaxy-hidden,
+.in-map .graph-toolbar { opacity: 0; visibility: hidden; }
+
+.in-map .ontology-empty,
+.in-map .galaxy-heatmap,
+.in-map .galaxy-results,
+.in-map .galaxy-results-rail,
+.in-map .galaxy-document-card { display: none; }
+
+.in-map body .point-cloud-mockup { opacity: 1; filter: none; }

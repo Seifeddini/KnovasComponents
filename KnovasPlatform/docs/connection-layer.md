@@ -79,6 +79,7 @@ network is closed (`builder/sites.py`).
 | Source switch «Agenten dürfen Originale abrufen» | Link passes `fetch` jobs for that source; otherwise `refused fetch_disabled` | off |
 | Source switch «Änderungen dürfen zurückgeschrieben werden» (`access: read_write`) | Link passes `write` jobs; otherwise `refused write_disabled`. Offered for GitHub only, and only when the component declares `write:github` | off |
 | `SYNC_LINK_URL` | the sync component runs in link mode (the install package sets it) | unset: direct mode |
+| `SYNC_PACKAGE_FROM_BRAIN` (sync component, in `knovas-sources.env`) | the sync component takes its configuration package from the Brain (`brain-runner package pull` through Link's relay) instead of Link's `/package`; a failed pull fails the run with `package.pull_failed` (DEC-0111, SS-1717) | off: the package from the Platform |
 | A component's schedule «Bei neuen Commits» | it asks each GitHub source for its head every `poll_seconds` and plans only the mappings new commits concern (KG-2) | manual |
 | Source switch «Automatisch anwenden, wenn nichts zur Freigabe ansteht» (whoever manages sites) | the component applies a scheduled plan of that source right after it is made, only when nothing in it needs a person; a guard hold, drift or retire entry still waits | off |
 | `BUILDER_PROTOCOL_V2` | the Builder decides on the connectors' protocol 2 declarations: writing back and the staging per source where a connector declared actions and passed the conformance checks, change sets in «Freigaben», and a source of a kind the Builder has no form for, with the generic settings form, where a connector declared that kind and passed the read checks | off |
@@ -110,7 +111,7 @@ network is closed (`builder/sites.py`).
   ([release-images.md](deployment/release-images.md), "Once per repository" lists what else it needs). Which images
   were released is recorded in the workflow's runs, not on this page.
 - **Images behind Link need brain-runner 0.3.2 or later.** The Platform's and the sync component's Dockerfiles pin
-  0.3.3 (`BRAIN_RUNNER_VERSION`, `BRAIN_RUNNER_GIT_REF`, KnowledgeBase commit `c618c7bed`) since 2026-11-12 (0.3.2,
+  0.3.8 (`BRAIN_RUNNER_VERSION`, `BRAIN_RUNNER_GIT_REF`, KnowledgeBase commit `6e4cc1f9b`) since 2026-12-21 (0.3.7 at `de834a3ee` from 2026-12-18; 0.3.6 at `30f2bde3d` from the same day; 0.3.5 at `65e69bf71` from 2026-12-17; 0.3.3 at `c618c7bed` from 2026-11-12; 0.3.2,
   `961b2f72b`, before); both builds stop on another version. 0.3.2 refuses the `records` extractor (`jira-issues`). 0.3.1 has no `affected --source github`, so «bei neuen Commits» would plan every mapping;
   0.1.1 cannot call the Brain through Link (`BRAIN_LOCAL_TOKEN`) and has no `compile-write` (sync component README,
   "Release coupling"). The release run prints the version in its step "Build and check the image".
@@ -136,6 +137,37 @@ network is closed (`builder/sites.py`).
   2026-11-30 (SS-1184, `KnovasConnector/src/sync/deletion_guard.py`, the rule and defaults of brain-runner's), so
   GI-CONN-02 holds on that path too; the Alloy model of every path into the Brain is
   `lifecycles/brain_write_paths.als` (KnowledgeBase, SS-1189). Its card: [L3-knovas-connector](../../docs/components/L3-knovas-connector.md).
+
+## The «Link» page draws the sites from the Brain (17 Dec 2026)
+
+The single shell's «Link» map no longer draws every registered component as an input of its own. A site is drawn as
+**one** input, its Knovas Link, and the components behind it (sync component, Jira connector, any later reader) are
+listed inside that card with what they read and whether each hop is live or planned. The structure comes from the
+tenant's Brain (`GET /builder/api/link-map`, `builder/link_map.py`), the live state («online», «offline») still from
+the Platform's registry:
+
+- a site is the `Environment` a `Service` that `executes` the Component `MOD-KNOVAS-LINK` is `deployed_in`;
+- a component behind the Link is a `Service` with a `DataFlow` from it to the Link Service;
+- what it reads are the `DataFlow`s into it from a `System`; their `status` fact says live or planned.
+
+Since 21 Dec 2026 a site is drawn as a small graph, left to right: each `System` a component reads (once per site,
+with an edge into every component that reads it), the components, the site's Knovas Link, the Brain. «Alles zeigen»
+fits the whole map; the first view keeps the cards readable and starts at the left.
+
+A component that is registered but not described in the Brain still appears as its own input, marked «noch nicht im
+Brain». Siran's rule: a new part of the architecture (a new Link link, a new component or source) is written into the
+Brain first; the page follows. Knovas GmbH's own site knovas-hq is described by the KnowledgeBase self-map round 4
+(`docs/epics/SS-1381/selfmap/round4-link-knovas-hq.json`, SS-1672).
+
+## Mappings from the Brain (DEC-0111, 18 Dec 2026)
+
+A company's mappings live in its Brain as `ConfigurationFile` nodes (manifest, mappings, parts), not in a Builder
+workspace; the generic mapping templates ship with the components. A site switches its sync component over with
+`SYNC_PACKAGE_FROM_BRAIN=true` in `knovas-sources.env` and `docker compose up -d sync-component`. Each dry run then pulls
+the package once through Link's relay (`brain-runner package pull`), plans only the mappings whose source is the
+source's key and uses the pull's hash as the package hash, so «bei neuen Commits» and «Automatisch anwenden» work as
+before. A failed pull fails the run (`package.pull_failed`) and never plans with an older package. Write jobs still
+compile against Link's package. Details: [the sync component's README](../components/sync_component/README.md).
 
 ## Where to read next
 

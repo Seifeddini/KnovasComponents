@@ -193,6 +193,10 @@ node_types:
   - {name: context, datatype: text}
   - {name: weisung, datatype: text}
   - {name: stand, datatype: date}
+  - {name: runnable, datatype: enum, enum_values: ['yes', 'no'], description: "Knovas kann den Ablauf ausführen."}
+  - {name: ausloeser, datatype: text, description: "Wann der Ablauf startet, in einem Satz."}
+  - {name: trigger, datatype: text, description: "Der Auslöser für die Plattform: Zeitplan (Tage, Zeit, für wen) oder Ereignis."}
+  - {name: auftrag, datatype: text, description: "Was Knovas tut, wenn der Ablauf startet."}
 
 - name: ProcessStep
   description: Ein Schritt einer Weisung, mit den Belegen, die er verlangt.
@@ -204,6 +208,8 @@ node_types:
   - {name: resting, datatype: enum, enum_values: ['yes', 'no']}
   - {name: produces, datatype: text}
   - {name: requires, datatype: text}
+  - {name: performer, datatype: enum, enum_values: [person, agent_confirmed, agent], description: "Wer den Schritt macht: ein Mensch, Knovas mit Freigabe, Knovas allein."}
+  - {name: effect, datatype: enum, enum_values: [internal, external, irreversible], description: "Wie weit der Schritt wirkt: in der Kanzlei, nach aussen, nicht zurücknehmbar."}
   - {name: exit_criteria, datatype: text}
 
 - name: Project
@@ -213,3 +219,36 @@ node_types:
   - {name: status, datatype: enum, enum_values: [active, archived], required: true}
   - {name: created_by, datatype: text, required: true}
   - {name: created_on, datatype: date}
+
+- name: Component
+  description: Ein Baustein von Knovas, der an einem Standort der Firma läuft (Knovas Link, Sync-Komponente).
+  id_prefixes: ['^MOD-[A-Z-]+$']
+  attributes: []
+- name: Service
+  description: Ein laufender Baustein an einem Standort, etwa «Knovas Link · Kanzlei Winterthur».
+  id_prefixes: ['^SVC-[a-z-]+$']
+  attributes: []
+- name: Environment
+  description: Ein Standort der Firma, an dem Knovas Link läuft.
+  id_prefixes: ['^ENV-[a-z-]+$']
+  attributes: []
+- name: System
+  description: Ein System, aus dem Daten kommen oder in das sie gehen (die Fachsoftware der Firma, das Knovas Brain).
+  id_prefixes: ['^SYS-[a-z-]+$']
+  attributes: []
+- name: DataFlow
+  description: Ein Datenfluss von einem System oder Baustein zu einem anderen, mit seinem Stand.
+  id_prefixes: ['^FLOW-[a-z-]+$']
+  attributes:
+  - {name: status, datatype: enum, enum_values: [live, planned, retired], description: "Läuft, geplant oder abgestellt."}
+  - {name: notes, datatype: text, description: "Was fliesst, in einem Satz."}
+- name: Agent
+  description: Ein Agent von Knovas (Chat oder Auftrag) mit seiner Persona, wie er in dieser Firma auftritt.
+  id_prefixes: ['^AGENT-[a-z0-9-]+$']
+  attributes:
+  - {name: persona, datatype: text, description: "Ton, Anrede und Gewohnheiten des Agenten, höchstens 2000 Zeichen."}
+- name: Person
+  description: Eine Person mit Login (E-Mail), die Platform und KI-Chat nutzt; verweist auf ihren Mitarbeiter-Eintrag.
+  id_prefixes: ['^PERS-']
+  attributes:
+  - {name: email, datatype: text}

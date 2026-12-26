@@ -11,6 +11,9 @@ source_paths:
 - KnovasPlatform/components/docbridge_integration/src/web_interface/connector_protocol.py
 - KnovasPlatform/components/docbridge_integration/src/web_interface/templates/builder
 - KnovasPlatform/components/docbridge_integration/src/web_interface/static/js/builder
+- KnovasPlatform/components/docbridge_integration/src/web_interface/builder_indexing.py
+- KnovasPlatform/components/docbridge_integration/src/web_interface/static/js/builder_indexing.js
+- KnovasPlatform/components/docbridge_integration/src/web_interface/component_metrics_routes.py
 - KnovasPlatform/components/docbridge_integration/src/web_interface/static/css/builder
 - KnovasPlatform/components/docbridge_integration/src/identity/migrations/0011_builder.sql
 - KnovasPlatform/components/docbridge_integration/src/identity/migrations/0012_builder_change_batch.sql
@@ -26,6 +29,8 @@ source_paths:
 - KnovasPlatform/components/docbridge_integration/src/identity/migrations/0023_builder_review_binding.sql
 - KnovasPlatform/components/docbridge_integration/src/identity/migrations/0024_builder_site_certificate.sql
 - KnovasPlatform/components/docbridge_integration/src/identity/migrations/0025_builder_declared_component_kind.sql
+- KnovasPlatform/components/docbridge_integration/src/identity/migrations/0031_builder_signed_components.sql
+- KnovasPlatform/components/docbridge_integration/src/web_interface/signed_routes.py
 purpose: Where a person sets up a company's Brain in the Platform - workspaces, ontology, processes, sources and mappings, views and access - reviews and publishes it, and connects and watches the company's sites and components.
 responsible_for:
 - id: L2-BRAIN-BUILDER/R-1
@@ -88,6 +93,42 @@ responsible_for:
   - KnovasPlatform/components/docbridge_integration/src/builder/protocol.py
   - KnovasPlatform/components/docbridge_integration/src/builder/sources.py
   - KnovasPlatform/components/docbridge_integration/src/builder/source_edits.py
+- id: L2-BRAIN-BUILDER/R-8
+  statement: 'Signed components (BB-01; BUILDER_SIGNED_COMPONENTS, off by default): a company''s own code that registers
+    its own Ed25519 key with a one-time token and signs a report of each call; a report counts once. «Link» shows it
+    on the side of the Brain its traffic names (before that, the side its maker chose), as frontend or backend. Source,
+    target, volume and kind are its own or its maker''s statement.'
+  code:
+  - KnovasPlatform/components/docbridge_integration/src/builder/signed.py
+  - KnovasPlatform/components/docbridge_integration/src/builder/signed_store.py
+  - KnovasPlatform/components/docbridge_integration/src/web_interface/signed_routes.py
+- id: L2-BRAIN-BUILDER/R-9
+  statement: '«Indexierung» (SS-1718): the Knovas Connector''s folders, tempo and time window changed and pushed at once
+    (no second person, Siran 20 Dec 2026; admin or ingestion_manager, audited), start and stop, every component that
+    moves data with its state, signature and whether the Brain knows it, the run, six hours of throughput, the verdict
+    with its checks and reasons, a support bundle without paths, a file lookup and the change log.'
+  code:
+  - KnovasPlatform/components/docbridge_integration/src/web_interface/builder_indexing.py
+  - KnovasPlatform/components/docbridge_integration/src/web_interface/static/js/builder_indexing.js
+- id: L2-BRAIN-BUILDER/R-10
+  statement: 'The components on the Link map (only what exists; the Knovas Connector among them), each opening its own
+    windows in «Indexierung»; several time windows; folder access only from Datenzugriff (no second setting); folder
+    rules without a group shown under the group tree as open to the whole company (SS-1718, Siran 20 Dec 2026).'
+  code:
+  - KnovasPlatform/components/docbridge_integration/src/web_interface/static/js/shell.js
+  - KnovasPlatform/components/docbridge_integration/src/identity/ingestion_compiler.py
+- id: L2-BRAIN-BUILDER/R-11
+  statement: 'Components into the Brain (SS-1718, Brain first): each signed component and the Knovas Connector a Service,
+    each source or target a DataFlow hop with status, last_seen and counts; self-map types and relations only, written
+    only when a value changed, never over a node another key owns. DEC-0092: source-owned (source platform:components).'
+  code:
+  - KnovasPlatform/components/docbridge_integration/src/builder/component_brain.py
+- id: L2-BRAIN-BUILDER/R-12
+  statement: 'GET /metrics/components: the signed components as knovas_component_* for the customer''s Prometheus,
+    behind PLATFORM_METRICS_TOKEN (404 without it, 401 for a wrong one); labels are short keys only (GI-DATA-02).'
+  code:
+  - KnovasPlatform/components/docbridge_integration/src/builder/signed_metrics.py
+  - KnovasPlatform/components/docbridge_integration/src/web_interface/component_metrics_routes.py
 not_responsible_for:
 - Reading a company's sources at the company; components do (the sync component, behind Knovas Link).
 - Storing or showing a source's original documents; they pass through Link from the source.
@@ -430,6 +471,46 @@ operations:
   name: POST /api/connectors/v1/checks
   entrance: http
   ref: POST /api/connectors/v1/checks
+- id: signed-list
+  name: 'GET /builder/api/signed-components - the signed components with their peers and latest calls'
+  entrance: http
+  ref: GET /builder/api/signed-components
+- id: signed-create
+  name: 'POST /builder/api/signed-components - a signed component and its one-time token'
+  entrance: http
+  ref: POST /builder/api/signed-components
+- id: signed-renew
+  name: 'POST /builder/api/signed-components/{component_id}/renew - a new one-time token; the old key ends'
+  entrance: http
+  ref: POST /builder/api/signed-components/{component_id}/renew
+- id: signed-revoke
+  name: 'POST /builder/api/signed-components/{component_id}/revoke - its key ends for good'
+  entrance: http
+  ref: POST /builder/api/signed-components/{component_id}/revoke
+- id: signed-delete
+  name: 'POST /builder/api/signed-components/{component_id}/delete - a pending or revoked one and its counts'
+  entrance: http
+  ref: POST /builder/api/signed-components/{component_id}/delete
+- id: signed-mcp-key
+  name: 'POST /builder/api/signed-components/mcp-key - the person''s key for the MCP server'
+  entrance: http
+  ref: POST /builder/api/signed-components/mcp-key
+- id: signed-mcp-key-revoke
+  name: 'POST /builder/api/signed-components/mcp-key/revoke - that key ends'
+  entrance: http
+  ref: POST /builder/api/signed-components/mcp-key/revoke
+- id: protocol-signed-create
+  name: 'POST /api/connectors/v1/signed/components - the MCP server creates a signed component'
+  entrance: http
+  ref: POST /api/connectors/v1/signed/components
+- id: protocol-signed-register
+  name: 'POST /api/connectors/v1/signed/register - a component registers its public key, once'
+  entrance: http
+  ref: POST /api/connectors/v1/signed/register
+- id: protocol-signed-calls
+  name: 'POST /api/connectors/v1/signed/calls - a signed report of one call'
+  entrance: http
+  ref: POST /api/connectors/v1/signed/calls
 - id: call.builder-blueprint
   name: create_builder_blueprint(...) - the Builder's blueprint under /builder
   entrance: call

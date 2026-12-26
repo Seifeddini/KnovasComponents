@@ -25,6 +25,7 @@ import copy
 import hashlib
 import logging
 import re
+import time
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Callable, Mapping, Optional
@@ -47,6 +48,7 @@ from builder.adapters import AdapterError
 from builder import access as access_rules
 from builder import sites as site_rules
 from builder.access_edits import draft_tree
+from web_interface import signed_routes
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +57,8 @@ BUILDER_ROLES = team.BUILDER_ROLES
 #: The permission each endpoint needs (builder.team). Not listed: ``manage``.
 #: Where components call. The page adds the address its browser reached: behind nginx the server's Host has no port.
 PROTOCOL_PATH = "/api/connectors/v1"
+#: How long the «Link» page keeps one person's read of the sites (see link_map).
+LINK_MAP_KEEP_SECONDS = 120
 ENDPOINT_PERMISSIONS = {
     "home": "view", "stage": "view", "workspace": "view", "pack_update": "view", "export": "view",
     "mapping_page": "view", "published_bundle": "view", "styleguide": "view", "views_preview": "view",
@@ -70,6 +74,9 @@ ENDPOINT_PERMISSIONS = {
     "component_schedule": "manage", "component_settings": "manage", "component_run": "edit", "component_check": "edit",
     # Automatic apply of a source's clean plans (KG-2): whoever manages the tenant's sites and their schedules.
     "component_auto_apply": "manage",
+    # Signed components (BB-01): as enrolling one, and the person's own key for the MCP server.
+    "signed_list": "manage", "signed_new": "manage", "signed_renew": "manage", "signed_revoke": "manage",
+    "signed_delete": "manage", "signed_mcp_key": "manage", "signed_mcp_key_revoke": "manage",
     "component_pause": "publish", "component_resume": "publish", "component_plan": "review",
     "access_page": "edit", "access_preview": "edit", "access_apply": "edit", "access_rules_add": "edit",
     "access_rule_remove": "edit", "access_members": "manage", "access_explain": "manage", "access_posture": "manage",
@@ -229,6 +236,7 @@ def create_builder_blueprint(
     tenant_graph: Optional[Callable[[], tuple]] = None,
     tenant_client: Optional[Callable[[], Any]] = None,
     local_services: Optional[Callable[[], Mapping[str, Any]]] = None,
+    signed_store: Optional[Callable[[], Any]] = None,
 ):
     """Build the /builder blueprint.
 
@@ -257,6 +265,9 @@ def create_builder_blueprint(
     bundle to the views: the sync's source (brain_sync.SyncService.adopt), so
     the views read what was published. ``views_source`` returns the source the
     views read now: a configured one wins over the sync's, and the publish says so.
+
+    ``signed_store`` returns the signed components of «Datenflüsse» (BB-01,
+    ``builder.signed_store``); without it their routes do not exist.
 
     ``source_secrets`` returns the write-only store of the sources'
     credentials (``platform_settings.SourceSecrets`` for the Platform's
@@ -2310,6 +2321,43 @@ def create_builder_blueprint(
                 "posture": _posture_read_only(backend) if mode == "live" else None, "zugriff_url": _zugriff_url(),
                 "me": str(gate.current_user().id), "workspace": workspace.name if workspace else None}
 
+    def _shell_access() -> dict:
+        """The one shell's «Datenzugriff» (20 Dec 2026): the tree, rules, node types and people, each read once.
+
+        No document counts per group (one Brain listing per group, and the shell never shows them) and no detail,
+        explain or posture parts: those belong to the old access page. This is what makes a change in the shell
+        come back in a moment instead of waiting for the whole overview."""
+        backend = _access_backend("live")
+        tree, rules, node_types = backend.tree(), backend.rules(), backend.node_types()
+        people = _people()
+        members: dict = {}
+        for person in people:
+            for gid in _running(person["grants"]):
+                members.setdefault(gid, []).append(person["id"])
+        counts = _assigned(tree, rules, node_types, backend, with_documents=False)
+        for gid in tree.groups:
+            counts[gid]["members"] = len(members.get(gid, []))
+        return {"mode": "live", "tree": tree.nested(counts, []),
+                "groups": [{"id": k, "name": tree.name(k),
+                            "path": " / ".join([tree.name(a) for a in reversed(tree.ancestors(k))] + [tree.name(k)])}
+                           for k in tree.groups],
+                "people": [{k: v for k, v in p.items() if k != "user"} for p in people],
+                "rules": rules,
+                "node_types": [{"name": t.get("name"), "groups": t.get("required_groups") or []}
+                               for t in node_types if t.get("required_groups")],
+                "me": str(gate.current_user().id)}
+
+    @bp.route("/api/access/state")
+    def shell_access_state():
+        """Only the access part of /api/overview, read again after a change in the one shell."""
+        try:
+            return jsonify({"success": True, "access": _shell_access()})
+        except access_rules.AccessError as exc:
+            return _access_refused(exc)
+        except Exception as exc:  # noqa: BLE001 - the Brain did not answer
+            logger.warning("shell access: not readable (%s)", type(exc).__name__)
+            return jsonify({"success": False, "error": "Die Zugriffsgruppen konnten nicht gelesen werden."}), 502
+
     @bp.route("/zugriff")
     def access_page():
         """The access window: the group tree (left), a group (middle), the people (right), explain and posture."""
@@ -2332,14 +2380,9 @@ def create_builder_blueprint(
         ``components`` (what sends data to this tenant). Writes stay on the existing endpoints, behind a card."""
         import json as _json
 
-        out: dict = {"errors": {}}
+        out: dict = {"errors": {}, "local": _local_flags()}
         try:
-            backend = _access_backend("live")
-            view = _access_view("live")
-            view["rules"] = backend.rules()
-            view["node_types"] = [{"name": t.get("name"), "groups": t.get("required_groups") or []}
-                                  for t in backend.node_types() if t.get("required_groups")]
-            out["access"] = view
+            out["access"] = _shell_access()
         except access_rules.AccessError as exc:
             out["errors"]["access"] = exc.message
         except Exception as exc:  # noqa: BLE001 - the Brain did not answer: say so, show the rest
@@ -2365,6 +2408,37 @@ def create_builder_blueprint(
             logger.warning("shell overview: components not readable (%s)", type(exc).__name__)
             out["errors"]["components"] = "Die Komponenten konnten nicht gelesen werden."
         return current_app.response_class(_json.dumps(out, default=str), mimetype="application/json")
+
+    _link_map_kept: dict = {}
+
+    @bp.route("/api/link-map")
+    def link_map():
+        """The «Link» page's sites as the Brain describes them (Siran, 17 Dec 2026): each site's Knovas Link, the
+        components behind it and their data flows (builder/link_map.py). Read-only; the live state stays in
+        /api/overview. ``brain: false`` when no Brain is configured, an ``error`` line when it did not answer."""
+        import json as _json
+
+        from builder.link_map import LinkMapUnavailable, read_link_map
+
+        client = access_backend().client if access_backend is not None else None
+        if client is None:
+            out: dict = {"brain": False, "sites": []}
+        else:
+            # The map takes about 3 + 2 x components Brain reads one after the other, and a site's set-up changes
+            # rarely: a read is kept LINK_MAP_KEEP_SECONDS per person (each reads as themselves), «Neu lesen» sends
+            # ?neu=1. A failed read is never kept (SS-1718, 20 Dec 2026: opening Link waited on a slow Brain).
+            who = str(getattr(gate.current_user(), "id", ""))
+            kept = _link_map_kept.get(who)
+            if kept and not request.args.get("neu") and time.monotonic() - kept[0] < LINK_MAP_KEEP_SECONDS:
+                out = kept[1]
+            else:
+                try:
+                    out = {"brain": True, **read_link_map(client)}
+                    _link_map_kept[who] = (time.monotonic(), out)
+                except LinkMapUnavailable as exc:
+                    logger.warning("link map: Brain not readable (%s)", exc)
+                    out = {"brain": True, "sites": [], "error": "Der Aufbau der Standorte konnte nicht aus dem Brain gelesen werden."}
+        return current_app.response_class(_json.dumps(out), mimetype="application/json")
 
     # -- «Verbindung anmelden» (local, 12 Dec 2026): what is registered, and what the Brain knows but nobody registered.
     #    A Brain System that sends data in is offered for adoption with a suggested kind; the rest is named with where
@@ -2521,19 +2595,46 @@ def create_builder_blueprint(
             group = str(body.get("group") or "")
             if group not in tree.groups:
                 raise access_rules.AccessError("Diese Gruppe gibt es nicht.", 404)
-            backend.create_rule(prefix, [group], ())
+            # The Brain keeps one live rule per folder and answers 409 to a second one (20 Dec 2026: «Business» on a
+            # folder that was «Management»'s was a 500). A rule names several groups, so the group joins the existing rule
+            # and the folder belongs to both (Siran).
+            same = next((r for r in backend.rules()
+                         if str(r.get("pointer_prefix") or r.get("prefix") or "").rstrip("/") == prefix.rstrip("/")), None)
+            if same is not None:
+                groups = list(same.get("access_groups") or [])
+                if group in groups:
+                    return jsonify({"success": True, "rule": same, "joined": False}), 200
+                rule = backend.update_rule(str(same.get("rule_id") or same.get("id")), groups + [group], ())
+                logger.info("Access window: a group joined a folder rule (%s)", mode)
+                return jsonify({"success": True, "rule": rule, "joined": True}), 200
+            rule = backend.create_rule(prefix, [group], ())
         except access_rules.AccessError as exc:
             return _access_refused(exc)
         except editing.EditError as exc:
             return _refused(exc)
+        except Exception as exc:  # noqa: BLE001 - the Brain refused in a way it does not explain: say so, not 500
+            logger.warning("Access window: folder rule not saved (%s)", type(exc).__name__)
+            return jsonify({"success": False, "error": "Das Brain hat die Ordnerregel nicht gespeichert."}), 502
         logger.info("Access window: folder rule added (%s)", mode)
-        return jsonify({"success": True}), 201
+        return jsonify({"success": True, "rule": rule}), 201
 
     @bp.route("/api/access/rules/remove", methods=["POST"])
     def access_rule_remove():
+        """A folder rule removed; with ``group``, only that group leaves it and the rule stays for the others."""
         mode = _access_mode()
+        body = request.get_json(silent=True) or {}
+        rule_id, group = str(body.get("rule") or ""), str(body.get("group") or "")
         try:
-            _access_backend(mode).delete_rule(str((request.get_json(silent=True) or {}).get("rule") or ""))
+            backend = _access_backend(mode)
+            if group:
+                rule = next((r for r in backend.rules() if str(r.get("rule_id") or r.get("id")) == rule_id), None)
+                if rule is None:
+                    raise access_rules.AccessError("Diese Ordnerregel gibt es nicht mehr.", 404)
+                rest = [g for g in (rule.get("access_groups") or []) if g != group]
+                if rest:
+                    backend.update_rule(rule_id, rest, ())
+                    return jsonify({"success": True})
+            backend.delete_rule(rule_id)
         except access_rules.AccessError as exc:
             return _access_refused(exc)
         except editing.EditError as exc:
@@ -2926,12 +3027,12 @@ def create_builder_blueprint(
 
     def _check_switch_op(store, current, op) -> None:
         """Writing back is switched on only where the component serving the source can write to its kind (MVP-25); a
-        staging (protocol 2, C-Q1) is chosen only where that component declared it for the kind; for a kind the
-        Builder has no form for, fetching originals only where that component declared ``fetch``."""
+        staging (protocol 2, C-Q1) is chosen only where that component declared it for the kind; fetching originals
+        only where that component can, for a kind the Builder has no form for and for a file share."""
         if isinstance(op, Mapping) and op.get("op") == "source.switches" and op.get("fetch") is True:
             source = next((s for s in (store.model(current.id) or {}).get("sources") or []
                            if s.get("key") == op.get("key")), None)
-            if source is not None and source_kinds.generic_kind(source.get("kind")):
+            if source is not None and source_kinds.fetch_by_component(source.get("kind")):
                 tenant = _platform_tenant()
                 component = store.component(tenant, str(source.get("component"))) if tenant else None
                 why = source_kinds.fetch_offered(source.get("kind"), component)
@@ -3635,4 +3736,6 @@ def create_builder_blueprint(
             view = "beide"
         return _render("builder/styleguide.html", stage=None, stage_number=None, view=view)
 
+    if signed_store is not None:
+        signed_routes.add_builder_routes(bp, gate, store=signed_store, tenant=_platform_tenant)
     return bp

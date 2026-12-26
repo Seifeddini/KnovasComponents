@@ -1,0 +1,891 @@
+{
+ "version": 1,
+ "source": "ontology/ablaeufe.yaml",
+ "processes": [
+  {
+   "key": "PROC-morgenbrief",
+   "name": "Morgenbrief",
+   "description": "Jede Person findet am Morgen eine kurze Übersicht über ihren Tag vor: was heute und diese Woche fällig ist, was auf sie wartet und was auffällt. Der Brief hält nur fest, was die Person selbst sehen darf, und nennt zu jeder Aussage das Mandat oder den Auftrag, aus dem sie stammt.",
+   "owner_role": "Partner",
+   "runnable": true,
+   "weisung": "",
+   "ausloeser": "Startet von selbst an jedem Arbeitstag um 07:00 Uhr, für jede Person einzeln.",
+   "trigger": {
+    "art": "zeitplan",
+    "tage": [
+     "Mo",
+     "Di",
+     "Mi",
+     "Do",
+     "Fr"
+    ],
+    "zeit": "07:00",
+    "zeitzone": "Europe/Zurich",
+    "fuer": "jede Person"
+   },
+   "auftrag": "Schreibe den Morgenbrief für die genannte Person, auf Deutsch, höchstens eine Bildschirmseite, ohne Einleitung.\nSprich die Person mit «Sie» an. Erste Zeile: «Morgenbrief <Datum>, <Name der Person>».\nLies alles aus dem Brain der Arvenhof Treuhand AG und erfinde nichts. Geh so vor:\n1. Finde den Mitarbeiter-Eintrag der Person (Typ Mitarbeiter, kuerzel) und ihre Rolle.\n2. Lies ihre Aufträge (Typ Auftrag, Beziehung verantwortlich) und die Aufträge der Mandate, die sie leitet\n   oder bearbeitet (Beziehungen mandatsleitung, sachbearbeitung; Auftrag zu Mandat: auftrag_von).\n3. «Heute und diese Woche»: diese Aufträge mit zieltermin in den nächsten 7 Tagen oder überfällig.\n4. «Liegt bei Ihnen»: ihre Aufträge im Schritt «Entscheid Partner» oder «Unterlagen eingegangen» und die\n   Aufträge der Mandate, die sie leitet, im Schritt «Review Mandatsleitung». Älteste zuerst.\n5. «Fällt auf» (Partner: ganze Firma), höchstens drei Punkte: MWST-Unterlagen, die nach Weisung 03 gemahnt\n   werden müssten; Mandate mit nicht_fakturiert_ueber_60_tage_chf über 0 (Weisung 04); Mandate, in denen\n   eine ausgetretene Person (aktiv = nein) noch eingetragen ist, mit Namen (Weisung 05).\n6. Schliesse mit «Vorschlag für heute»: ein bis drei Dinge, die Knovas vorbereiten kann, je mit dem Namen des\n   Ablaufs (Typ Process), der dafür gilt.\nNenne Kunden mit Namen und Mandatsnummer. Leerer Abschnitt: «Nichts». Was null ist, erwähnst du nicht.\nArbeite zügig: lies Listen mit einem Aufruf und Filter (list_nodes, related), nicht Knoten für Knoten,\nhöchstens 15 Mal aus dem Brain. Jede Tabelle hat höchstens fünf Zeilen, den Rest nennst du als Zahl.\nSpeichere den Brief mit save_artifact unter dem Titel «Morgenbrief <Datum>» mit dem Datum aus der ersten\nZeile dieses Auftrags. Hake alle Punkte der Checkliste ab. Gib danach denselben Brief vollständig als\nErgebnis zurück, ohne weiteren Text davor oder danach.",
+   "steps": [
+    {
+     "id": "lesen",
+     "key": "STEP-morgenbrief-lesen",
+     "order": 1,
+     "name": "Tag der Person aus dem Brain lesen",
+     "description": "Aufträge, Mandate, Zieltermine und offene Rechnungen der Person lesen, nur was sie selbst sehen darf.",
+     "owner_role": "Partner",
+     "performer": "agent",
+     "effect": "internal",
+     "produces": "",
+     "resting": false
+    },
+    {
+     "id": "pruefen",
+     "key": "STEP-morgenbrief-pruefen",
+     "order": 2,
+     "name": "Gegen die Weisungen prüfen",
+     "description": "Was nach den Weisungen 02 bis 05 überfällig ist oder auffällt, heraussuchen.",
+     "owner_role": "Partner",
+     "performer": "agent",
+     "effect": "internal",
+     "produces": "",
+     "resting": false
+    },
+    {
+     "id": "schreiben",
+     "key": "STEP-morgenbrief-schreiben",
+     "order": 3,
+     "name": "Morgenbrief schreiben",
+     "description": "Den Brief als Dokument ablegen, jede Aussage mit Mandat oder Auftrag.",
+     "owner_role": "Partner",
+     "performer": "agent",
+     "effect": "internal",
+     "produces": "Artefakt «Morgenbrief <Datum>»",
+     "resting": false
+    },
+    {
+     "id": "gelesen",
+     "key": "STEP-morgenbrief-gelesen",
+     "order": 4,
+     "name": "Gelesen",
+     "description": "Die Person liest den Brief und entscheidet, was sie Knovas davon vorbereiten lässt.",
+     "owner_role": "Partner",
+     "performer": "person",
+     "effect": "internal",
+     "produces": "",
+     "resting": true
+    }
+   ],
+   "transitions": [
+    {
+     "from": "lesen",
+     "to": "pruefen"
+    },
+    {
+     "from": "pruefen",
+     "to": "schreiben"
+    },
+    {
+     "from": "schreiben",
+     "to": "gelesen"
+    }
+   ],
+   "final": [
+    "gelesen"
+   ]
+  },
+  {
+   "key": "PROC-mwst-unterlagen-mahnen",
+   "name": "MWST-Unterlagen mahnen",
+   "description": "Fehlen einem Kunden die Unterlagen für die MWST-Abrechnung, erinnert ihn die Firma nach Weisung 03: erste Erinnerung nach 30 Tagen, zweite nach 45 Tagen mit Hinweis auf den Verzugszins der ESTV. Knovas stellt die Liste zusammen und entwirft die Schreiben; verschickt wird erst nach Freigabe.",
+   "owner_role": "Sachbearbeitung",
+   "runnable": true,
+   "weisung": "Weisung 03 MWST-Abrechnung",
+   "ausloeser": "Auf Zuruf, oder wenn der Morgenbrief fehlende Unterlagen meldet.",
+   "trigger": {
+    "art": "ereignis",
+    "wenn": "Auftrag MWST im Schritt «Unterlagen angefordert», 30 Tage nach der Anforderung"
+   },
+   "auftrag": "Stelle alle MWST-Aufträge im Schritt «Unterlagen angefordert» zusammen, bei denen keine Unterlagen eingegangen\nsind. Ordne sie nach Weisung 03: wer hat noch keine Erinnerung, wer die erste, wer die zweite. Entwirf pro\nKunde das nächste Schreiben (bei der zweiten mit Hinweis auf den Verzugszins der ESTV) und lege Liste und\nEntwürfe als Artefakt ab. Verschicke nichts.\nRegeln: Sprich die Person mit «Sie» an. Nenne Menschen, Kunden, Mandate und Abläufe beim Namen, nie mit Schlüsseln, Feld- oder Beziehungsnamen, auch nicht in Dokumenten. Bearbeite nur, was die fragende Person führt oder bearbeitet, wenn sie nichts anderes sagt. Die Checkliste sind die Schritte dieses Ablaufs: markiere jeden Schritt, wenn er beginnt und wenn er erledigt ist. Ein Schritt, den eine Person freigeben muss, bleibt offen, bis sie es getan hat: sag im Ergebnis, was auf ihre Freigabe wartet. Quellen stehen nur in finish(sources), beim Namen; im Text steht keine Zeile «Quellen».",
+   "steps": [
+    {
+     "id": "liste",
+     "key": "STEP-mwst-unterlagen-mahnen-liste",
+     "order": 1,
+     "name": "Liste der fehlenden Unterlagen",
+     "description": "Alle MWST-Aufträge ohne Eingang der Unterlagen, mit Datum der Anforderung und bisherigen Erinnerungen.",
+     "owner_role": "Sachbearbeitung",
+     "performer": "agent",
+     "effect": "internal",
+     "produces": "Liste je Kunde mit Stand der Erinnerungen",
+     "resting": false
+    },
+    {
+     "id": "entwurf",
+     "key": "STEP-mwst-unterlagen-mahnen-entwurf",
+     "order": 2,
+     "name": "Erinnerungen entwerfen",
+     "description": "Pro Kunde das nächste Schreiben nach Weisung 03 entwerfen; die zweite Erinnerung nennt den Verzugszins.",
+     "owner_role": "Sachbearbeitung",
+     "performer": "agent",
+     "effect": "internal",
+     "produces": "Entwürfe der Schreiben",
+     "resting": false
+    },
+    {
+     "id": "freigabe",
+     "key": "STEP-mwst-unterlagen-mahnen-freigabe",
+     "order": 3,
+     "name": "Freigabe durch die Sachbearbeitung",
+     "description": "Die zuständige Person prüft Liste und Entwürfe und gibt frei oder streicht einzelne Kunden.",
+     "owner_role": "Sachbearbeitung",
+     "performer": "person",
+     "effect": "internal",
+     "produces": "",
+     "resting": false
+    },
+    {
+     "id": "versand",
+     "key": "STEP-mwst-unterlagen-mahnen-versand",
+     "order": 4,
+     "name": "Erinnerungen verschicken",
+     "description": "Die freigegebenen Schreiben gehen per E-Mail an die Kunden; Kopie ins Mandat.",
+     "owner_role": "Sachbearbeitung",
+     "performer": "agent_confirmed",
+     "effect": "external",
+     "produces": "",
+     "resting": false
+    },
+    {
+     "id": "wiedervorlage",
+     "key": "STEP-mwst-unterlagen-mahnen-wiedervorlage",
+     "order": 5,
+     "name": "Wiedervorlage setzen",
+     "description": "Im Auftrag festhalten, wann erinnert wurde, und in 15 Tagen wieder prüfen.",
+     "owner_role": "Sachbearbeitung",
+     "performer": "agent",
+     "effect": "internal",
+     "produces": "",
+     "resting": false
+    },
+    {
+     "id": "erledigt",
+     "key": "STEP-mwst-unterlagen-mahnen-erledigt",
+     "order": 6,
+     "name": "Unterlagen eingegangen",
+     "description": "Die Unterlagen sind da; der Eingang ist im Auftrag erfasst.",
+     "owner_role": "Sachbearbeitung",
+     "performer": "person",
+     "effect": "internal",
+     "produces": "",
+     "resting": true
+    }
+   ],
+   "transitions": [
+    {
+     "from": "liste",
+     "to": "entwurf"
+    },
+    {
+     "from": "entwurf",
+     "to": "freigabe"
+    },
+    {
+     "from": "freigabe",
+     "to": "versand"
+    },
+    {
+     "from": "versand",
+     "to": "wiedervorlage"
+    },
+    {
+     "from": "wiedervorlage",
+     "to": "erledigt"
+    }
+   ],
+   "final": [
+    "erledigt"
+   ]
+  },
+  {
+   "key": "PROC-mwst-abrechnung",
+   "name": "MWST-Abrechnung Quartal",
+   "description": "Die Abrechnung wird spätestens 60 Tage nach Quartalsende bei der ESTV eingereicht. Unterlagen bis 20 Tage nach Quartalsende anfordern, Belege verbuchen, Abrechnung erstellen, durch die Mandatsleitung prüfen lassen, einreichen.",
+   "owner_role": "Sachbearbeitung",
+   "runnable": true,
+   "weisung": "Weisung 03 MWST-Abrechnung",
+   "ausloeser": "Startet am ersten Arbeitstag nach Quartalsende für jeden Kunden mit quartalsweiser Abrechnung.",
+   "trigger": {
+    "art": "ereignis",
+    "wenn": "Quartalsende, Mandat mit mwst_periode quartalsweise"
+   },
+   "auftrag": "Bereite die MWST-Abrechnung des genannten Kunden für das genannte Quartal vor: prüfe, ob die Unterlagen\neingegangen sind, stelle Umsatz und Vorsteuer aus den verbuchten Belegen zusammen, vergleiche mit dem Vorquartal\nund nenne Abweichungen über 20 %. Lege den Entwurf als Artefakt ab. Reiche nichts ein.\nRegeln: Sprich die Person mit «Sie» an. Nenne Menschen, Kunden, Mandate und Abläufe beim Namen, nie mit Schlüsseln, Feld- oder Beziehungsnamen, auch nicht in Dokumenten. Bearbeite nur, was die fragende Person führt oder bearbeitet, wenn sie nichts anderes sagt. Die Checkliste sind die Schritte dieses Ablaufs: markiere jeden Schritt, wenn er beginnt und wenn er erledigt ist. Ein Schritt, den eine Person freigeben muss, bleibt offen, bis sie es getan hat: sag im Ergebnis, was auf ihre Freigabe wartet. Quellen stehen nur in finish(sources), beim Namen; im Text steht keine Zeile «Quellen».",
+   "steps": [
+    {
+     "id": "anfordern",
+     "key": "STEP-mwst-abrechnung-anfordern",
+     "order": 1,
+     "name": "Unterlagen anfordern",
+     "description": "Bis 20 Tage nach Quartalsende die Unterlagen beim Kunden anfordern.",
+     "owner_role": "Sachbearbeitung",
+     "performer": "agent_confirmed",
+     "effect": "external",
+     "produces": "",
+     "resting": false
+    },
+    {
+     "id": "verbuchen",
+     "key": "STEP-mwst-abrechnung-verbuchen",
+     "order": 2,
+     "name": "Belege verbuchen",
+     "description": "Die eingegangenen Belege in der Buchhaltung des Kunden verbuchen.",
+     "owner_role": "Sachbearbeitung",
+     "performer": "person",
+     "effect": "internal",
+     "produces": "",
+     "resting": false
+    },
+    {
+     "id": "entwurf",
+     "key": "STEP-mwst-abrechnung-entwurf",
+     "order": 3,
+     "name": "Abrechnung entwerfen",
+     "description": "Umsatz, Vorsteuer und Zahllast zusammenstellen; Abweichungen zum Vorquartal über 20 % nennen.",
+     "owner_role": "Sachbearbeitung",
+     "performer": "agent",
+     "effect": "internal",
+     "produces": "Entwurf der Abrechnung mit Abweichungen zum Vorquartal",
+     "resting": false
+    },
+    {
+     "id": "review",
+     "key": "STEP-mwst-abrechnung-review",
+     "order": 4,
+     "name": "Review Mandatsleitung",
+     "description": "Die Mandatsleitung prüft den Entwurf und die genannten Abweichungen.",
+     "owner_role": "Mandatsleitung",
+     "performer": "person",
+     "effect": "internal",
+     "produces": "",
+     "resting": false
+    },
+    {
+     "id": "einreichen",
+     "key": "STEP-mwst-abrechnung-einreichen",
+     "order": 5,
+     "name": "Bei der ESTV einreichen",
+     "description": "Die Abrechnung im Portal der ESTV einreichen, spätestens 60 Tage nach Quartalsende.",
+     "owner_role": "Sachbearbeitung",
+     "performer": "person",
+     "effect": "irreversible",
+     "produces": "",
+     "resting": false
+    },
+    {
+     "id": "abgeschlossen",
+     "key": "STEP-mwst-abrechnung-abgeschlossen",
+     "order": 6,
+     "name": "Abgeschlossen",
+     "description": "Eingereicht, Quittung im Mandat abgelegt, Aufwand erfasst.",
+     "owner_role": "Sachbearbeitung",
+     "performer": "person",
+     "effect": "internal",
+     "produces": "",
+     "resting": true
+    }
+   ],
+   "transitions": [
+    {
+     "from": "anfordern",
+     "to": "verbuchen"
+    },
+    {
+     "from": "verbuchen",
+     "to": "entwurf"
+    },
+    {
+     "from": "entwurf",
+     "to": "review"
+    },
+    {
+     "from": "review",
+     "to": "einreichen"
+    },
+    {
+     "from": "einreichen",
+     "to": "abgeschlossen"
+    },
+    {
+     "from": "review",
+     "to": "verbuchen",
+     "rework": true
+    }
+   ],
+   "final": [
+    "abgeschlossen"
+   ]
+  },
+  {
+   "key": "PROC-jahresabschluss",
+   "name": "Jahresabschluss",
+   "description": "Unterlagen bis Ende Februar anfordern, Eingang innert 3 Arbeitstagen im Auftrag erfassen, Abschluss erstellen, Abweichungen von der Vorjahrespraxis in der Abschlussnotiz begründen, Review durch die Mandatsleitung vor der Besprechung mit dem Kunden.",
+   "owner_role": "Mandatsleitung",
+   "runnable": true,
+   "weisung": "Weisung 02 Jahresabschluss",
+   "ausloeser": "Startet am 1. Februar für jedes Mandat mit Jahresabschluss.",
+   "trigger": {
+    "art": "ereignis",
+    "wenn": "1. Februar, Mandat mit Leistung Jahresabschluss"
+   },
+   "auftrag": "Bereite den Jahresabschluss des genannten Mandats vor: lies den Stand des Auftrags, die Abschlussnotizen der\nletzten zwei Jahre und die E-Mails des Kunden. Schreibe eine Vorbereitung: was fehlt, welche Zusagen an den\nKunden in den Akten stehen (z. B. ein Termin für die GV), wo die Praxis vom Vorjahr abweicht. Lege sie als\nArtefakt ab.\nRegeln: Sprich die Person mit «Sie» an. Nenne Menschen, Kunden, Mandate und Abläufe beim Namen, nie mit Schlüsseln, Feld- oder Beziehungsnamen, auch nicht in Dokumenten. Bearbeite nur, was die fragende Person führt oder bearbeitet, wenn sie nichts anderes sagt. Die Checkliste sind die Schritte dieses Ablaufs: markiere jeden Schritt, wenn er beginnt und wenn er erledigt ist. Ein Schritt, den eine Person freigeben muss, bleibt offen, bis sie es getan hat: sag im Ergebnis, was auf ihre Freigabe wartet. Quellen stehen nur in finish(sources), beim Namen; im Text steht keine Zeile «Quellen».",
+   "steps": [
+    {
+     "id": "anfordern",
+     "key": "STEP-jahresabschluss-anfordern",
+     "order": 1,
+     "name": "Unterlagen anfordern",
+     "description": "Bis Ende Februar die Unterlagenliste an den Kunden senden.",
+     "owner_role": "Mandatsleitung",
+     "performer": "agent_confirmed",
+     "effect": "external",
+     "produces": "",
+     "resting": false
+    },
+    {
+     "id": "eingang",
+     "key": "STEP-jahresabschluss-eingang",
+     "order": 2,
+     "name": "Eingang erfassen",
+     "description": "Den Eingang der Unterlagen innert 3 Arbeitstagen im Auftrag erfassen.",
+     "owner_role": "Administration",
+     "performer": "agent_confirmed",
+     "effect": "internal",
+     "produces": "",
+     "resting": false
+    },
+    {
+     "id": "abschluss",
+     "key": "STEP-jahresabschluss-abschluss",
+     "order": 3,
+     "name": "Abschluss erstellen",
+     "description": "Abschlussbuchungen, Bilanz und Erfolgsrechnung erstellen.",
+     "owner_role": "Sachbearbeitung",
+     "performer": "person",
+     "effect": "internal",
+     "produces": "",
+     "resting": false
+    },
+    {
+     "id": "abschlussnotiz",
+     "key": "STEP-jahresabschluss-abschlussnotiz",
+     "order": 4,
+     "name": "Abschlussnotiz schreiben",
+     "description": "Abweichungen von der Vorjahrespraxis (Privatanteile, Abschreibungen, Rückstellungen) begründen.",
+     "owner_role": "Mandatsleitung",
+     "performer": "agent_confirmed",
+     "effect": "internal",
+     "produces": "Abschlussnotiz mit den Abweichungen zum Vorjahr",
+     "resting": false
+    },
+    {
+     "id": "review",
+     "key": "STEP-jahresabschluss-review",
+     "order": 5,
+     "name": "Review Mandatsleitung",
+     "description": "Die Mandatsleitung prüft Abschluss und Abschlussnotiz.",
+     "owner_role": "Mandatsleitung",
+     "performer": "person",
+     "effect": "internal",
+     "produces": "",
+     "resting": false
+    },
+    {
+     "id": "besprechung",
+     "key": "STEP-jahresabschluss-besprechung",
+     "order": 6,
+     "name": "Besprechung mit dem Kunden",
+     "description": "Abschluss mit dem Kunden besprechen und unterzeichnen lassen.",
+     "owner_role": "Mandatsleitung",
+     "performer": "person",
+     "effect": "external",
+     "produces": "",
+     "resting": false
+    },
+    {
+     "id": "abgeschlossen",
+     "key": "STEP-jahresabschluss-abgeschlossen",
+     "order": 7,
+     "name": "Abgeschlossen",
+     "description": "Unterzeichnet, abgelegt, fakturiert.",
+     "owner_role": "Mandatsleitung",
+     "performer": "person",
+     "effect": "internal",
+     "produces": "",
+     "resting": true
+    }
+   ],
+   "transitions": [
+    {
+     "from": "anfordern",
+     "to": "eingang"
+    },
+    {
+     "from": "eingang",
+     "to": "abschluss"
+    },
+    {
+     "from": "abschluss",
+     "to": "abschlussnotiz"
+    },
+    {
+     "from": "abschlussnotiz",
+     "to": "review"
+    },
+    {
+     "from": "review",
+     "to": "besprechung"
+    },
+    {
+     "from": "besprechung",
+     "to": "abgeschlossen"
+    },
+    {
+     "from": "review",
+     "to": "abschluss",
+     "rework": true
+    }
+   ],
+   "final": [
+    "abgeschlossen"
+   ]
+  },
+  {
+   "key": "PROC-nachkalkulation",
+   "name": "Nachkalkulation Pauschalmandate",
+   "description": "Bei Pauschalmandaten wird jährlich nachkalkuliert. Liegt der Aufwand zum Ansatz mehr als 15 % über der Pauschale, wird die Pauschale mit dem Kunden angepasst (Mandatsvereinbarung Ziffer 4). Aufwand wird monatlich fakturiert, spätestens nach 60 Tagen.",
+   "owner_role": "Partner",
+   "runnable": true,
+   "weisung": "Weisung 04 Fakturierung und Nachkalkulation",
+   "ausloeser": "Startet am ersten Arbeitstag jedes Monats.",
+   "trigger": {
+    "art": "zeitplan",
+    "tage": [
+     "Mo",
+     "Di",
+     "Mi",
+     "Do",
+     "Fr"
+    ],
+    "zeit": "07:00",
+    "zeitzone": "Europe/Zurich",
+    "fuer": "Partner",
+    "hinweis": "nur am ersten Arbeitstag des Monats"
+   },
+   "auftrag": "Vergleiche für alle Pauschalmandate den Aufwand zum Ansatz (wert_zum_ansatz_chf) mit der Pauschale\n(pauschale_chf). Liste die Mandate über 15 %, mit dem Grund aus den Aktennotizen, wenn einer dort steht.\nListe dazu die Mandate mit nicht fakturiertem Aufwand älter als 60 Tage. Lege die Liste als Artefakt ab.\nRegeln: Sprich die Person mit «Sie» an. Nenne Menschen, Kunden, Mandate und Abläufe beim Namen, nie mit Schlüsseln, Feld- oder Beziehungsnamen, auch nicht in Dokumenten. Bearbeite nur, was die fragende Person führt oder bearbeitet, wenn sie nichts anderes sagt. Die Checkliste sind die Schritte dieses Ablaufs: markiere jeden Schritt, wenn er beginnt und wenn er erledigt ist. Ein Schritt, den eine Person freigeben muss, bleibt offen, bis sie es getan hat: sag im Ergebnis, was auf ihre Freigabe wartet. Quellen stehen nur in finish(sources), beim Namen; im Text steht keine Zeile «Quellen».",
+   "steps": [
+    {
+     "id": "rechnen",
+     "key": "STEP-nachkalkulation-rechnen",
+     "order": 1,
+     "name": "Aufwand und Pauschale vergleichen",
+     "description": "Für jedes Pauschalmandat Aufwand zum Ansatz und Pauschale gegenüberstellen.",
+     "owner_role": "Partner",
+     "performer": "agent",
+     "effect": "internal",
+     "produces": "Liste der Mandate über 15 % und der nicht fakturierten Aufwände über 60 Tage",
+     "resting": false
+    },
+    {
+     "id": "gruende",
+     "key": "STEP-nachkalkulation-gruende",
+     "order": 2,
+     "name": "Gründe aus den Akten lesen",
+     "description": "In Aktennotizen und E-Mails nachlesen, warum der Aufwand gestiegen ist.",
+     "owner_role": "Partner",
+     "performer": "agent",
+     "effect": "internal",
+     "produces": "",
+     "resting": false
+    },
+    {
+     "id": "entscheid",
+     "key": "STEP-nachkalkulation-entscheid",
+     "order": 3,
+     "name": "Entscheid der Partner",
+     "description": "Die Partner entscheiden je Mandat, ob die Pauschale angepasst oder Zusatzaufwand verrechnet wird.",
+     "owner_role": "Partner",
+     "performer": "person",
+     "effect": "internal",
+     "produces": "",
+     "resting": false
+    },
+    {
+     "id": "schreiben",
+     "key": "STEP-nachkalkulation-schreiben",
+     "order": 4,
+     "name": "Schreiben an den Kunden",
+     "description": "Das Schreiben zur Anpassung der Pauschale nach Mandatsvereinbarung Ziffer 4 entwerfen und senden.",
+     "owner_role": "Mandatsleitung",
+     "performer": "agent_confirmed",
+     "effect": "external",
+     "produces": "",
+     "resting": false
+    },
+    {
+     "id": "erledigt",
+     "key": "STEP-nachkalkulation-erledigt",
+     "order": 5,
+     "name": "Erledigt",
+     "description": "Pauschale angepasst oder Entscheid in der Aktennotiz festgehalten.",
+     "owner_role": "Partner",
+     "performer": "person",
+     "effect": "internal",
+     "produces": "",
+     "resting": true
+    }
+   ],
+   "transitions": [
+    {
+     "from": "rechnen",
+     "to": "gruende"
+    },
+    {
+     "from": "gruende",
+     "to": "entscheid"
+    },
+    {
+     "from": "entscheid",
+     "to": "schreiben"
+    },
+    {
+     "from": "schreiben",
+     "to": "erledigt"
+    }
+   ],
+   "final": [
+    "erledigt"
+   ]
+  },
+  {
+   "key": "PROC-mandatsuebergabe",
+   "name": "Stellvertretung und Übergabe",
+   "description": "Bei Abwesenheit über zwei Wochen übernimmt, wer im laufenden Jahr am meisten Stunden im Mandat erfasst hat. Die Mandatsleitung schreibt eine Übergabenotiz: Stand je Auftrag, nächste Termine, Zusagen an den Kunden. Austretende Mitarbeitende werden am Austrittstag in allen Mandaten ersetzt.",
+   "owner_role": "Partner",
+   "runnable": true,
+   "weisung": "Weisung 05 Stellvertretung und Übergabe",
+   "ausloeser": "Auf Zuruf, wenn jemand länger als zwei Wochen ausfällt oder austritt.",
+   "trigger": {
+    "art": "ereignis",
+    "wenn": "Abwesenheit über zwei Wochen oder Austritt"
+   },
+   "auftrag": "Bereite die Übergabe der Mandate der genannten Person vor: pro Mandat der Stand je Auftrag, die nächsten\nTermine, Zusagen an den Kunden aus E-Mails und Notizen, und wer nach Weisung 05 übernimmt (die Person mit den\nmeisten erfassten Stunden im laufenden Jahr). Lege die Übergabenotiz als Artefakt ab.\nRegeln: Sprich die Person mit «Sie» an. Nenne Menschen, Kunden, Mandate und Abläufe beim Namen, nie mit Schlüsseln, Feld- oder Beziehungsnamen, auch nicht in Dokumenten. Bearbeite nur, was die fragende Person führt oder bearbeitet, wenn sie nichts anderes sagt. Die Checkliste sind die Schritte dieses Ablaufs: markiere jeden Schritt, wenn er beginnt und wenn er erledigt ist. Ein Schritt, den eine Person freigeben muss, bleibt offen, bis sie es getan hat: sag im Ergebnis, was auf ihre Freigabe wartet. Quellen stehen nur in finish(sources), beim Namen; im Text steht keine Zeile «Quellen».",
+   "steps": [
+    {
+     "id": "mandate",
+     "key": "STEP-mandatsuebergabe-mandate",
+     "order": 1,
+     "name": "Mandate und Stand zusammenstellen",
+     "description": "Alle Mandate der Person mit Stand je Auftrag und den nächsten Terminen.",
+     "owner_role": "Partner",
+     "performer": "agent",
+     "effect": "internal",
+     "produces": "",
+     "resting": false
+    },
+    {
+     "id": "zusagen",
+     "key": "STEP-mandatsuebergabe-zusagen",
+     "order": 2,
+     "name": "Zusagen an Kunden suchen",
+     "description": "E-Mails und Notizen nach Zusagen durchsuchen, die in keinem Auftrag stehen.",
+     "owner_role": "Partner",
+     "performer": "agent",
+     "effect": "internal",
+     "produces": "Liste der Zusagen mit Fundstelle",
+     "resting": false
+    },
+    {
+     "id": "vorschlag",
+     "key": "STEP-mandatsuebergabe-vorschlag",
+     "order": 3,
+     "name": "Stellvertretung vorschlagen",
+     "description": "Pro Mandat vorschlagen, wer übernimmt, nach den erfassten Stunden des laufenden Jahres.",
+     "owner_role": "Partner",
+     "performer": "agent",
+     "effect": "internal",
+     "produces": "Übergabenotiz",
+     "resting": false
+    },
+    {
+     "id": "entscheid",
+     "key": "STEP-mandatsuebergabe-entscheid",
+     "order": 4,
+     "name": "Entscheid der Partner",
+     "description": "Die Partner bestätigen oder ändern die Zuteilung.",
+     "owner_role": "Partner",
+     "performer": "person",
+     "effect": "internal",
+     "produces": "",
+     "resting": false
+    },
+    {
+     "id": "umtragen",
+     "key": "STEP-mandatsuebergabe-umtragen",
+     "order": 5,
+     "name": "In der Praxissoftware umtragen",
+     "description": "Mandatsleitung und Sachbearbeitung in der Praxissoftware umtragen.",
+     "owner_role": "Administration",
+     "performer": "person",
+     "effect": "internal",
+     "produces": "",
+     "resting": false
+    },
+    {
+     "id": "kunden",
+     "key": "STEP-mandatsuebergabe-kunden",
+     "order": 6,
+     "name": "Kunden informieren",
+     "description": "Die betroffenen Kunden über die Stellvertretung informieren.",
+     "owner_role": "Mandatsleitung",
+     "performer": "agent_confirmed",
+     "effect": "external",
+     "produces": "",
+     "resting": false
+    },
+    {
+     "id": "erledigt",
+     "key": "STEP-mandatsuebergabe-erledigt",
+     "order": 7,
+     "name": "Übergeben",
+     "description": "Alle Mandate haben eine aktive Mandatsleitung und Sachbearbeitung.",
+     "owner_role": "Partner",
+     "performer": "person",
+     "effect": "internal",
+     "produces": "",
+     "resting": true
+    }
+   ],
+   "transitions": [
+    {
+     "from": "mandate",
+     "to": "zusagen"
+    },
+    {
+     "from": "zusagen",
+     "to": "vorschlag"
+    },
+    {
+     "from": "vorschlag",
+     "to": "entscheid"
+    },
+    {
+     "from": "entscheid",
+     "to": "umtragen"
+    },
+    {
+     "from": "umtragen",
+     "to": "kunden"
+    },
+    {
+     "from": "kunden",
+     "to": "erledigt"
+    }
+   ],
+   "final": [
+    "erledigt"
+   ]
+  },
+  {
+   "key": "PROC-mandatsannahme",
+   "name": "Neues Mandat eröffnen",
+   "description": "Kein Mandat ohne Identifikation des Kunden, Mandatsvereinbarung mit Honorarform und Zuteilung von Mandatsleitung und Sachbearbeitung.",
+   "owner_role": "Partner",
+   "runnable": true,
+   "weisung": "Weisung 01 Mandatsannahme",
+   "ausloeser": "Auf Zuruf, wenn ein neuer Kunde anfragt.",
+   "trigger": {
+    "art": "ereignis",
+    "wenn": "Anfrage eines neuen Kunden"
+   },
+   "auftrag": "Bereite die Annahme des genannten Kunden vor: prüfe, ob er oder sein Inhaber schon im Brain vorkommt, schlage\nLeistungen und Honorarform nach vergleichbaren Mandaten der Branche vor, entwirf die Mandatsvereinbarung und\nschlage Mandatsleitung und Sachbearbeitung nach Auslastung vor. Lege alles als Artefakt ab.\nRegeln: Sprich die Person mit «Sie» an. Nenne Menschen, Kunden, Mandate und Abläufe beim Namen, nie mit Schlüsseln, Feld- oder Beziehungsnamen, auch nicht in Dokumenten. Bearbeite nur, was die fragende Person führt oder bearbeitet, wenn sie nichts anderes sagt. Die Checkliste sind die Schritte dieses Ablaufs: markiere jeden Schritt, wenn er beginnt und wenn er erledigt ist. Ein Schritt, den eine Person freigeben muss, bleibt offen, bis sie es getan hat: sag im Ergebnis, was auf ihre Freigabe wartet. Quellen stehen nur in finish(sources), beim Namen; im Text steht keine Zeile «Quellen».",
+   "steps": [
+    {
+     "id": "pruefen",
+     "key": "STEP-mandatsannahme-pruefen",
+     "order": 1,
+     "name": "Kunde prüfen",
+     "description": "Prüfen, ob der Kunde oder sein Inhaber schon bekannt ist, und die Angaben zur Identifikation zusammenstellen.",
+     "owner_role": "Partner",
+     "performer": "agent",
+     "effect": "internal",
+     "produces": "",
+     "resting": false
+    },
+    {
+     "id": "angebot",
+     "key": "STEP-mandatsannahme-angebot",
+     "order": 2,
+     "name": "Leistungen und Honorar vorschlagen",
+     "description": "Leistungen und Honorarform nach vergleichbaren Mandaten vorschlagen.",
+     "owner_role": "Partner",
+     "performer": "agent",
+     "effect": "internal",
+     "produces": "",
+     "resting": false
+    },
+    {
+     "id": "vereinbarung",
+     "key": "STEP-mandatsannahme-vereinbarung",
+     "order": 3,
+     "name": "Mandatsvereinbarung entwerfen",
+     "description": "Die Mandatsvereinbarung nach Vorlage entwerfen.",
+     "owner_role": "Partner",
+     "performer": "agent_confirmed",
+     "effect": "internal",
+     "produces": "Entwurf der Mandatsvereinbarung",
+     "resting": false
+    },
+    {
+     "id": "unterschrift",
+     "key": "STEP-mandatsannahme-unterschrift",
+     "order": 4,
+     "name": "Unterzeichnen lassen",
+     "description": "Die Vereinbarung dem Kunden senden und unterzeichnet zurückerhalten.",
+     "owner_role": "Partner",
+     "performer": "person",
+     "effect": "external",
+     "produces": "",
+     "resting": false
+    },
+    {
+     "id": "eroeffnen",
+     "key": "STEP-mandatsannahme-eroeffnen",
+     "order": 5,
+     "name": "Mandat in der Praxissoftware eröffnen",
+     "description": "Mandat, Mandatsleitung und Sachbearbeitung in der Praxissoftware erfassen.",
+     "owner_role": "Administration",
+     "performer": "person",
+     "effect": "internal",
+     "produces": "",
+     "resting": false
+    },
+    {
+     "id": "eroeffnet",
+     "key": "STEP-mandatsannahme-eroeffnet",
+     "order": 6,
+     "name": "Eröffnet",
+     "description": "Das Mandat ist eröffnet und zugeteilt.",
+     "owner_role": "Partner",
+     "performer": "person",
+     "effect": "internal",
+     "produces": "",
+     "resting": true
+    }
+   ],
+   "transitions": [
+    {
+     "from": "pruefen",
+     "to": "angebot"
+    },
+    {
+     "from": "angebot",
+     "to": "vereinbarung"
+    },
+    {
+     "from": "vereinbarung",
+     "to": "unterschrift"
+    },
+    {
+     "from": "unterschrift",
+     "to": "eroeffnen"
+    },
+    {
+     "from": "eroeffnen",
+     "to": "eroeffnet"
+    }
+   ],
+   "final": [
+    "eroeffnet"
+   ]
+  },
+  {
+   "key": "PROC-eintritt-mitarbeitende",
+   "name": "Eintritt neue Mitarbeiterin oder neuer Mitarbeiter",
+   "description": "Wer neu anfängt, hat am ersten Tag ein Konto, die richtigen Zugriffe und eine Liste der Mandate, in die er oder sie eingeführt wird. Zugriffe folgen der Rolle; niemand sieht mehr, als die Rolle vorsieht.",
+   "owner_role": "Administration",
+   "runnable": true,
+   "weisung": "",
+   "ausloeser": "Auf Zuruf, sobald das Eintrittsdatum feststeht.",
+   "trigger": {
+    "art": "ereignis",
+    "wenn": "Eintrittsdatum steht fest"
+   },
+   "auftrag": "Bereite den Eintritt der genannten Person vor: schlage nach ihrer Rolle die Zugriffsgruppen vor (wie bei den\nPersonen mit derselben Rolle), liste die Mandate, in die sie eingeführt werden soll, und schreibe den Plan für\ndie erste Woche. Lege alles als Artefakt ab. Richte nichts selbst ein.\nRegeln: Sprich die Person mit «Sie» an. Nenne Menschen, Kunden, Mandate und Abläufe beim Namen, nie mit Schlüsseln, Feld- oder Beziehungsnamen, auch nicht in Dokumenten. Bearbeite nur, was die fragende Person führt oder bearbeitet, wenn sie nichts anderes sagt. Die Checkliste sind die Schritte dieses Ablaufs: markiere jeden Schritt, wenn er beginnt und wenn er erledigt ist. Ein Schritt, den eine Person freigeben muss, bleibt offen, bis sie es getan hat: sag im Ergebnis, was auf ihre Freigabe wartet. Quellen stehen nur in finish(sources), beim Namen; im Text steht keine Zeile «Quellen».",
+   "steps": [
+    {
+     "id": "plan",
+     "key": "STEP-eintritt-mitarbeitende-plan",
+     "order": 1,
+     "name": "Zugriffe und erste Woche vorschlagen",
+     "description": "Zugriffsgruppen nach der Rolle vorschlagen und den Plan der ersten Woche schreiben.",
+     "owner_role": "Administration",
+     "performer": "agent",
+     "effect": "internal",
+     "produces": "Vorschlag der Zugriffe und Wochenplan",
+     "resting": false
+    },
+    {
+     "id": "freigabe",
+     "key": "STEP-eintritt-mitarbeitende-freigabe",
+     "order": 2,
+     "name": "Freigabe durch einen Partner",
+     "description": "Ein Partner bestätigt Rolle und Zugriffe.",
+     "owner_role": "Partner",
+     "performer": "person",
+     "effect": "internal",
+     "produces": "",
+     "resting": false
+    },
+    {
+     "id": "konto",
+     "key": "STEP-eintritt-mitarbeitende-konto",
+     "order": 3,
+     "name": "Konto und Zugriffe einrichten",
+     "description": "Konto anlegen und den bestätigten Gruppen zuweisen.",
+     "owner_role": "Administration",
+     "performer": "agent_confirmed",
+     "effect": "internal",
+     "produces": "",
+     "resting": false
+    },
+    {
+     "id": "begruessung",
+     "key": "STEP-eintritt-mitarbeitende-begruessung",
+     "order": 4,
+     "name": "Begrüssung",
+     "description": "Am ersten Tag begrüssen, Arbeitsplatz und Mandate zeigen.",
+     "owner_role": "Administration",
+     "performer": "person",
+     "effect": "internal",
+     "produces": "",
+     "resting": true
+    }
+   ],
+   "transitions": [
+    {
+     "from": "plan",
+     "to": "freigabe"
+    },
+    {
+     "from": "freigabe",
+     "to": "konto"
+    },
+    {
+     "from": "konto",
+     "to": "begruessung"
+    }
+   ],
+   "final": [
+    "begruessung"
+   ]
+  }
+ ]
+}

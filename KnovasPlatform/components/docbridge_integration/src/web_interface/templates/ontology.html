@@ -8,6 +8,7 @@
     <link rel="icon" href="{{ url_for('static', filename='img/favicon.svg') }}" type="image/svg+xml">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v={{ asset_version }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/ontology.css') }}?v={{ asset_version }}">
+    <script>if (window.self !== window.top) document.documentElement.classList.add('in-shell');</script>
 </head>
 <body class="cortex-page">
     <div class="cortex-surface">
@@ -16,13 +17,15 @@
                  alt="Knovas" width="120" height="16">
         </a>
 
-        <nav class="galaxy-breadcrumb" id="galaxyBreadcrumb"
-             aria-label="Galaxie-Pfad" hidden>
-            <button type="button" id="galaxyUp">← Galaxie</button>
-            <span aria-hidden="true">/</span>
+        {# Where one is in the star view, and the way back: the whole galaxy, one of its types, one entity. #}
+        <nav class="galaxy-breadcrumb" id="galaxyBreadcrumb" aria-label="Ebenen">
+            <button type="button" id="galaxyUp" aria-current="location">Galaxie</button>
+            <span class="galaxy-level-sep" id="galaxyChildSeparator" aria-hidden="true" hidden>›</span>
+            <button type="button" id="galaxyChildUp" hidden></button>
+            <span class="galaxy-level-sep" id="galaxySystemSeparator" aria-hidden="true" hidden>›</span>
             <button type="button" id="galaxySystemUp" hidden></button>
-            <span id="galaxyEntitySeparator" aria-hidden="true" hidden>/</span>
-            <span id="galaxyBreadcrumbCurrent"></span>
+            <span class="galaxy-level-sep" id="galaxyEntitySeparator" aria-hidden="true" hidden>›</span>
+            <span id="galaxyBreadcrumbCurrent" aria-current="location" hidden></span>
         </nav>
 
         <div class="cortex-account-dock" aria-label="Account und Navigation">
@@ -71,13 +74,15 @@
             </button>
         </div>
 
-        <nav class="galaxy-versions" id="galaxyVersions" aria-label="Suchansicht">
+        {# Neither is shown: the levels above took the place of the views, and the sample searches are gone. The addresses
+           with ?version= and ?q= still answer. #}
+        <nav class="galaxy-versions" id="galaxyVersions" aria-label="Suchansicht" hidden>
             <a href="/ontology" data-version="1">Heatmap</a>
             <a href="/ontology?version=2" data-version="2">Orbit</a>
             <a href="/ontology?version=3" data-version="3">Konstellation</a>
             <a href="/ontology?version=4" data-version="4">Dossiers</a>
         </nav>
-        <aside class="galaxy-examples" id="galaxyExamples" aria-label="Beispielsuchen">
+        <aside class="galaxy-examples" id="galaxyExamples" aria-label="Beispielsuchen" hidden>
             <a href="/ontology?q=Müller">Müller · Heatmap</a>
             <a href="/ontology?version=2&amp;q=M-2026-041" data-demo="M-2026-041" data-demo-version="2">Akte über sechs Räume</a>
             <a href="/ontology?version=3&amp;q=Vollmacht" data-demo="Vollmacht" data-demo-version="3">Vollmachten, verstreut</a>

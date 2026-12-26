@@ -1,0 +1,18 @@
+# Termine and Fristen for the demo day (tag 0) and the days after it. Built by demo/ablaeufe/build_demotag.py.
+# Markus Bär's day comes from the demo calendar; these are for the people who sign in beside him.
+version: 1
+termine:
+- {key: TE-9001, tag: 0, zeit: "09:30", ende: "10:30", art: Besprechung, akte: "2026-107", teilnehmer: [AS], ort: "Sitzungszimmer 2", betreff: "Besprechung mit Frau Eichenberger: Kündigung des Mietverhältnisses"}
+- {key: TE-9002, tag: 0, zeit: "11:00", ende: "12:00", art: Besprechung, akte: "2026-103", teilnehmer: [AS, LZ], ort: "Sitzungszimmer 2", betreff: "Instruktion Zehnder: Antwort auf die Mietzinserhöhung"}
+- {key: TE-9003, tag: 0, zeit: "13:30", ende: "14:15", art: Besprechung, akte: "2026-078", teilnehmer: [NM], ort: "Telefon", betreff: "Telefonkonferenz Bianchi: Submission, Stand der Beschwerde"}
+- {key: TE-9004, tag: 0, zeit: "16:30", ende: "17:00", art: Intern, teilnehmer: [NM, MS, RG], ort: "Sekretariat", betreff: "Fristenkontrolle zum Wochenstart"}
+- {key: TE-9005, tag: 1, zeit: "08:30", ende: "10:00", art: Verhandlung, akte: "2026-106", teilnehmer: [NM], ort: "Schlichtungsbehörde Winterthur", betreff: "Schlichtungsverhandlung Wacholdermatt Holzbau AG ./. Zingg"}
+- {key: TE-9006, tag: 1, zeit: "14:00", ende: "15:00", art: Besprechung, akte: "2026-091", teilnehmer: [LZ], ort: "Sitzungszimmer 1", betreff: "Sigrist: Unterlagen zum Bauhandwerkerpfandrecht sichten"}
+- {key: TE-9007, tag: 1, zeit: "10:30", ende: "11:30", art: Besprechung, akte: "2026-113", teilnehmer: [SK], ort: "Sitzungszimmer 2", betreff: "Stiftung Lärchmatt: Konkurseingabe vorbereiten"}
+fristen:
+- {key: FR-9001, tag: 0, art: Gerichtsfrist, akte: "2026-103", verantwortlich: LZ, text: "Stellungnahme zur Mietzinserhöhung bei der Schlichtungsbehörde einreichen"}
+- {key: FR-9002, tag: 1, art: Rechtsmittelfrist, akte: "2026-078", verantwortlich: NM, text: "Beschwerdefrist Submission läuft ab"}
+- {key: FR-9003, tag: 2, art: Zahlungsfrist, akte: "2026-106", verantwortlich: NM, text: "Kostenvorschuss an die Schlichtungsbehörde bezahlen"}
+- {key: FR-9004, tag: 0, art: Wiedervorlage, akte: "2026-105", verantwortlich: AS, text: "Vollmacht Maurer nachfassen"}
+- {key: FR-9005, tag: 3, art: Gerichtsfrist, akte: "2026-101", verantwortlich: LZ, text: "Klageantwort einreichen"}
+- {key: FR-9006, tag: 1, art: Wiedervorlage, akte: "2026-113", verantwortlich: SK, text: "Forderungsbelege der Stiftung Lärchmatt einholen"}

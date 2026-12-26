@@ -65,11 +65,98 @@ Builder offers a source for reading only with `replay_changes_nothing`, `deletio
 `no_credential_leaves_site`, for writing only with `preview_equals_receipt`, `exactly_once`, `permit_refusals` and
 `no_credential_leaves_site`, and `native_review` only with `review_outcome` (GI-CONN-08).
 
+## A custom connector from an API description
+
+**Status: draft (SS-1714, epic SS-1706 "Onboard a client in one week").** When a client has a system no standard
+connector covers, a connector that reads it is one package on this kit, built in at most two working days, that runs
+at the site behind Knovas Link and feeds the Brain through the normal mappings (`records` extractor). It reads only:
+it declares no action, so the Builder never offers it for writing.
+
+| Module | What |
+|---|---|
+| `knovas_connector_kit.rest` | `RestRecordsConnector`: reads an HTTP/JSON API from a package's `connector.json` (`rest/spec.py` says its form). The kit owns paging (`cursor`, `offset`, `page`, `none`), one `record` per item (`external_id` `<record_kind>:<key>`), its version (the item's change field, else a hash of the record), the state, tombstones and the `generation` after a complete listing of every stream, the credential bound to one host, retries on 429 and 5xx, code-only errors. `cli.py` is every package's command line: `serve`, `dump-stream`, `record`, `replay`, `check`, `declaration`. `replay.py` records the API's answers once and replays them offline, and is the conformance harness of such a package. HTTP is the standard library's: no new dependency |
+| `knovas_connector_kit.site` | The site loop behind Knovas Link for a connector that reads: registration with the declaration, heartbeat, per-source checks, `probe`; `run` is refused (the stream reaches the Brain through `dump-stream` and the mapping runner) |
+| `knovas_connector_kit.openapi` | The generator: an OpenAPI 3 description (JSON, or YAML with PyYAML) and a short configuration in, a package out. Every guess is a draft note in `connector.json` and in the package's README |
+
+The package's author writes only `connector.json` (through the generator's short configuration) and, if an item needs
+it, `transform(stream, item)`. The worked example is [`examples/hubspot-crm`](examples/hubspot-crm): a hand-written
+excerpt of HubSpot's CRM v3 description (companies and deals, a private app's token, cursor paging on `after`), its
+short configuration, and the package exactly as the generator writes it, with made-up recorded answers. No test calls
+HubSpot.
+
+### Build a custom connector in two days
+
+**Day 1, morning: generate.** Get the system's OpenAPI 3 description (or write the excerpt of the list operations by
+hand, as the example does). Write the short configuration: per kind of record the `operation` (its `operationId`, a
+`GET` that lists), `record_kind`, `primary_key`, `cursor_field` (a value that moves on every change, such as an update
+time), the `fields` a mapping will read (the item schema's scalars when left out), `links` to other records, and
+`auth` (else the description's security scheme). Then:
+
+```bash
+PYTHONPATH=KnovasConnectorKit/src python -m knovas_connector_kit.openapi \
+    --spec openapi.json --config connector.config.json --out <package folder>
+```
+
+Read the draft notes it prints: paging, items, fields and authentication it guessed.
+
+**Day 1, afternoon: record and fix.** With a sandbox or the client's test account, put the credential and its host
+into the environment (`SYNC_CREDENTIAL_<SOURCE KEY>` and `SYNC_CREDENTIAL_<SOURCE KEY>_HOST`) and read the API once:
+
+```bash
+cd <package folder> && PYTHONPATH=src:<kit>/src python -m <package> record --source <key> \
+    --settings settings.json --recording tests/recordings/main.json
+PYTHONPATH=src:<kit>/src python -m <package> replay --recording tests/recordings/main.json --out -
+```
+
+Compare the stream with the system's screen: keys, versions, fields, links, the number of records. Fix what the notes
+named in `connector.json` (authentication, paging, the items' path, fields) or in `transform`, and replay again: no
+call to the API. Before the recording goes into the repository, replace every real value with a made-up one; a
+recording of a client's real data stays at the client's site.
+
+**Day 2, morning: prove.** Write the expected stream and the conformance report, and run the package's tests
+(offline):
+
+```bash
+KNOVAS_WRITE_EXPECTED=1 python -m pytest -q tests/test_replay.py
+cd tests && PYTHONPATH=../src:.:<kit>/src python -m knovas_connector_kit.conformance harness:make_harness \
+    > ../src/<package>/conformance-report.json && cd .. && python -m pytest -q tests
+```
+
+The suite needs a stream of the recording with at least two pages (it cuts the listing to one page). Then plan the
+stream through the client's mappings, a dry run only: `brain-runner plan --config <brain-config.yaml> --source records
+--stream <key>.jsonl --dry-run`, with a mapping per record kind:
+
+```yaml
+source: {extractor: records, glob: "company:*", select: "@", as: r, options: {record_kind: company}}
+emits:
+  - type: <a node type of the client's ontology>
+    identify: [key]
+    key: r.external_id
+    name: r.fields.name
+```
+
+**Day 2, afternoon: ship.** Build the image (`docker build -f <package path>/Dockerfile .` from the folder that holds
+`KnovasConnectorKit`; it is not built when the conformance report is not the package's), add
+`deploy/docker-compose.<name>.yml` beside the site's install package, put the credential into `knovas-<name>.env`, add
+the component to Link's `LINK_COMPONENTS`, create the source of its kind in the Builder (generic settings form,
+`BUILDER_PROTOCOL_V2`), and check it (`check`, or *Verbindung prüfen*). From there the stream goes through the usual
+onboarding: `dump-stream`, then plan, dry run, a person's approved apply, schedule.
+
+**What it does not do yet.** Only `GET` listings without path parameters (no per-parent listings, no `POST` search);
+every read lists everything (the deletion guard needs a complete listing; a server-side "changed since" filter is not
+built); no OAuth token refresh; no `document` messages (records only); no write actions. Recording and replay keep
+JSON answers only.
+
 ## Tests
 
 ```bash
 cd KnovasConnectorKit && pip install -r requirements.txt "pytest>=7.4,<9" && python -m pytest -q tests
 ```
+
+`tests/test_rest.py`, `tests/test_site.py` and `tests/test_openapi.py` cover the custom connector: paging, versions,
+tombstones only after a complete listing, the credential's one host and header, record and replay, the site loop
+against a fake Link, the generator's guesses, and the HubSpot example (generated exactly, its own offline tests run,
+its `dump-stream` is what the mapping runner reads).
 
 `tests/test_conformance_suite.py` runs the suite on the example connector (every property passes, also when its actions
 declare only `native_review`) and on one mutant per property (`tests/mutants.py`), each of which fails exactly its own

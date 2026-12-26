@@ -12,7 +12,7 @@ import requests
 
 from config import doc_fields_enabled, get_config
 from sync import doc_fields_metrics, extract_metrics, ocr_metrics
-from sync.ingest_rate_limit import acquire_chars, acquire_request
+from sync.ingest_rate_limit import acquire_chars, acquire_delete, acquire_request
 from sync.rate_metrics import IngestRateMetrics
 from sync.chunking import PART_MAX_CHARS, build_transmission_parts
 from sync.context_sidecar import context_store_dir_from_env, write_context_sidecar
@@ -46,6 +46,20 @@ from sync.extraction_stamp import (
 )
 
 logger = logging.getLogger(__name__)
+
+#: Behind Knovas Link (platform_link.knovas_link): the calls go through Link's relay instead of this connector's own
+#: certificate, and an upload names the Platform source its original belongs to. None: not behind Link.
+_link_request: Optional[Callable[..., requests.Response]] = None
+_link_source_ref: Optional[Callable[[Path], Optional[dict[str, Any]]]] = None
+
+
+def use_link(
+    request: Optional[Callable[..., requests.Response]],
+    source_ref: Optional[Callable[[Path], Optional[dict[str, Any]]]],
+) -> None:
+    global _link_request, _link_source_ref
+    _link_request, _link_source_ref = request, source_ref
+
 
 RETRY_STATUS = {429, 503, 504}
 MAX_BACKOFF = 30.0
@@ -189,6 +203,7 @@ class SemantixUploader:
         json_body: Optional[dict] = None,
         max_retries: int = 5,
         retry_status: Optional[Callable[[requests.Response], bool]] = None,
+        removal: bool = False,
     ) -> requests.Response:
         """One API call with backoff. ``retry_status`` decides whether an
         answer is retried; default: its status is in ``RETRY_STATUS``."""
@@ -197,20 +212,26 @@ class SemantixUploader:
         backoff = 1.0
         last_exc: Optional[Exception] = None
         for attempt in range(max_retries):
-            cost = self._ingest_char_cost(json_body)
-            if not acquire_chars(cost) or not acquire_request():
+            cost = 0 if removal else self._ingest_char_cost(json_body)
+            if removal:
+                if not acquire_delete():
+                    raise requests.RequestException("removal rate limit exceeded")
+            elif not acquire_chars(cost) or not acquire_request():
                 raise requests.RequestException("ingest rate limit exceeded")
             self._on_ingest()
             started = time.monotonic()
             try:
-                resp = requests.request(
-                    method,
-                    url,
-                    json=json_body,
-                    cert=self._cert,
-                    verify=self._verify,
-                    timeout=120,
-                )
+                if _link_request is not None:
+                    resp = _link_request(method, path, json=json_body, timeout=120)
+                else:
+                    resp = requests.request(
+                        method,
+                        url,
+                        json=json_body,
+                        cert=self._cert,
+                        verify=self._verify,
+                        timeout=120,
+                    )
             except requests.RequestException as exc:
                 last_exc = exc
                 if self._rate_metrics is not None:
@@ -368,6 +389,10 @@ class SemantixUploader:
             # folder rule for this pointer; an explicit [] would mean
             # "deliberately unrestricted" and would override it.
             init_body["access_groups"] = list(access_groups)
+        if _link_source_ref is not None:
+            source_ref = _link_source_ref(file_path)
+            if source_ref is not None:
+                init_body["source_ref"] = source_ref
 
         # Knovas document fields (spec 3.6): only with a source, only while
         # RC_DOC_FIELDS is on, and only when there is something to send --
@@ -529,6 +554,7 @@ class SemantixUploader:
             "DELETE",
             "/secured/delete_information_object",
             json_body={"pointer": pointer},
+            removal=True,
         )
         if resp.status_code in (200, 404):
             return True, None

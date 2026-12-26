@@ -18,7 +18,8 @@ Three token types, all signed with the Platform's broker key (the key Knovas reg
     The Core reads of one thread in the person's name: ``sub``, ``tid``, ``prs``, ``grp``/``rol`` exactly as a
     principal token, ``thr`` (the thread), ``act: {"agent": ...}``, ``aud "core"``, life at most 900 s. The Agents
     service's broker sends it with each Core read of that thread; the Core accepts it while
-    ``PRINCIPAL_DELEGATION_ENABLED`` is on.
+    ``PRINCIPAL_DELEGATION_ENABLED`` is on. ``act.agent`` is the thread's own agent (``agent_of`` its kind): the
+    Agents service stores a grant and the Core honours it only for that agent.
 
 Knovas learns who works at the firm through ``prs`` (Siran, 7 Dec 2026: "Knovas may learn that"): the Brain's
 Person key, found by the account's e-mail (``agents_view.people``). Nothing else about the person is sent.
@@ -41,9 +42,18 @@ GRANT_AUDIENCE = "core"
 CALLER_LIFETIME_SECONDS = 120
 MAX_CALLER_LIFETIME_SECONDS = 300
 GRANT_LIFETIME_SECONDS = 900
-#: The agent every thread runs as (E7, steering/agents.yaml).
+#: The agents a thread runs as (E7, steering/agents.yaml; SS-1239 §0 R6): the orchestrator chat (kind "orch") as
+#: ORCHESTRATOR_AGENT, every other thread as THREAD_AGENT. A grant must name the thread's own one, or the Agents
+#: service refuses to store it and the Core refuses the read.
 THREAD_AGENT = "AGENT-knovas-thread-runtime"
+ORCHESTRATOR_AGENT = "AGENT-knovas-orchestrator"
+AGENTS = frozenset({THREAD_AGENT, ORCHESTRATOR_AGENT})
 SERVICE_SUBJECT = "platform-grant-job"
+
+
+def agent_of(kind) -> str:
+    """The agent a thread of ``kind`` runs as, as the Agents service assigns it (store.py, ``kind == "orch"``)."""
+    return ORCHESTRATOR_AGENT if kind == "orch" else THREAD_AGENT
 
 
 def _tenant(value: str) -> str:
@@ -94,6 +104,8 @@ class AgentsTokens:
             raise ValueError(f"a thread grant lives at most {GRANT_LIFETIME_SECONDS}s")
         if not subject:
             raise ValueError("a grant names its account")
+        if agent not in AGENTS:
+            raise ValueError("a grant names one of the thread agents")
         return self._signer._sign(GRANT_TYPE, {
             "sub": str(subject), "tid": self._tenant, "prs": _person(person), "aud": GRANT_AUDIENCE,
             "thr": str(uuid.UUID(str(thread_id))), "act": {"agent": agent},

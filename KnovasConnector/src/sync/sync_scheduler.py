@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import tempfile
+import sqlite3
 import threading
 import time
 from dataclasses import dataclass
@@ -21,7 +22,7 @@ from sync.default_sync_body import build_default_sync_body
 from sync.extraction_stamp import current_extraction_stamp
 from sync.sync_executor import DocFieldsCycle, SyncRunResult, run_sync_work
 from sync.knovas_uploader import SemantixUploader
-from sync.window import is_in_window
+from sync.window import is_in_any_window
 
 logger = logging.getLogger(__name__)
 
@@ -60,6 +61,8 @@ RC_CAPABILITIES = (
     "fields_requeue_v1",
     # The file-property items ``keywords`` and ``document_status`` (spec L1).
     "metadata_fields_v2",
+    # Several time windows in the sync config (``windows``, SS-1718).
+    "sync_windows_v1",
 )
 # Set when a new folder list is stored, so the worker stops waiting and looks
 # now. Without it, saving a profile took effect at the top of the next cycle --
@@ -79,6 +82,8 @@ _body_file_lock = threading.Lock()
 #: worker or waits for a one-time run to end (up to 120 s); a one-time run
 #: holds it only to start, so a stop can still interrupt the run.
 _control_lock = threading.Lock()
+#: Told when a continuous cycle ended: (started, result). Set behind Knovas Link (platform_link.knovas_link).
+_cycle_listener: Optional[Callable[[datetime, SyncRunResult], None]] = None
 
 
 @dataclass
@@ -234,9 +239,12 @@ def doc_fields_status() -> dict[str, Any]:
     """
     from sync.sync_state import SyncStateStore
 
-    store = SyncStateStore()
+    # Read-only, short lock wait: GET /sync/status must answer while a cycle writes (20 Dec 2026).
+    store = SyncStateStore(read_only=True)
     try:
         counts = store.fields_counts()
+    except sqlite3.OperationalError:
+        counts = {}
     finally:
         store.close()
     with _doc_fields_lock:
@@ -298,11 +306,13 @@ def reextract_status() -> dict[str, int]:
     ``per_cycle`` (RC_REEXTRACT_PER_CYCLE). Counts only."""
     from sync.sync_state import SyncStateStore
 
-    store = SyncStateStore()
+    store = SyncStateStore(read_only=True)
     try:
         outdated = store.count_extraction_outdated(current_extraction_stamp())
         queued = store.count_reextract_queued()
         kept = store.count_reextract_kept()
+    except sqlite3.OperationalError:
+        outdated = queued = kept = 0
     finally:
         store.close()
     return {"outdated": outdated, "queued": queued, "kept": kept,
@@ -332,7 +342,6 @@ def _run_once(ctx: SyncRunContext) -> SyncRunResult:
         return SyncRunResult()
 
     tz = _timezone()
-    window = cfg_doc.get("window") or {}
     rl = cfg_doc.get("rate_limit") or {}
     configure_ingest(
         int(rl.get("max_ingestion_requests_per_minute", 30)),
@@ -342,7 +351,7 @@ def _run_once(ctx: SyncRunContext) -> SyncRunResult:
     )
 
     now = datetime.now(timezone.utc)
-    if not is_in_window(now, window.get("start_local", "08:00"), window.get("end_local", "20:00"), tz):
+    if not is_in_any_window(now, cfg_doc, tz):
         _set_status("paused_outside_window")
         return SyncRunResult(paused_reason="outside_window")
 
@@ -375,12 +384,7 @@ def _run_once(ctx: SyncRunContext) -> SyncRunResult:
         return False
 
     def in_window() -> bool:
-        return is_in_window(
-            datetime.now(timezone.utc),
-            window.get("start_local", "08:00"),
-            window.get("end_local", "20:00"),
-            tz,
-        )
+        return is_in_any_window(datetime.now(timezone.utc), cfg_doc, tz)
 
     uploader = SemantixUploader(rate_metrics=IngestRateMetrics())
     logger.info(
@@ -421,6 +425,11 @@ def _run_once(ctx: SyncRunContext) -> SyncRunResult:
     )
     if result.document_sync is not None:
         _last_document_sync = result.document_sync.as_dict()
+        # Documents still to send, as the uniform knovas_component_backlog_items (SS-1718 IX2).
+        from sync import component_metrics
+
+        component_metrics.RECORDER.set_backlog(
+            int(_last_document_sync.get("pending") or 0) + int(_last_document_sync.get("modified") or 0))
     _remember_doc_fields(result)
     if result.subfolder_progress is not None:
         if _last_document_sync is None:
@@ -518,10 +527,26 @@ def _reloaded_context(ctx: SyncRunContext) -> SyncRunContext:
     return SyncRunContext(sync_body=body, sync_config=cfg_doc)
 
 
+def set_cycle_listener(listener: Optional[Callable[[datetime, SyncRunResult], None]]) -> None:
+    global _cycle_listener
+    _cycle_listener = listener
+
+
+def _tell_listener(started: datetime, result: SyncRunResult) -> None:
+    if _cycle_listener is None:
+        return
+    try:
+        _cycle_listener(started, result)
+    except Exception as exc:  # noqa: BLE001 - a report never stops the sync; an exception's text may name a file
+        logger.warning("Cycle report failed (%s)", type(exc).__name__)
+
+
 def _continuous_worker(ctx: SyncRunContext) -> None:
     while not _stop_event.is_set():
         ctx = _reloaded_context(ctx)
+        started = datetime.now(timezone.utc)
         result = _run_once(ctx)
+        _tell_listener(started, result)
         if (ctx.sync_config or {}).get("mode") != "continuous":
             # A one_time config arrived (the console's "manual" preset, or an
             # employee edit): this cycle was the run; do not keep looping on it.
@@ -552,6 +577,11 @@ def _wait_between_cycles(interval: int) -> None:
             _idle_scan_multiplier = 1
             return
         remaining -= 1
+
+
+def worker_alive() -> bool:
+    """Whether the continuous sync's worker runs (also while it ends after a stop)."""
+    return bool(_worker_thread and _worker_thread.is_alive())
 
 
 def request_cycle_now() -> None:
