@@ -121,6 +121,18 @@ def verify_password(stored_hash: str, password: str) -> bool:
         return False
 
 
+def check_nobody(password: str) -> None:
+    """Take as long as :func:`verify_password`, for a sign-in that is refused before its password is compared.
+
+    Without it the time of the answer tells what its text withholds: whether an account exists, is disabled or is
+    locked.
+    """
+    try:
+        _hasher.hash(password)
+    except (Argon2Error, TypeError, ValueError):
+        pass
+
+
 def needs_rehash(stored_hash: str) -> bool:
     """Whether ``stored_hash`` was made with weaker parameters than we use now.
 

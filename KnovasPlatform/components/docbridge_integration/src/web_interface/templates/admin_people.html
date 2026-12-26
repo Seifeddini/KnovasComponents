@@ -128,7 +128,7 @@
                     {% if not person.is_active %}
                     <li>{{ parts.tag('deaktiviert', 'bad') }} Kann sich nicht anmelden. «Aktivieren» gibt das Konto wieder frei.</li>
                     {% elif person.is_locked %}
-                    <li>{{ parts.tag('gesperrt', 'warn') }} Nach zu vielen Fehlversuchen vorübergehend gesperrt. Ein neues Passwort hebt die Sperre auf.</li>
+                    <li>{{ parts.tag('gesperrt', 'warn') }} Nach zu vielen Fehlversuchen vorübergehend gesperrt, ausser an Adressen, von denen aus sich die Person schon angemeldet hat. Ein neues Passwort hebt die Sperre auf.</li>
                     {% endif %}
                     {% if person.must_change_password %}
                     <li>{{ parts.tag('Passwortwechsel offen', 'warn') }} Muss bei der nächsten Anmeldung ein eigenes Passwort setzen.</li>

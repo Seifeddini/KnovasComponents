@@ -6,13 +6,15 @@ The second is much higher, because a whole office signs in from one address; it 
 accounts. Neither says whether an account exists: a name nobody has counts like any other.
 
 The address is ``identity.webauth.client_ip()``, the one the trusted proxy added. The lock of an account in the
-database (``identity.users``) is separate: it bounds an account across all addresses.
+database (``identity.users``) is separate: it bounds an account across all addresses but those its owner has signed in
+from before. There this limit is the only one.
 """
 
 from __future__ import annotations
 
 import threading
 import time
+import unicodedata
 from typing import Callable, Dict, NamedTuple, Optional, Tuple
 
 #: What is kept of a typed name: longer than any e-mail address, so a long text in the field costs no memory.
@@ -79,4 +81,11 @@ class LoginThrottle:
 
     @staticmethod
     def _keys(address: str, account: str) -> Tuple[_Key, _Key]:
-        return (address, account.strip().casefold()[:_ACCOUNT_CHARS]), (address, None)
+        return (address, _plain(account)), (address, None)
+
+
+def _plain(account: str) -> str:
+    """The typed name without case, accents and outer spaces. Names that the database takes for one (``citext``) become
+    one text. So may a few that it keeps apart; those share a count."""
+    text = unicodedata.normalize("NFKD", account.strip()[:_ACCOUNT_CHARS].casefold())
+    return "".join(char for char in text if not unicodedata.combining(char))[:_ACCOUNT_CHARS]

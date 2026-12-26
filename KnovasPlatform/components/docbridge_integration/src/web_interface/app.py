@@ -1257,7 +1257,7 @@ def create_app(config_path: Optional[str] = None):
                 error = 'Login-Formular ist abgelaufen. Bitte erneut versuchen.'
                 csrf_token = _ensure_csrf_token()
             else:
-                user = identity_gate.users().authenticate(email, password)
+                user = identity_gate.authenticate(email, password)
                 if user is not None:
                     login_throttle.succeeded(*visitor)
                     identity_gate.sign_in(user)
@@ -1304,20 +1304,27 @@ def create_app(config_path: Optional[str] = None):
             return redirect(url_for('login'))
 
         error = None
+        status_code = 400
         done = False
         if request.method == 'POST':
-            if not _csrf_token_is_valid(str(request.form.get('csrf_token', '') or '')):
+            # A wrong current password counts like a wrong sign-in, in the same count.
+            visitor = (_client_ip(), user.email)
+            if login_throttle.is_locked(*visitor):
+                error = 'Zu viele falsche Passwörter. Bitte später erneut versuchen.'
+                status_code = 429
+            elif not _csrf_token_is_valid(str(request.form.get('csrf_token', '') or '')):
                 error = 'Formular ist abgelaufen. Bitte erneut versuchen.'
             else:
                 current = str(request.form.get('current_password', '') or '')
                 new_password = str(request.form.get('new_password', '') or '')
-                repo = identity_gate.users()
-                if repo.authenticate(user.email, current) is None:
+                if identity_gate.authenticate(user.email, current) is None:
+                    login_throttle.failed(*visitor)
                     error = 'Das aktuelle Passwort ist falsch.'
                 else:
+                    login_throttle.succeeded(*visitor)
                     from identity.passwords import WeakPasswordError
                     try:
-                        repo.set_password(user.id, new_password)
+                        identity_gate.users().set_password(user.id, new_password)
                     except WeakPasswordError as exc:
                         error = '; '.join(exc.reasons)
                     else:
@@ -1333,7 +1340,7 @@ def create_app(config_path: Optional[str] = None):
             error=error,
             done=done,
             csrf_token=_ensure_csrf_token(),
-        ), (200 if not error else 400)
+        ), (200 if not error else status_code)
 
     # Feedback-Ziel: bisher im Fuss der Suchseite, jetzt eigener
     # Navigationspunkt. Ueber die Umgebung abschaltbar (leer = kein Punkt).

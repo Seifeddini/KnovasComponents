@@ -60,11 +60,18 @@ class TestTheLeaverRule:
         repo.disable(anna.id)
         assert store.resolve(opened.id) is None
 
-    def test_locking_the_account_kills_the_live_session(self, store, repo, anna):
+    def test_locking_the_account_by_hand_kills_the_live_session(self, store, anna, platform_db):
+        opened = store.open(anna)
+        platform_db.execute("UPDATE users SET status = 'locked' WHERE id = %s", (str(anna.id),))
+        assert store.resolve(opened.id) is None
+
+    def test_wrong_passwords_do_not_end_the_live_session(self, store, repo, anna):
+        """Whoever types them has no session: they lock the next sign-in, not the person who is signed in."""
         opened = store.open(anna)
         for _ in range(users.MAX_FAILED_ATTEMPTS):
             repo.authenticate("anna@kanzlei.ch", "falsch-falsch-falsch")
-        assert store.resolve(opened.id) is None
+        assert repo.get(anna.id).is_locked
+        assert store.resolve(opened.id).user.id == anna.id
 
     def test_re_enabling_does_not_resurrect_the_old_session(self, store, repo, anna):
         """A returning colleague logs in again; a revoked session stays revoked."""
