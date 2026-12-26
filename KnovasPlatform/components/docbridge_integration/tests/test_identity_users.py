@@ -9,7 +9,7 @@ pytestmark = pytest.mark.skipif(
     reason=f"No PostgreSQL at {PLATFORM_DB_TEST_DSN}",
 )
 
-from identity import users  # noqa: E402
+from identity import passwords, sessions, users  # noqa: E402
 from identity.passwords import WeakPasswordError  # noqa: E402
 
 
@@ -106,6 +106,93 @@ class TestLockout:
             repo.authenticate("anna@kanzlei.ch", "falsch-falsch-falsch")
         repo.unlock(repo.get_by_email("anna@kanzlei.ch").id)
         assert repo.authenticate("anna@kanzlei.ch", "korrektes-pferd-batterie") is not None
+
+
+class TestWhereAPersonHasSignedInBefore:
+    """Too many wrong passwords lock an account, except at the addresses its owner has signed in from."""
+
+    OFFICE, ELSEWHERE = "198.51.100.4", "203.0.113.9"
+    RIGHT, WRONG = "korrektes-pferd-batterie", "falsch-falsch-falsch"
+
+    @pytest.fixture
+    def anna(self, repo, platform_db):
+        """Has signed in from the office. Her account is locked by wrong passwords typed elsewhere."""
+        anna = repo.create(email="anna@kanzlei.ch", display_name="Anna", password=self.RIGHT)
+        sessions.SessionStore(platform_db, repo).open(anna, ip=self.OFFICE)
+        for _ in range(users.MAX_FAILED_ATTEMPTS):
+            assert repo.authenticate(anna.email, self.WRONG, address=self.ELSEWHERE) is None
+        assert repo.get(anna.id).is_locked
+        return anna
+
+    @staticmethod
+    def _lock_of(platform_db, person):
+        return platform_db.execute("SELECT failed_attempts, locked_until FROM users WHERE id = %s",
+                                   (str(person.id),)).fetchone()
+
+    def test_the_right_password_works_there(self, repo, anna):
+        assert repo.authenticate(anna.email, self.RIGHT, address=self.OFFICE).id == anna.id
+
+    @pytest.mark.parametrize("address", [ELSEWHERE, "192.0.2.7", None])
+    def test_everywhere_else_the_account_stays_locked(self, repo, anna, address):
+        assert repo.authenticate(anna.email, self.RIGHT, address=address) is None
+
+    def test_a_sign_in_there_leaves_the_lock_to_everybody_else(self, repo, anna, platform_db):
+        before = self._lock_of(platform_db, anna)
+        assert repo.authenticate(anna.email, self.RIGHT, address=self.OFFICE)
+        assert self._lock_of(platform_db, anna) == before
+        assert repo.authenticate(anna.email, self.RIGHT, address=self.ELSEWHERE) is None
+
+    def test_a_wrong_password_there_is_refused_and_does_not_prolong_the_lock(self, repo, anna, platform_db):
+        before = self._lock_of(platform_db, anna)
+        assert repo.authenticate(anna.email, self.WRONG, address=self.OFFICE) is None
+        assert self._lock_of(platform_db, anna) == before
+
+    def test_a_session_that_has_ended_still_counts(self, repo, anna, platform_db):
+        platform_db.execute("UPDATE sessions SET expires_at = now() - interval '30 days', revoked_at = now()")
+        assert repo.authenticate(anna.email, self.RIGHT, address=self.OFFICE)
+
+    def test_the_address_of_a_colleague_does_not_count(self, repo, anna, platform_db):
+        ben = repo.create(email="ben@kanzlei.ch", display_name="Ben", password=self.RIGHT)
+        sessions.SessionStore(platform_db, repo).open(ben, ip="192.0.2.7")
+        assert repo.authenticate(anna.email, self.RIGHT, address="192.0.2.7") is None
+
+    @pytest.mark.parametrize("status", ["disabled", "locked"])
+    def test_an_account_closed_by_a_person_stays_closed_there(self, repo, anna, platform_db, status):
+        platform_db.execute("UPDATE users SET status = %s, locked_until = NULL WHERE id = %s",
+                            (status, str(anna.id)))
+        assert repo.authenticate(anna.email, self.RIGHT, address=self.OFFICE) is None
+
+
+class TestTheTimeOfARefusal:
+    """Hashing is nearly all of the time a sign-in takes. Every refusal hashes once, so the time tells nothing."""
+
+    @pytest.fixture
+    def hashed(self, monkeypatch):
+        """One entry for each password that is hashed, whether to compare it or to store it."""
+        done, real = [], passwords._hasher
+
+        class Counting:
+            def __getattr__(self, name):
+                if name in ("hash", "verify"):
+                    done.append(name)
+                return getattr(real, name)
+
+        monkeypatch.setattr(passwords, "_hasher", Counting())
+        return done
+
+    @pytest.mark.parametrize("kind", ["wrong password", "unknown", "locked", "disabled", "federated"])
+    def test_it_is_the_same_whatever_the_reason(self, repo, platform_db, hashed, kind):
+        if kind == "federated":
+            repo.create(email="anna@kanzlei.ch", display_name="Anna", idp_subject="entra|abc")
+        elif kind != "unknown":
+            repo.create(email="anna@kanzlei.ch", display_name="Anna", password="korrektes-pferd-batterie")
+        if kind == "locked":
+            platform_db.execute("UPDATE users SET locked_until = now() + interval '1 minute'")
+        if kind == "disabled":
+            repo.disable(repo.get_by_email("anna@kanzlei.ch").id)
+        hashed.clear()
+        assert repo.authenticate("anna@kanzlei.ch", "falsch-falsch-falsch", address="198.51.100.4") is None
+        assert len(hashed) == 1
 
 
 class TestRoles:

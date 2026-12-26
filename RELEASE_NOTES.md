@@ -1,5 +1,18 @@
 # Unreleased
 
+## Anmeldung: Die Kontosperre gilt nicht dort, wo sich die Person schon angemeldet hat
+
+- Fünf falsche Passwörter sperren ein Konto wie bisher für 15 Minuten (`IDENTITY_ACCOUNT_LOCKOUT_*`). Von einer
+  Adresse, von der aus sich die Person schon einmal angemeldet hat, kommt sie mit dem richtigen Passwort trotzdem
+  hinein. Überall sonst bleibt das Konto gesperrt, bis die Zeit um ist.
+- Eine offene Sitzung läuft weiter, wenn jemand falsche Passwörter eingibt. Wer deaktiviert wird, verliert sie wie
+  bisher bei der nächsten Anfrage.
+- An einer solchen Adresse begrenzt das Anmeldeformular die Versuche (nächster Abschnitt). Es zählt jetzt auch ein
+  falsches aktuelles Passwort beim Passwortwechsel.
+- Eine Abweisung dauert gleich lang, ob es das Konto gibt oder nicht.
+- **Beim Update:** keine Migration. Einmal `./scripts/doctor.sh` ausführen und eine Warnung zu
+  `PLATFORM_TRUSTED_PROXY_HOPS` beheben: Dieser Wert bestimmt, welche Adresse zählt.
+
 ## Anmeldung: Fehlversuche zählen je Konto und Adresse
 
 - Fünf falsche Passwörter innert fünf Minuten schliessen das Anmeldeformular für dieses Konto von dieser Adresse aus.

@@ -268,35 +268,30 @@ class UserRepository:
 
     # ── authentication ─────────────────────────────────────────────────────
 
-    def authenticate(self, email: str, password: str) -> User | None:
+    def authenticate(self, email: str, password: str, *, address: str | None = None) -> User | None:
         """Return the user when the password is right and the account may log in.
+
+        ``address`` is where the visitor comes from. Wrong passwords lock an
+        account everywhere but at the addresses its owner has signed in from
+        before; there only the login form's throttle bounds the guesses. What
+        is typed there neither ends the lock nor prolongs it: it goes on for
+        everybody else.
 
         Returns None for every kind of refusal — unknown account, wrong
         password, disabled, locked, federated-only. The distinction is logged
         for an operator and withheld from the caller, so the login form cannot
-        be used to discover who has an account.
+        be used to discover who has an account. Each takes the time of one
+        password check, so the clock does not tell either.
         """
         row = self._row_by_email(email)
-        if row is None:
-            # Not returning early on a missing account would be better still —
-            # a dummy verify to level the timing — but the login form's throttle
-            # already bounds how much timing an attacker can sample.
-            logger.info("Login refused: no account for %s", email)
-            return None
-
-        user = self._to_user(row)
-        if user.is_locked:
-            logger.info("Login refused: account locked (%s)", email)
-            return None
-        if not user.is_active:
-            logger.info("Login refused: account %s is %s", email, user.status)
-            return None
-        if not row["password_hash"]:
-            logger.info("Login refused: %s is federated-only", email)
+        user = self._may_try(row, email, address)
+        if user is None:
+            passwords.check_nobody(password)
             return None
 
         if not passwords.verify_password(row["password_hash"], password):
-            self._record_failure(row)
+            if not user.is_locked:
+                self._record_failure(row)
             logger.info("Login refused: wrong password for %s", email)
             return None
 
@@ -306,11 +301,35 @@ class UserRepository:
                 "UPDATE users SET password_hash = %s WHERE id = %s",
                 (passwords.hash_password(password), str(row["id"])),
             )
-        self._conn.execute(
-            "UPDATE users SET failed_attempts = 0, locked_until = NULL WHERE id = %s",
-            (str(row["id"]),),
-        )
+        if not user.is_locked:
+            self._conn.execute(
+                "UPDATE users SET failed_attempts = 0, locked_until = NULL WHERE id = %s",
+                (str(row["id"]),),
+            )
         return self.get(row["id"])
+
+    def _may_try(self, row: Mapping[str, Any] | None, email: str, address: str | None) -> User | None:
+        """The account when a password for it may be checked at all from ``address``."""
+        if row is None:
+            logger.info("Login refused: no account for %s", email)
+            return None
+        user = self._to_user(row)
+        if not user.is_active:
+            logger.info("Login refused: account %s is %s", email, user.status)
+            return None
+        if user.is_locked and not self._has_signed_in_from(user.id, address):
+            logger.info("Login refused: account locked (%s)", email)
+            return None
+        if not row["password_hash"]:
+            logger.info("Login refused: %s is federated-only", email)
+            return None
+        return user
+
+    def _has_signed_in_from(self, user_id: UUID | str, address: str | None) -> bool:
+        """Whether the person ever opened a session at exactly this address, also one that has ended since."""
+        return address is not None and self._conn.execute(
+            "SELECT 1 FROM sessions WHERE user_id = %s AND ip = %s LIMIT 1", (str(user_id), address)
+        ).fetchone() is not None
 
     def _record_failure(self, row: Mapping[str, Any]) -> None:
         attempts = int(row["failed_attempts"]) + 1

@@ -42,6 +42,13 @@ def _csrf_from(html: str) -> str:
     return html[start:html.index('"', start)]
 
 
+def _visitor(app, forwarded):
+    """A browser whose address reaches the app the way the entry proxy passes it on."""
+    client = app.test_client()
+    client.environ_base["HTTP_X_FORWARDED_FOR"] = forwarded
+    return client
+
+
 class TestSigningIn:
     def test_the_search_page_redirects_an_anonymous_visitor_to_login(self, identity_client):
         response = identity_client.get("/")
@@ -109,38 +116,97 @@ class TestWrongSignIns:
 
     OFFICE, ELSEWHERE = "198.51.100.4", "203.0.113.9"
 
-    @staticmethod
-    def _visitor(app, forwarded):
-        client = app.test_client()
-        client.environ_base["HTTP_X_FORWARDED_FOR"] = forwarded
-        return client
-
     def test_the_wrong_sign_ins_of_one_visitor_stop_nobody_else(self, identity_app, anna):
-        other = self._visitor(identity_app, self.ELSEWHERE)
+        other = _visitor(identity_app, self.ELSEWHERE)
         for _ in range(11):
             _login(other, "niemand@kanzlei.ch", "falsch-falsch-falsch")
         assert _login(other, "niemand@kanzlei.ch", "falsch-falsch-falsch").status_code == 429
-        assert _login(self._visitor(identity_app, self.OFFICE), "anna@kanzlei.ch",
+        assert _login(_visitor(identity_app, self.OFFICE), "anna@kanzlei.ch",
                       "korrektes-pferd-batterie").status_code == 302
 
     def test_a_colleague_in_the_same_office_still_signs_in(self, identity_app, anna):
         for _ in range(6):
-            _login(self._visitor(identity_app, self.OFFICE), "ben@kanzlei.ch", "falsch-falsch-falsch")
-        assert _login(self._visitor(identity_app, self.OFFICE), "anna@kanzlei.ch",
+            _login(_visitor(identity_app, self.OFFICE), "ben@kanzlei.ch", "falsch-falsch-falsch")
+        assert _login(_visitor(identity_app, self.OFFICE), "anna@kanzlei.ch",
                       "korrektes-pferd-batterie").status_code == 302
 
     def test_an_address_the_visitor_writes_into_the_header_gives_no_new_count(self, identity_app):
-        answers = [_login(self._visitor(identity_app, f"192.0.2.{n}, {self.ELSEWHERE}"), "niemand@kanzlei.ch",
+        answers = [_login(_visitor(identity_app, f"192.0.2.{n}, {self.ELSEWHERE}"), "niemand@kanzlei.ch",
                           "falsch-falsch-falsch").status_code for n in range(6)]
         assert answers == [200] * 5 + [429]
 
+    def test_a_right_password_starts_the_count_again(self, identity_app, anna):
+        for _ in range(2):
+            for _ in range(4):
+                assert _login(_visitor(identity_app, self.OFFICE), "anna@kanzlei.ch",
+                              "falsch-falsch-falsch").status_code == 200
+            assert _login(_visitor(identity_app, self.OFFICE), "anna@kanzlei.ch",
+                          "korrektes-pferd-batterie").status_code == 302
+
     def test_the_log_names_no_address(self, identity_app, caplog):
-        visitor = self._visitor(identity_app, self.ELSEWHERE)
+        visitor = _visitor(identity_app, self.ELSEWHERE)
         for _ in range(6):
             _login(visitor, "niemand@kanzlei.ch", "falsch-falsch-falsch")
         lines = [r.getMessage() for r in caplog.records if r.name == "web_interface.app"]
         assert any("too many failed attempts" in line for line in lines)
         assert not any(self.ELSEWHERE in line for line in lines)
+
+
+class TestWhereAPersonHasSignedInBefore:
+    """Too many wrong passwords lock an account, except at the addresses its owner has signed in from."""
+
+    OFFICE, ELSEWHERE, HOTEL = "198.51.100.4", "203.0.113.9", "192.0.2.7"
+    RIGHT, WRONG = "korrektes-pferd-batterie", "falsch-falsch-falsch"
+
+    @pytest.fixture
+    def office(self, identity_app, identity_repo, anna):
+        """Anna's browser, signed in at the office. Her account was then locked from elsewhere."""
+        office = _visitor(identity_app, self.OFFICE)
+        assert _login(office, anna.email, self.RIGHT).status_code == 302
+        for _ in range(users.MAX_FAILED_ATTEMPTS):
+            assert _login(_visitor(identity_app, self.ELSEWHERE), anna.email, self.WRONG).status_code == 200
+        assert identity_repo.get(anna.id).is_locked
+        return office
+
+    @staticmethod
+    def _change_password(client, current, new="ein-ganz-neues-passwort"):
+        page = client.get("/account/password")
+        return client.post("/account/password", data={
+            "current_password": current, "new_password": new,
+            "csrf_token": _csrf_from(page.data.decode("utf-8"))})
+
+    def test_the_open_session_goes_on(self, office):
+        assert office.get("/").status_code == 200
+
+    def test_they_sign_in_again_there_and_stay_signed_in(self, identity_app, anna, office):
+        again = _visitor(identity_app, self.OFFICE)
+        assert _login(again, anna.email, self.RIGHT).status_code == 302
+        assert again.get("/").status_code == 200
+
+    def test_everywhere_else_the_right_password_reads_like_a_wrong_one(self, identity_app, anna, office):
+        hotel = _visitor(identity_app, self.HOTEL)
+        right = _login(hotel, anna.email, self.RIGHT)
+        wrong = _login(hotel, "niemand@kanzlei.ch", self.WRONG)
+        assert (right.status_code, right.data) == (200, wrong.data)
+
+    def test_the_form_closes_there_after_five_wrong_passwords(self, identity_app, anna, office):
+        answers = [_login(_visitor(identity_app, self.OFFICE), anna.email, password).status_code
+                   for password in [self.WRONG] * 5 + [self.RIGHT]]
+        assert answers == [200] * 5 + [429]
+
+    def test_they_can_change_their_password_there(self, identity_app, anna, office):
+        answers = [self._change_password(office, current).status_code for current in [self.WRONG] * 4 + [self.RIGHT]]
+        assert answers == [400] * 4 + [200]
+        # The new password opens the account everywhere, and the count of wrong ones starts again.
+        assert _login(_visitor(identity_app, self.HOTEL), anna.email, "ein-ganz-neues-passwort").status_code == 302
+        answers = [_login(_visitor(identity_app, self.OFFICE), anna.email, password).status_code
+                   for password in [self.WRONG, "ein-ganz-neues-passwort"]]
+        assert answers == [200, 302]
+
+    def test_a_wrong_current_password_counts_like_a_wrong_sign_in(self, identity_app, anna, office):
+        answers = [self._change_password(office, current).status_code for current in [self.WRONG] * 5 + [self.RIGHT]]
+        assert answers == [400] * 5 + [429]
+        assert _login(_visitor(identity_app, self.OFFICE), anna.email, self.RIGHT).status_code == 429
 
 
 class TestTheSharedLoginIsGone:

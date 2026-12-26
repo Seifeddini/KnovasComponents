@@ -147,6 +147,14 @@ def test_wrong_passwords_of_one_visitor_do_not_stop_another(app):
     assert sign_in("198.51.100.4", "s3cret") == 302
 
 
+def test_a_right_password_starts_the_count_again(app):
+    for _ in range(2):
+        for password, answer in [("wrong", 200)] * 4 + [("s3cret", 302)]:
+            client = app.test_client()
+            assert client.post("/login", data={"login_name": "office", "password": password,
+                                               "csrf_token": _csrf_token(client)}).status_code == answer
+
+
 def test_logout_clears_session(app):
     client = app.test_client()
     _login(client)

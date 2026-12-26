@@ -7,8 +7,10 @@ account disabled at 09:00 keeps working until the cookie happens to lapse.
 
 Pflichtenheft B1 asks for a joiner-mover-**leaver** lifecycle, and leaver is the
 half that has to be architectural. Here the cookie carries only an opaque id;
-every request looks the row up, and re-checks the account behind it. Disabling,
-locking or revoking therefore takes effect on the next request, not eventually.
+every request looks the row up, and re-checks the account behind it. Disabling an
+account, setting it to ``locked`` or revoking the session therefore takes effect on
+the next request, not eventually. The lock that wrong passwords bring ends no
+session: whoever types them is not signed in, and must not sign somebody else out.
 
 The re-check on every resolve is the point, and it is why ``resolve`` takes a
 user repository rather than trusting the row: a session row that outlives its
@@ -96,7 +98,7 @@ class SessionStore:
         user = self._users.get(row[1])
         # The re-check that makes "leaver" immediate. A row alone is not
         # authorisation; the account behind it has to still be allowed in.
-        if user is None or not user.is_active or user.is_locked:
+        if user is None or not user.is_active:
             self.revoke(row[0])
             logger.info("Session revoked: account no longer permitted")
             return None
@@ -136,7 +138,10 @@ class SessionStore:
         """Delete rows that can no longer authorise anything. Returns the count.
 
         Housekeeping, not security — ``resolve`` already refuses them. Kept so
-        the table does not grow without bound on a busy installation.
+        the table does not grow without bound on a busy installation. Nothing
+        calls it today. It also forgets where people have signed in, which
+        ``UserRepository.authenticate`` asks while an account is locked: a job
+        that calls it must keep one row per person and address.
         """
         rows = self._conn.execute(
             "DELETE FROM sessions WHERE expires_at <= now() RETURNING id"

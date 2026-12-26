@@ -6,7 +6,8 @@ The second is much higher, because a whole office signs in from one address; it 
 accounts. Neither says whether an account exists: a name nobody has counts like any other.
 
 The address is ``identity.webauth.client_ip()``, the one the trusted proxy added. The lock of an account in the
-database (``identity.users``) is separate: it bounds an account across all addresses.
+database (``identity.users``) is separate: it bounds an account across all addresses but those its owner has signed in
+from before. There this limit is the only one.
 """
 
 from __future__ import annotations

@@ -114,6 +114,11 @@ class IdentityGate:
         found = self.current_session()
         return None if found is None else found.user
 
+    def authenticate(self, email: str, password: str):
+        """The account when its password is right and this visitor may sign in to it, else None. Where the visitor
+        comes from is what :meth:`sign_in` records."""
+        return self.users().authenticate(email, password, address=client_ip())
+
     def sign_in(self, user) -> None:
         """Start a session and hand the browser its id.
 
