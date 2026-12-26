@@ -132,7 +132,7 @@ class TestWhereAPersonHasSignedInBefore:
     def test_the_right_password_works_there(self, repo, anna):
         assert repo.authenticate(anna.email, self.RIGHT, address=self.OFFICE).id == anna.id
 
-    @pytest.mark.parametrize("address", [ELSEWHERE, "192.0.2.7", None])
+    @pytest.mark.parametrize("address", [ELSEWHERE, "198.51.100.5", "192.0.2.7", None])
     def test_everywhere_else_the_account_stays_locked(self, repo, anna, address):
         assert repo.authenticate(anna.email, self.RIGHT, address=address) is None
 
