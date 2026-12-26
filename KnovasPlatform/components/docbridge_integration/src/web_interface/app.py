@@ -12,7 +12,6 @@ import json
 import hmac
 import secrets
 import threading
-import time
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
 from flask import Flask, render_template, request, jsonify, send_file, session, redirect, url_for, g
@@ -41,6 +40,7 @@ from document_grants import DocumentGrantStore
 from ontology_filters import get_filter_engine
 from ontology_store import get_ontology
 from web_interface import doc_fields_routes
+from web_interface.login_throttle import LoginThrottle
 from web_interface.preview import (
     PreviewFailed,
     PreviewUnsupported,
@@ -734,12 +734,14 @@ def create_app(config_path: Optional[str] = None):
         'replace-with-strong-company-password',
     }
 
-    # Per-IP brute-force throttling for the shared company login (in-process; the
-    # shared login is a single credential so N failures -> temporary IP lockout).
-    login_max_failed = max(1, config.get_int('web.login.max_failed_attempts', 5))
-    login_lockout_seconds = max(1, config.get_int('web.login.lockout_seconds', 300))
-    login_failed_window = max(1, config.get_int('web.login.failed_window_seconds', 300))
-    login_attempts: Dict[str, Dict[str, float]] = {}
+    # Wrong sign-ins are counted per account and address, and with a much higher limit per address
+    # (web_interface/login_throttle.py; in this process's memory).
+    login_throttle = LoginThrottle(
+        max_failed=config.get_int('web.login.max_failed_attempts', 5),
+        max_failed_per_address=config.get_int('web.login.max_failed_attempts_per_address', 50),
+        window_seconds=config.get_int('web.login.failed_window_seconds', 300),
+        lockout_seconds=config.get_int('web.login.lockout_seconds', 300),
+    )
 
     if login_enabled and not identity_enabled and not login_configured:
         logger.warning(
@@ -892,24 +894,10 @@ def create_app(config_path: Optional[str] = None):
         return redirect(url_for('login', next=next_url))
 
     def _client_ip() -> str:
-        return request.remote_addr or 'unknown'
+        # The visitor's address, as the session list records it: the connection's own is the proxy in front of the app.
+        from identity.webauth import client_ip
 
-    def _login_is_locked(ip: str) -> bool:
-        rec = login_attempts.get(ip)
-        return bool(rec and time.time() < rec.get('locked_until', 0.0))
-
-    def _record_login_failure(ip: str) -> None:
-        now = time.time()
-        rec = login_attempts.get(ip)
-        if not rec or (now - rec.get('window_start', now)) > login_failed_window:
-            rec = {'fails': 0.0, 'window_start': now, 'locked_until': 0.0}
-        rec['fails'] += 1
-        if rec['fails'] >= login_max_failed:
-            rec['locked_until'] = now + login_lockout_seconds
-        login_attempts[ip] = rec
-
-    def _reset_login_failures(ip: str) -> None:
-        login_attempts.pop(ip, None)
+        return client_ip() or 'unknown'
 
     def _credentials_match(submitted_name: str, submitted_password: str) -> bool:
         expected_name = login_username.encode('utf-8')
@@ -1206,10 +1194,10 @@ def create_app(config_path: Optional[str] = None):
             if not _is_safe_next(next_url):
                 next_url = url_for('index')
 
-            client_ip = _client_ip()
-            if _login_is_locked(client_ip):
-                # Reject (do not even check credentials) while the IP is locked out.
-                logger.warning('Login locked out for %s (too many failed attempts)', client_ip)
+            visitor = (_client_ip(), submitted_name)
+            if login_throttle.is_locked(*visitor):
+                # Reject (do not even check credentials) while the form is closed to this visitor.
+                logger.warning('Login refused: too many failed attempts from one address')
                 error = 'Zu viele fehlgeschlagene Anmeldeversuche. Bitte später erneut versuchen.'
                 status_code = 429
             elif not _csrf_token_is_valid(submitted_csrf):
@@ -1218,7 +1206,7 @@ def create_app(config_path: Optional[str] = None):
             elif not login_configured:
                 error = 'Login ist noch nicht konfiguriert. Bitte .env prüfen.'
             elif _credentials_match(submitted_name, submitted_password):
-                _reset_login_failures(client_ip)
+                login_throttle.succeeded(*visitor)
                 session.clear()
                 session.permanent = True
                 session['company_login_ok'] = True
@@ -1226,7 +1214,7 @@ def create_app(config_path: Optional[str] = None):
                 session['csrf_token'] = secrets.token_urlsafe(32)
                 return redirect(next_url)
             else:
-                _record_login_failure(client_ip)
+                login_throttle.failed(*visitor)
                 error = 'Login-Name oder Passwort ist falsch.'
 
         return render_template(
@@ -1260,9 +1248,9 @@ def create_app(config_path: Optional[str] = None):
             if not _is_safe_next(next_url):
                 next_url = url_for('index')
 
-            client_ip = _client_ip()
-            if _login_is_locked(client_ip):
-                logger.warning('Login locked out for %s (too many failed attempts)', client_ip)
+            visitor = (_client_ip(), email)
+            if login_throttle.is_locked(*visitor):
+                logger.warning('Login refused: too many failed attempts from one address')
                 error = 'Zu viele fehlgeschlagene Anmeldeversuche. Bitte später erneut versuchen.'
                 status_code = 429
             elif not _csrf_token_is_valid(submitted_csrf):
@@ -1271,11 +1259,11 @@ def create_app(config_path: Optional[str] = None):
             else:
                 user = identity_gate.users().authenticate(email, password)
                 if user is not None:
-                    _reset_login_failures(client_ip)
+                    login_throttle.succeeded(*visitor)
                     identity_gate.sign_in(user)
                     session['csrf_token'] = secrets.token_urlsafe(32)
                     return redirect(next_url)
-                _record_login_failure(client_ip)
+                login_throttle.failed(*visitor)
                 error = 'E-Mail-Adresse oder Passwort ist falsch.'
 
         return render_template(

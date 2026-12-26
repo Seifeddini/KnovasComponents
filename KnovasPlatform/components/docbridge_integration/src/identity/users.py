@@ -41,15 +41,15 @@ from identity import passwords, roles as roles_mod
 logger = logging.getLogger(__name__)
 
 #: Failed attempts against ONE account before it locks. Deliberately separate
-#: from the per-IP throttle already in app.py:708 — that one bounds an address,
-#: this one bounds an account, and an attacker with many addresses defeats the
-#: first without touching the second.
+#: from the login form's throttle (web_interface/login_throttle.py) — that one
+#: bounds a visitor's address, this one bounds an account, and an attacker with
+#: many addresses defeats the first without touching the second.
 #:
 #: Both are defaults, not policy: IDENTITY_ACCOUNT_LOCKOUT_ATTEMPTS and
 #: IDENTITY_ACCOUNT_LOCKOUT_MINUTES override them, and 0 attempts switches
 #: account locking off. A deployment on a trusted LAN may decide a locked-out
 #: colleague costs more than the protection buys — but with it off, an online
-#: password guess is bounded only by the per-IP throttle.
+#: password guess is bounded only by the form's throttle.
 MAX_FAILED_ATTEMPTS = 5
 LOCKOUT_DURATION = timedelta(minutes=15)
 
@@ -279,8 +279,8 @@ class UserRepository:
         row = self._row_by_email(email)
         if row is None:
             # Not returning early on a missing account would be better still —
-            # a dummy verify to level the timing — but the per-IP throttle at
-            # app.py:708 already bounds how much timing an attacker can sample.
+            # a dummy verify to level the timing — but the login form's throttle
+            # already bounds how much timing an attacker can sample.
             logger.info("Login refused: no account for %s", email)
             return None
 

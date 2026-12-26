@@ -1,5 +1,16 @@
 # Unreleased
 
+## Anmeldung: Fehlversuche zählen je Konto und Adresse
+
+- Fünf falsche Passwörter innert fünf Minuten schliessen das Anmeldeformular für dieses Konto von dieser Adresse aus.
+  Andere Personen melden sich weiter an, auch im selben Büro.
+- Eine Adresse, von der aus viele Konten probiert werden, wird nach 50 Fehlversuchen für fünf Minuten abgewiesen
+  (`web.login.max_failed_attempts_per_address`). Fenster und Dauer sind wie bisher einstellbar.
+- Als Adresse gilt die des Besuchers, wie in der Sitzungsliste (`PLATFORM_TRUSTED_PROXY_HOPS`). Das Protokoll nennt
+  sie bei einer Abweisung nicht mehr.
+- **Beim Update:** nichts zu tun. Wer `web.login.max_failed_attempts` hochgesetzt hat, nimmt den Wert wieder heraus.
+  Die Sperre eines Kontos in der Datenbank (`IDENTITY_ACCOUNT_LOCKOUT_*`) ist unverändert.
+
 ## «Gesamten Bestand löschen» sagt, was geschehen ist (SS-1099, SS-1166)
 
 - **«NICHT gelöscht» nur noch, wenn es feststeht.** Die Konsole meldete bisher jeden Fehler als «Der Bestand
